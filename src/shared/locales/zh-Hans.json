@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "已将 {written} 场会议保留到日历。",
   "{failed} could not be written: {reason}": "{failed} 场无法写入:{reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "过去 30 天内有 {count} 场会议尚未记入日历。请选择要保留的会议(将作为暂定日程写入)。",
-  "Keep {count} selected": "保留所选的 {count} 场"
+  "Keep {count} selected": "保留所选的 {count} 场",
+  "Calendar writing is off, so no event was kept.": "日历写入已关闭,因此未保留日程。",
+  "Keep in Calendar too": "也保留到日历",
+  "Writing to Calendar…": "正在写入日历…",
+  "Kept the detailed minutes in your calendar event.": "已将详细会议纪要保留到日历日程。",
+  "access is not allowed": "未获得访问权限"
 }

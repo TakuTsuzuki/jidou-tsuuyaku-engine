@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "{written} rapat disimpan di Kalender.",
   "{failed} could not be written: {reason}": "{failed} tidak dapat ditulis: {reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "{count} rapat dari 30 hari terakhir belum ada di kalender Anda. Pilih yang ingin disimpan (ditulis sebagai acara sementara).",
-  "Keep {count} selected": "Simpan {count} yang dipilih"
+  "Keep {count} selected": "Simpan {count} yang dipilih",
+  "Calendar writing is off, so no event was kept.": "Penulisan ke Kalender nonaktif, jadi tidak ada acara yang disimpan.",
+  "Keep in Calendar too": "Simpan juga di Kalender",
+  "Writing to Calendar…": "Menulis ke Kalender…",
+  "Kept the detailed minutes in your calendar event.": "Notulen terperinci disimpan di acara kalender.",
+  "access is not allowed": "akses tidak diizinkan"
 }

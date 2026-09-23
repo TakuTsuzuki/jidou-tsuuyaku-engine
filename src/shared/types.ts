@@ -449,6 +449,9 @@ export interface MinutesExportResult {
   ok: boolean
   path?: string
   error?: string
+  /** S73-8: 詳細議事録をこのノートの予定へ書いたか。off = 連携が OFF(画面で有効化を聞く) */
+  calendar?: 'written' | 'off' | 'no_note' | 'failed'
+  calendarError?: string
 }
 
 /** segment id ×言語に対する訳の逐次更新 */

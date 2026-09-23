@@ -65,6 +65,8 @@ export const IPC = {
     CALENDAR_BACKFILL_CANDIDATES: 'calendar:backfill-candidates',
     /** S73-7: 選んだ過去の会議を遡ってカレンダーへ残す。payload: stamp[]、戻り: {written, failed, message?} */
     CALENDAR_BACKFILL: 'calendar:backfill',
+    /** S73-8: 開いているノートを直近の詳細議事録で予定へ書く(連携を ON にした直後)。戻り: {calendar, calendarError?} */
+    CALENDAR_SYNC_NOTE: 'calendar:sync-note',
     /** S26: 会議履歴の一覧(userData走査+フォルダ)。戻り: HistoryListData */
     HISTORY_LIST: 'history:list',
     /** S26: 1セッションの閲覧データ取得。payload: stamp、戻り: HistorySessionData | null */

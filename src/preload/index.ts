@@ -7,6 +7,7 @@ import type {
   Lang,
   LiveMinutes,
   LoopbackResult,
+  MinutesExportResult,
   SafeSettings,
   SettingsPatch,
   SpeakState,
@@ -115,6 +116,8 @@ const api = {
   /** S73-7: 連携前の会議を遡ってカレンダーへ残す */
   calendarBackfillCandidates: (): Promise<Array<{ stamp: string; title: string; startMs: number }>> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES),
+  calendarSyncNote: (): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> =>
+    ipcRenderer.invoke(IPC.R2M.CALENDAR_SYNC_NOTE),
   calendarBackfill: (stamps: string[]): Promise<{ written: number; failed: number; message?: string }> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL, stamps),
   /** S26: 会議履歴の一覧・閲覧・整理(フォルダ/リネーム/削除はmainのメタ+Trash経由) */

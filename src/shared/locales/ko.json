@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "회의 {written}건을 캘린더에 남겼습니다.",
   "{failed} could not be written: {reason}": "{failed}건을 기록하지 못했습니다: {reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "최근 30일 동안의 회의 {count}건이 아직 캘린더에 없습니다. 남길 회의를 선택하세요(임시 일정으로 기록됩니다).",
-  "Keep {count} selected": "선택한 {count}건 남기기"
+  "Keep {count} selected": "선택한 {count}건 남기기",
+  "Calendar writing is off, so no event was kept.": "캘린더 기록이 꺼져 있어 일정이 남지 않았습니다.",
+  "Keep in Calendar too": "캘린더에도 남기기",
+  "Writing to Calendar…": "캘린더에 기록하는 중…",
+  "Kept the detailed minutes in your calendar event.": "상세 회의록을 캘린더 일정에 남겼습니다.",
+  "access is not allowed": "접근이 허용되지 않았습니다"
 }

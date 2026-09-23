@@ -29,7 +29,7 @@ import { NativeShortcutService } from '../shortcutService'
 import { ShortcutController, MeetingShortcutToggle, type ShortcutExecution } from '../shortcutController'
 import { migrateShortcuts, type ShortcutAction, type ShortcutUpdateResult } from '@shared/shortcuts'
 import { changeHotkeyPreferences } from '../hotkeyClaims'
-import type { HotkeyClaimResult } from '@shared/types'
+import type { HotkeyClaimResult, MinutesExportResult } from '@shared/types'
 import {
   createFolder,
   calendarEventOf,
@@ -59,6 +59,7 @@ import {
   listMinutesCalendarCandidates,
   readMinutesSession,
   runCalendarBackfill,
+  syncNoteToCalendarNow,
   type CalendarBackfillDeps,
   type MinutesConfirmDeps
 } from '../minutesConfirm'
@@ -756,7 +757,30 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     else if (action === 'hold-end') speak.onPointerHoldEnd()
     else throw new Error('ipc_payload_invalid')
   })
-  ipcMain.handle(IPC.R2M.MINUTES_EXPORT, () => listen.exportMinutes())
+  // S73-8: 詳細議事録は開いているノートの予定にも書く。本文は直近の書き出しを 1 件だけ覚える(連携 ON 直後の再書き込み用)
+  let exportedMinutes: { stamp: string; minutes: string } | null = null
+  const syncOpenNote = async (stamp: string): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> => {
+    try {
+      const minutes = exportedMinutes?.stamp === stamp ? exportedMinutes.minutes : null
+      const calendar = await syncNoteToCalendarNow(stamp, minutes, minutesConfirmDeps())
+      if (calendar === 'written') sendToWindow(cockpit, IPC.M2R.HISTORY_CHANGED, { stamp })
+      return { calendar }
+    } catch (error) {
+      console.warn(`[calendar] detailed minutes sync failed: ${(error as Error).message}`)
+      return { calendar: 'failed', calendarError: (error as Error).message }
+    }
+  }
+  ipcMain.handle(IPC.R2M.MINUTES_EXPORT, async (): Promise<MinutesExportResult> => {
+    const { minutes, ...result } = await listen.exportMinutes()
+    const stamp = listen.currentSessionStamp()
+    if (!result.ok || !stamp) return result
+    if (minutes) exportedMinutes = { stamp, minutes }
+    return { ...result, ...(await syncOpenNote(stamp)) }
+  })
+  ipcMain.handle(IPC.R2M.CALENDAR_SYNC_NOTE, async () => {
+    const stamp = listen.currentSessionStamp()
+    return stamp ? syncOpenNote(stamp) : { calendar: 'no_note' }
+  })
   ipcMain.handle(IPC.R2M.TRANSCRIPT_EXPORT, () => listen.exportTranscript())
   // S49: 議事録パネルの「全体を更新」/粒度変更。生成のみでファイルは書かない
   ipcMain.handle(IPC.R2M.MINUTES_REFRESH, (_event, detail: unknown) =>
@@ -780,7 +804,8 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     ...minutesConfirmDeps(),
     listStamps: sessionStamps,
     isDeleted: noteIsDeleted,
-    activeStamp: () => listen.currentSessionStamp(),
+    // 停止後も同じノートは開いたまま(S72-1)。除外するのは録音中だけ
+    activeStamp: () => listen.getStatus().listening ? listen.currentSessionStamp() : null,
     nowMs: () => Date.now()
   })
   ipcMain.handle(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES, async () => {

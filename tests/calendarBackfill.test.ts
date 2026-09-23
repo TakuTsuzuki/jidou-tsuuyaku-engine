@@ -5,6 +5,7 @@ vi.mock('../src/main/settings', () => ({ saveSettings: vi.fn(), loadSettings: vi
 import {
   listCalendarBackfill,
   runCalendarBackfill,
+  syncNoteToCalendarNow,
   type CalendarBackfillDeps,
   type MinutesSessionFiles
 } from '../src/main/minutesConfirm'
@@ -113,5 +114,27 @@ describe('S73-7 連携前の会議を遡ってカレンダーへ残す', () => {
     const d = deps({ sync: async (input) => { calls += 1; if (calls === 1) throw new Error('calendar_unavailable'); return { eventId: 'x', created: true, title: input.stamp } } })
     expect(await runCalendarBackfill(['meeting-20260923-100000', 'meeting-20260922-100000'], d))
       .toEqual({ written: 1, failed: 1, message: 'calendar_unavailable' })
+  })
+})
+
+describe('S73-8 詳細議事録を開いているノートの予定へ書く', () => {
+  it('連携 OFF なら書かずに off を返す(画面で有効化を聞く)', async () => {
+    const d = deps({ settings: { ...DEFAULT_SETTINGS, calendarSync: false, uiLanguage: 'ja' } })
+    await expect(syncNoteToCalendarNow('meeting-20260923-100000', '# 詳細', d)).resolves.toBe('off')
+    expect(d.synced).toHaveLength(0)
+  })
+
+  it('詳細議事録の本文で upsert し、既に予定があるノートも同じ予定を更新する', async () => {
+    const d = deps()
+    await expect(syncNoteToCalendarNow('meeting-20260921-100000', '# 詳細議事録', d)).resolves.toBe('written')
+    expect(d.synced[0]).toMatchObject({ stamp: 'meeting-20260921-100000', minutes: '# 詳細議事録', confirmed: false, targetCalendarId: 'cal-work' })
+  })
+
+  it('本文が無ければ保存済みの minutes.md を使い、会議メタが無ければ no_note', async () => {
+    const d = deps()
+    await syncNoteToCalendarNow('meeting-20260922-100000', null, d)
+    expect(d.synced[0]).toMatchObject({ minutes: '## 決定\n- 来週リリース', confirmed: true })
+    const none = deps({ readSession: async () => ({ meetingJson: null, segmentsJsonl: '', minutesMd: '' }) })
+    await expect(syncNoteToCalendarNow('meeting-20260922-100000', null, none)).resolves.toBe('no_note')
   })
 })

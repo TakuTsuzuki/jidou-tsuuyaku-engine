@@ -3098,7 +3098,7 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 ### 作業用 worktree の配布ビルドで検証して「Personal 検証済み」とし、/Applications を入れ替えなかった
 
 - **症状**(2026-09-23 owner 実地): 会議を止めて詳細議事録ができても、カレンダーに予定が作られない。追跡表は P-14 を「implemented(Personal verified 2026-09-21)」、リリース計画は実走済みのチェックになっていた。
-- **原因**: 9/21 の実機検証([runlog §3b](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md))は `.worktrees/calendar-sync` の配布ビルドを起動して行い、その worktree は統合後に撤去された。`/Applications/自動通訳くん.app` は 9/20 17:44 のビルドのままで、`calendar-apple` helper も calendars entitlement も無かった。導入は手作業で、「検証した実物」と「所有者が使う実物」が一致することを誰も確かめていなかった。加えて、(1) 連携は既定 OFF で、有効化の前に止めた会議を後から残す経路が無かった(S73-6 v1)、(2) Personal の確定は server から供給されない `monthlyActive` に束縛され、到達できなかった(S74-5 v2)。
-- **対処**: `scripts/install-personal.sh` で導入する。起動中は止め(会議・議事録生成を壊さない)、entitlement を現物で検査し、旧版を `.before-<時刻>` へ退避してから入れ替え、導入物の `app.asar` がビルドと一致することを確かめる。S73-7 で連携前の会議を遡って残すか聞き、S74-5 v3 で Personal の確定を常に使えるようにした。
+- **原因**: 9/21 の実機検証([runlog §3b](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md))は `.worktrees/calendar-sync` の配布ビルドを起動して行い、その worktree は統合後に撤去された。`/Applications/自動通訳くん.app` は 9/20 17:44 のビルドのままで、`calendar-apple` helper も calendars entitlement も無かった。導入は手作業で、「検証した実物」と「所有者が使う実物」が一致することを誰も確かめていなかった。加えて、(1) 連携は既定 OFF で、有効化の前に止めた会議を後から残す経路が無かった(S73-6 v1)、(2) Personal の確定は server から供給されない `monthlyActive` に束縛され、到達できなかった(S74-5 v2)。(3) 議事録ペインの「詳細議事録」はフォルダへ Markdown を保存するだけでカレンダーを書かず、owner が期待した「生成したらカレンダーへ」の経路が無かった(2026-09-23 夕、新ビルド導入後に発覚。S73-8)。
+- **対処**: `scripts/install-personal.sh` で導入する。起動中は止め(会議・議事録生成を壊さない)、entitlement を現物で検査し、旧版を `.before-<時刻>` へ退避してから入れ替え、導入物の `app.asar` がビルドと一致することを確かめる。S73-7 で連携前の会議を遡って残すか聞き、S73-8 で「詳細議事録」からも予定へ書き(連携 OFF ならその場で有効化を聞く)、S74-5 v3 で Personal の確定を常に使えるようにした。
 - **規則**: Personal の機能について「Personal 検証済み」と書けるのは、`install-personal.sh` で /Applications へ導入した実物で確かめた後だけ。worktree の `dist/` で確かめた結果は「配布ビルドで検証」と書き分ける。
 - **関連**: AP-26 / AP-106(entitlement は現物で見る)、S73-6(v2)/ S73-7 / S74-5(v3)

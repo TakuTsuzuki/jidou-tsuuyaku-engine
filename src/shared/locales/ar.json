@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "تم الاحتفاظ بـ {written} اجتماعات في التقويم.",
   "{failed} could not be written: {reason}": "تعذّرت كتابة {failed}: {reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "هناك {count} اجتماعات من آخر 30 يومًا ليست في التقويم بعد. اختر ما تريد الاحتفاظ به (ستُكتب كأحداث مؤقتة).",
-  "Keep {count} selected": "احتفظ بالمحدد ({count})"
+  "Keep {count} selected": "احتفظ بالمحدد ({count})",
+  "Calendar writing is off, so no event was kept.": "الكتابة في التقويم متوقفة، لذلك لم يُحفظ أي حدث.",
+  "Keep in Calendar too": "احتفظ به في التقويم أيضًا",
+  "Writing to Calendar…": "جارٍ الكتابة في التقويم…",
+  "Kept the detailed minutes in your calendar event.": "تم حفظ المحضر المفصل في حدث التقويم.",
+  "access is not allowed": "الوصول غير مسموح"
 }

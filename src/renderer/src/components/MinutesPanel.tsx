@@ -101,7 +101,8 @@ export function MinutesPanel({
   onHide,
   minutesStudioEnabled = false,
   onOpenPowerUp,
-  onOpenCalendarSettings
+  onOpenCalendarSettings,
+  exportCalendarNotice
 }: {
   live: LiveMinutes | null
   /** 閲覧モード中の保存済み議事録md(null=ライブ表示) */
@@ -125,6 +126,8 @@ export function MinutesPanel({
   minutesStudioEnabled?: boolean
   onOpenPowerUp?: () => void
   onOpenCalendarSettings?: () => void
+  /** S73-8: 詳細議事録をカレンダーへ書いた結果・有効化の問い(ライブ表示だけ) */
+  exportCalendarNotice?: React.ReactNode
 }): React.JSX.Element {
   const uiLanguage = useUiLanguage()
   const t = uiLanguage.text
@@ -203,6 +206,7 @@ export function MinutesPanel({
         </div>
       </div>
       {viewing && minutesStudioEnabled && <p className="minutes-linkage-status">{linkageText}</p>}
+      {!viewing && exportCalendarNotice}
       {!viewing && (
         <div className="minutes-detail-control" role="group" aria-label={t('議事録の記述粒度', 'Minutes detail level')}>
           {MINUTES_DETAIL_LEVELS.map((level) => (

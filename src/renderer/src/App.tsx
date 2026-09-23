@@ -966,12 +966,33 @@ function AppContent(): React.JSX.Element {
     }
   }, [speakState.phase, status?.listening, uiLanguage])
 
+  // S73-8: 詳細議事録はこのノートの予定にも書く。連携 OFF ならここで聞き、許可→ON→書き込みまで 1 操作で済ませる
+  const [exportCalendar, setExportCalendar] = useState<
+    null | { kind: 'ask' } | { kind: 'running' } | { kind: 'done'; result: Pick<MinutesExportResult, 'calendar' | 'calendarError'> }
+  >(null)
   const exportMinutes = useCallback(async () => {
     setExporting(true)
+    setExportCalendar(null)
     try {
-      ;(await window.cockpit?.exportMinutes()) as MinutesExportResult | undefined
+      const result = (await window.cockpit?.exportMinutes()) as MinutesExportResult | undefined
+      if (result?.ok && result.calendar) setExportCalendar(result.calendar === 'off' ? { kind: 'ask' } : { kind: 'done', result })
     } finally {
       setExporting(false)
+    }
+  }, [])
+  const keepExportInCalendar = useCallback(async () => {
+    setExportCalendar({ kind: 'running' })
+    try {
+      const access = await window.cockpit?.requestCalendarAccess()
+      if (!access?.granted) {
+        setExportCalendar({ kind: 'done', result: { calendar: 'failed', calendarError: 'calendar_access_denied' } })
+        return
+      }
+      await window.cockpit?.saveSettings({ calendarSync: true })
+      const result = await window.cockpit?.calendarSyncNote?.()
+      setExportCalendar({ kind: 'done', result: result ?? { calendar: 'failed' } })
+    } catch (error) {
+      setExportCalendar({ kind: 'done', result: { calendar: 'failed', calendarError: (error as Error).message } })
     }
   }, [])
 
@@ -1385,6 +1406,22 @@ function AppContent(): React.JSX.Element {
                   minutesStudioEnabled={minutesStudioEnabled}
                   onOpenPowerUp={() => setPowerUpOpen(true)}
                   onOpenCalendarSettings={() => openSettingsModal()}
+                  exportCalendarNotice={exportCalendar && (
+                    <p className="minutes-linkage-status" data-export-calendar={exportCalendar.kind === 'done' ? exportCalendar.result.calendar : exportCalendar.kind}>
+                      {exportCalendar.kind === 'ask' && <>
+                        {uiLanguage.text('カレンダー連携がオフのため、予定には残っていません。', 'Calendar writing is off, so no event was kept.')}{' '}
+                        <button type="button" className="link" onClick={() => void keepExportInCalendar()}>{uiLanguage.text('カレンダーにも残す', 'Keep in Calendar too')}</button>
+                      </>}
+                      {exportCalendar.kind === 'running' && uiLanguage.text('カレンダーへ書き込んでいます…', 'Writing to Calendar…')}
+                      {exportCalendar.kind === 'done' && exportCalendar.result.calendar === 'written' && uiLanguage.text('詳細議事録をカレンダーの予定に残しました。', 'Kept the detailed minutes in your calendar event.')}
+                      {exportCalendar.kind === 'done' && exportCalendar.result.calendar === 'failed' && <>
+                        {uiLanguage.text('カレンダーへ書き込めませんでした: {reason}', 'Could not write to Calendar: {reason}', { reason: exportCalendar.result.calendarError === 'calendar_access_denied'
+                          ? uiLanguage.text('アクセスが許可されていません', 'access is not allowed')
+                          : exportCalendar.result.calendarError ?? '' })}{' '}
+                        <button type="button" className="link" onClick={() => void window.cockpit?.openPrivacySettings('calendars')}>{uiLanguage.text('権限設定を開く…', 'Open permission settings…')}</button>
+                      </>}
+                    </p>
+                  )}
                   onHide={() => compactViewport
                     ? setCompactPanel(null)
                     : applyLayout({ ...layout, rightVisible: false }, true)}

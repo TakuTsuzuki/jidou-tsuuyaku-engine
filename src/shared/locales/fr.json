@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "{written} réunions conservées dans Calendrier.",
   "{failed} could not be written: {reason}": "{failed} n’ont pas pu être écrites : {reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "{count} réunions des 30 derniers jours ne sont pas encore dans votre calendrier. Choisissez celles à conserver (elles sont écrites comme événements provisoires).",
-  "Keep {count} selected": "Conserver les {count} sélectionnées"
+  "Keep {count} selected": "Conserver les {count} sélectionnées",
+  "Calendar writing is off, so no event was kept.": "L’écriture dans Calendrier est désactivée, aucun événement n’a donc été conservé.",
+  "Keep in Calendar too": "Conserver aussi dans Calendrier",
+  "Writing to Calendar…": "Écriture dans Calendrier…",
+  "Kept the detailed minutes in your calendar event.": "Le compte rendu détaillé a été conservé dans l’événement du calendrier.",
+  "access is not allowed": "l’accès n’est pas autorisé"
 }

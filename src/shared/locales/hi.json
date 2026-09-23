@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "{written} बैठकें कैलेंडर में रखी गईं।",
   "{failed} could not be written: {reason}": "{failed} नहीं लिखी जा सकीं: {reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "पिछले 30 दिनों की {count} बैठकें अभी आपके कैलेंडर में नहीं हैं। चुनें कि कौन-सी रखनी हैं (वे अस्थायी इवेंट के रूप में लिखी जाएँगी)।",
-  "Keep {count} selected": "चुनी गई {count} रखें"
+  "Keep {count} selected": "चुनी गई {count} रखें",
+  "Calendar writing is off, so no event was kept.": "कैलेंडर में लिखना बंद है, इसलिए कोई इवेंट नहीं रखा गया।",
+  "Keep in Calendar too": "कैलेंडर में भी रखें",
+  "Writing to Calendar…": "कैलेंडर में लिखा जा रहा है…",
+  "Kept the detailed minutes in your calendar event.": "विस्तृत कार्यवृत्त कैलेंडर इवेंट में रखा गया।",
+  "access is not allowed": "पहुँच की अनुमति नहीं है"
 }

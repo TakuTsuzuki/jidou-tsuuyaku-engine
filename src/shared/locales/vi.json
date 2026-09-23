@@ -958,5 +958,10 @@
   "Kept {written} meetings in Calendar.": "Đã lưu {written} cuộc họp vào Lịch.",
   "{failed} could not be written: {reason}": "Không thể ghi {failed}: {reason}",
   "{count} meetings from the last 30 days are not in your calendar yet. Choose which to keep (they are written as provisional events).": "Có {count} cuộc họp trong 30 ngày qua chưa có trong lịch của bạn. Chọn cuộc họp muốn lưu (sẽ được ghi thành sự kiện tạm thời).",
-  "Keep {count} selected": "Lưu {count} mục đã chọn"
+  "Keep {count} selected": "Lưu {count} mục đã chọn",
+  "Calendar writing is off, so no event was kept.": "Ghi vào Lịch đang tắt nên chưa có sự kiện nào được lưu.",
+  "Keep in Calendar too": "Lưu cả vào Lịch",
+  "Writing to Calendar…": "Đang ghi vào Lịch…",
+  "Kept the detailed minutes in your calendar event.": "Đã lưu biên bản chi tiết vào sự kiện lịch.",
+  "access is not allowed": "không được phép truy cập"
 }

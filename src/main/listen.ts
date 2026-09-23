@@ -2886,7 +2886,7 @@ export class ListenPipeline {
    * 文字起こし全文+議事録のMarkdownを生成して保存する(docs/ARCHITECTURE.md §11)。
    * 保存先は登録フォルダ(未登録なら選択ダイアログ→記憶)。S5-1 v2: Inkdown連携は廃止。
    */
-  async exportMinutes(): Promise<MinutesExportResult> {
+  async exportMinutes(): Promise<MinutesExportResult & { minutes?: string }> {
     const segs = structuredClone(this.store.finalSegments())
     const brief = structuredClone(this.store.brief)
     const langs = { ...this.langs }
@@ -2959,7 +2959,7 @@ export class ListenPipeline {
           }
         })()
       }
-      return { ok: true, path }
+      return { ok: true, path, minutes }
     } catch (err) {
       const error = `議事録の保存に失敗: ${(err as Error).message}`
       this.sendStatus({ message: error })

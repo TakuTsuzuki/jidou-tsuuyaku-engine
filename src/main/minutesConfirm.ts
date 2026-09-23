@@ -164,6 +164,38 @@ export async function confirmMinutes(request: MinutesConfirmRequest, deps: Minut
 export const defaultMinutesSync = syncMeetingNoteToCalendar
 
 /**
+ * S73-8: 「詳細議事録」を押したら、そのノートの予定(暫定/確定)を詳細議事録の本文で upsert する。
+ * 停止時の書き込み(S73-1)と同じ予定 ID を使い、既存の予定は変更しない。連携 OFF なら 'off' を返して画面で聞く。
+ */
+export async function syncNoteToCalendarNow(
+  stamp: string,
+  minutesOverride: string | null,
+  deps: MinutesConfirmDeps
+): Promise<'written' | 'off' | 'no_note'> {
+  if (!validStamp(stamp)) return 'no_note'
+  if (!deps.settings.calendarSync) return 'off'
+  return runForNote(stamp, async () => {
+    const files = await deps.readSession(stamp)
+    const session = meetingWindow(files)
+    if (!session) return 'no_note'
+    const minutes = minutesOverride?.trim() ? minutesOverride : files.minutesMd
+    const targetCalendarId = await ensureAppCalendar(deps.run, deps.settings)
+    await deps.sync({
+      stamp,
+      meetingId: session.meetingId,
+      openerPort: deps.openerPort,
+      historyTitle: deps.historyDisplayTitle(stamp, deps.settings.uiLanguage),
+      confirmed: deps.confirmedAtOf(stamp) !== null,
+      ...session.window,
+      minutes,
+      minutesPath: join(deps.sessionDir(stamp), 'minutes.md'),
+      language: deps.settings.uiLanguage
+    }, { run: deps.run, calendarEventOf: deps.calendarEventOf, setCalendarEvent: deps.setCalendarEvent, targetCalendarId })
+    return 'written'
+  })
+}
+
+/**
  * S73-7: 連携を有効にする前の会議(設定 OFF・未導入のビルドで止めた会議)を遡って残す。
  * 候補は直近 {@link CALENDAR_BACKFILL_DAYS} 日の、議事録があり予定を持たないノート。
  * 書き込みは停止時と同じ upsert(確定済みなら確定版、それ以外は暫定版)で、既存の予定は変更しない。
