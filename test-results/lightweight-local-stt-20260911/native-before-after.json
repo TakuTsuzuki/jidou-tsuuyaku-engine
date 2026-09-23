@@ -1,0 +1,90 @@
+[
+  {
+    "path": "whisper.cpp/build/bin/libggml-base.0.18.1.dylib",
+    "sameSections": true,
+    "sectionCount": 11,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/libggml-blas.0.18.1.dylib",
+    "sameSections": true,
+    "sectionCount": 9,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/libggml-cpu.0.18.1.dylib",
+    "sameSections": true,
+    "sectionCount": 10,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/libggml-metal.0.18.1.dylib",
+    "sameSections": true,
+    "sectionCount": 16,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/libggml.0.18.1.dylib",
+    "sameSections": true,
+    "sectionCount": 6,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/libwhisper.1.9.2.dylib",
+    "sameSections": true,
+    "sectionCount": 10,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/whisper-cli",
+    "sameSections": true,
+    "sectionCount": 11,
+    "changed": []
+  },
+  {
+    "path": "whisper.cpp/build/bin/whisper-server",
+    "sameSections": true,
+    "sectionCount": 12,
+    "changed": []
+  },
+  {
+    "path": "bin/audio-aec",
+    "sameSections": true,
+    "sectionCount": 15,
+    "changed": []
+  },
+  {
+    "path": "bin/audio-feed",
+    "sameSections": false,
+    "sectionCount": 26,
+    "changed": [
+      "__DATA,__data",
+      "__DATA_CONST,__const",
+      "__TEXT,__const",
+      "__TEXT,__constg_swiftt",
+      "__TEXT,__cstring",
+      "__TEXT,__eh_frame",
+      "__TEXT,__text",
+      "__TEXT,__unwind_info"
+    ]
+  },
+  {
+    "path": "bin/audio-tap",
+    "sameSections": false,
+    "sectionCount": 29,
+    "changed": [
+      "__DATA,__data",
+      "__DATA,__objc_const",
+      "__DATA,__objc_selrefs",
+      "__DATA_CONST,__const",
+      "__TEXT,__const",
+      "__TEXT,__constg_swiftt",
+      "__TEXT,__eh_frame",
+      "__TEXT,__objc_methlist",
+      "__TEXT,__swift5_entry",
+      "__TEXT,__swift5_typeref",
+      "__TEXT,__text",
+      "__TEXT,__unwind_info"
+    ]
+  }
+]

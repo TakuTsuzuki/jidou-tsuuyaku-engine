@@ -1,0 +1,39 @@
+{
+  "sourceCommit": "97381e6d67e84e2e976d35ddc60f75a0d13af380",
+  "engineMergedCommit": "3ecb9597e99a14bd995892d38e2fddb1d7a1227e",
+  "rootMergedCommit": "58b529e828aff886394854f3f11bc6a291e253d7",
+  "personalPrCommit": "1f4db448598e285e32680ac457af1573652e4fbd",
+  "installedApp": "/Applications/自動通訳くん.app",
+  "installedAsarSha256": "2259ee9ff39c2f0b85ab3a72ebe2415f9049b1f5f7601ebc08b73ba121c0f975",
+  "verifiedLocalAsarSha256": "2259ee9ff39c2f0b85ab3a72ebe2415f9049b1f5f7601ebc08b73ba121c0f975",
+  "unitTests": {
+    "files": 258,
+    "passed": 2347,
+    "skipped": 7
+  },
+  "personalTests": {
+    "files": 44,
+    "passed": 375
+  },
+  "nativeAudio": {
+    "frames": 688,
+    "dropped": 0,
+    "finals": 6,
+    "passed": true
+  },
+  "ui": {
+    "editions": [
+      "personal",
+      "commercial"
+    ],
+    "coreLanguages": 12,
+    "zoom": [
+      1,
+      2
+    ],
+    "branded": true
+  },
+  "distributionReady": false,
+  "personalMergePending": "Existing owner decision on squash-only repository versus requested merge commit",
+  "docsGate": "One pre-existing server anchor mismatch; see runlog"
+}

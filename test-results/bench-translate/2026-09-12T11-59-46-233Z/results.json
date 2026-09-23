@@ -1,0 +1,336 @@
+{
+ "judgeModel": "gpt-5.6-terra",
+ "directions": [
+  "ja:en",
+  "ja:zh-Hans",
+  "en:ja"
+ ],
+ "skipped": [],
+ "runs": [
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 0,
+   "source": "来週金曜日までに予算レビューを終わらせる必要があります。",
+   "output": "I need to finish the budget review by next Friday.",
+   "firstDeltaMs": 208,
+   "finalMs": 209
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 1,
+   "source": "第3四半期の売上は前年比で12.5%減少しましたが、利益率は改善しています。",
+   "output": "Sales in the third quarter decreased by 12.5% year-on-year, but the profit margin has improved.",
+   "firstDeltaMs": 36,
+   "finalMs": 36
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 2,
+   "source": "その提案には賛成できません。理由はコストではなく納期です。",
+   "output": "I can't agree with that proposal. The reason is not the cost, but the delivery time.",
+   "firstDeltaMs": 41,
+   "finalMs": 41
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 3,
+   "source": "田中さんが議事録を作成し、鈴木さんが来週月曜日に顧客へ送付します。",
+   "output": "Mr. Tanaka will prepare the minutes, and Mr. Suzuki will send them to the customer next Monday.",
+   "firstDeltaMs": 42,
+   "finalMs": 42
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 4,
+   "source": "契約金額は税込で1,980,000円、支払いは2回に分けます。",
+   "output": "The contract amount is 1,980,000 yen including tax, and the payment will be divided into two payments.",
+   "firstDeltaMs": 42,
+   "finalMs": 42
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 5,
+   "source": "サーバーの移行は延期しません。ただし検証期間を2週間延ばします。",
+   "output": "Server migration will not be postponed. However, the verification period will be extended by 2 weeks.",
+   "firstDeltaMs": 43,
+   "finalMs": 43
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 6,
+   "source": "東京オフィスとシンガポールのチームで、時差を考慮して午前10時に会議を設定しましょう。",
+   "output": "Let's set up a meeting at 10 a.m. with the Tokyo office and the Singapore team, taking into account the time difference.",
+   "firstDeltaMs": 49,
+   "finalMs": 49
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 7,
+   "source": "返金は未使用分のみで、提供開始後の分は対象外です。",
+   "output": "Refunds are only available for unused items, and are not eligible for refunds after the start of offer.",
+   "firstDeltaMs": 44,
+   "finalMs": 44
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 8,
+   "source": "この件は佐藤部長の承認が必要ですが、今日は不在です。",
+   "output": "This matter requires the approval of Director Sato, but he is absent today.",
+   "firstDeltaMs": 30,
+   "finalMs": 30
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 9,
+   "source": "前回の障害は5月3日に発生し、復旧まで47分かかりました。",
+   "output": "The previous failure occurred on May 3, and it took 47 minutes to recover.",
+   "firstDeltaMs": 35,
+   "finalMs": 36
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 10,
+   "source": "もし来月までに採用が決まらなければ、外注に切り替えます。",
+   "output": "If the hiring is not decided by next month, we will switch to outsourcing.",
+   "firstDeltaMs": 40,
+   "finalMs": 40
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:en",
+   "index": 11,
+   "source": "APIの応答時間を300ミリ秒以下に抑えることが受け入れ条件です。",
+   "output": "The acceptance condition is to keep the response time of the API to less than 300 milliseconds.",
+   "firstDeltaMs": 34,
+   "finalMs": 34
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 0,
+   "source": "来週金曜日までに予算レビューを終わらせる必要があります。",
+   "output": "需要在下周五之前完成预算审查。",
+   "firstDeltaMs": 259,
+   "finalMs": 259
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 1,
+   "source": "第3四半期の売上は前年比で12.5%減少しましたが、利益率は改善しています。",
+   "output": "第3季度的销售额比上年减少了12.5%，但利润率有所改善。",
+   "firstDeltaMs": 64,
+   "finalMs": 64
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 2,
+   "source": "その提案には賛成できません。理由はコストではなく納期です。",
+   "output": "我不能赞成那个提案。 理由不是成本而是交货期。",
+   "firstDeltaMs": 46,
+   "finalMs": 46
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 3,
+   "source": "田中さんが議事録を作成し、鈴木さんが来週月曜日に顧客へ送付します。",
+   "output": "田中先生会编写会议记录，铃木先生下周一发送给客户。",
+   "firstDeltaMs": 46,
+   "finalMs": 46
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 4,
+   "source": "契約金額は税込で1,980,000円、支払いは2回に分けます。",
+   "output": "合同金额含税1,980,000日元，分2次支付。",
+   "firstDeltaMs": 40,
+   "finalMs": 40
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 5,
+   "source": "サーバーの移行は延期しません。ただし検証期間を2週間延ばします。",
+   "output": "服务器的转移不会推迟。 但是验证时间延长2周。",
+   "firstDeltaMs": 48,
+   "finalMs": 48
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 6,
+   "source": "東京オフィスとシンガポールのチームで、時差を考慮して午前10時に会議を設定しましょう。",
+   "output": "东京办公室和新加坡的团队，考虑到时差，在上午10点安排会议吧。",
+   "firstDeltaMs": 49,
+   "finalMs": 49
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 7,
+   "source": "返金は未使用分のみで、提供開始後の分は対象外です。",
+   "output": "退款仅限未使用的部分，开始提供后的部分不在对象之列。",
+   "firstDeltaMs": 43,
+   "finalMs": 43
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 8,
+   "source": "この件は佐藤部長の承認が必要ですが、今日は不在です。",
+   "output": "这件事需要佐藤部长的批准，但今天不在。",
+   "firstDeltaMs": 35,
+   "finalMs": 35
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 9,
+   "source": "前回の障害は5月3日に発生し、復旧まで47分かかりました。",
+   "output": "上次的故障发生在5月3日，花了47分钟才恢复。",
+   "firstDeltaMs": 40,
+   "finalMs": 40
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 10,
+   "source": "もし来月までに採用が決まらなければ、外注に切り替えます。",
+   "output": "如果下个月之前没有决定录用的话，就换成外包。",
+   "firstDeltaMs": 41,
+   "finalMs": 41
+  },
+  {
+   "engine": "apple",
+   "direction": "ja:zh-Hans",
+   "index": 11,
+   "source": "APIの応答時間を300ミリ秒以下に抑えることが受け入れ条件です。",
+   "output": "接受条件是将API的响应时间控制在300毫秒以下。",
+   "firstDeltaMs": 43,
+   "finalMs": 43
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 0,
+   "source": "We need to finish the budget review by next Friday.",
+   "output": "来週金曜日までに予算レビューを完了しなければなりません。",
+   "firstDeltaMs": 358,
+   "finalMs": 358
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 1,
+   "source": "Q3 revenue fell 12.5% year over year, but the margin improved.",
+   "output": "第3四半期の売上は前年同期比で12.5%減少しましたが、利益率は改善しました。",
+   "firstDeltaMs": 76,
+   "finalMs": 76
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 2,
+   "source": "I can't agree to that proposal; the issue is the deadline, not the cost.",
+   "output": "その提案には同意できません。問題は費用ではなく締め切りです。",
+   "firstDeltaMs": 45,
+   "finalMs": 45
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 3,
+   "source": "Tanaka will write the minutes and Suzuki will send them to the client next Monday.",
+   "output": "田中が議事録を作成し、鈴木が来週の月曜日にクライアントへ送付いたします。",
+   "firstDeltaMs": 56,
+   "finalMs": 56
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 4,
+   "source": "The contract amount is 1,980,000 yen including tax, paid in two installments.",
+   "output": "契約金額は税金を含めて1,980,000円で、2回に分割して支払われます。",
+   "firstDeltaMs": 52,
+   "finalMs": 52
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 5,
+   "source": "We will not postpone the server migration, but we will extend the test period by two weeks.",
+   "output": "サーバー移行は延期いたしませんが、テスト期間を2週間延長いたします。",
+   "firstDeltaMs": 47,
+   "finalMs": 47
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 6,
+   "source": "Let us schedule the meeting at 10 a.m. to accommodate Tokyo and Singapore.",
+   "output": "東京とシンガポールの都合に合わせて、会議を午前10時に設定いたしましょう。",
+   "firstDeltaMs": 47,
+   "finalMs": 47
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 7,
+   "source": "Refunds cover only the unused portion; nothing after service start is refundable.",
+   "output": "返金は未使用分のみを対象とし、サービス開始後は返金されません。",
+   "firstDeltaMs": 51,
+   "finalMs": 51
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 8,
+   "source": "This needs approval from Director Sato, who is out today.",
+   "output": "本日は外出中の佐藤部長の承認が必要です。",
+   "firstDeltaMs": 40,
+   "finalMs": 40
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 9,
+   "source": "The last outage happened on May 3rd and took 47 minutes to recover.",
+   "output": "最後の停電は5月3日に発生し、復旧までに47分かかりました。",
+   "firstDeltaMs": 56,
+   "finalMs": 56
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 10,
+   "source": "If hiring is not decided by next month, we will switch to outsourcing.",
+   "output": "来月までに採用が決まらない場合、アウトソーシングに切り替えます。",
+   "firstDeltaMs": 50,
+   "finalMs": 50
+  },
+  {
+   "engine": "apple",
+   "direction": "en:ja",
+   "index": 11,
+   "source": "Keeping API response time under 300 milliseconds is the acceptance criterion.",
+   "output": "API の応答時間を 300 ミリ秒未満に保つことが受け入れ基準です。",
+   "firstDeltaMs": 51,
+   "finalMs": 51
+  }
+ ],
+ "judgements": []
+}

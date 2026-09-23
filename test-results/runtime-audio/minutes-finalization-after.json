@@ -1,0 +1,32 @@
+{
+  "scope": "Recorded remote corpus through real Apple STT and the real minutes pipeline. No Electron window, no live microphone, no captions, no CPU or semantic-quality qualification.",
+  "variant": "after",
+  "sourceLanguageBinding": "STT-confirmed evidence languages (S49-6)",
+  "recording": {
+    "file": "silent-near-end.remote.wav",
+    "sha256": "668c5877fda74983eb80ec178890b9b017b4a51ed4f1e01cb9af8215dbc18e65"
+  },
+  "runnerSha256": "4ef48a9f0014886a00712f5f1cecf6101e971524e13ffdefd978c949afedde12",
+  "sttMs": 3102,
+  "minutesMs": 61813,
+  "finalSegmentCount": 37,
+  "unavailableSourceCount": 0,
+  "incompleteEvidenceCount": 0,
+  "sections": 14,
+  "citedTrailingFinalCount": 1,
+  "trailingWindow": 5,
+  "minutes": {
+    "bytes": 4804,
+    "sha256": "bf56c6fa0b5744b12dc8061620848464430dd3ee1c68b4430553160b7398613b",
+    "failureClasses": {
+      "sourceUnavailable": false,
+      "editorialIncomplete": false,
+      "generationFailed": false,
+      "meetingIncomplete": false
+    },
+    "citedFinalCount": 15,
+    "finalSegmentCount": 37,
+    "invalidReferenceCount": 0,
+    "incomplete": false
+  }
+}

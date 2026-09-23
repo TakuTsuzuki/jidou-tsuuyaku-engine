@@ -1,0 +1,5 @@
+{
+  "vi": {"voice": "vi-VN-HoaiMyNeural", "text": "Chào anh, cảm ơn anh đã dành thời gian hôm nay. Chúng tôi muốn đặt hàng ba trăm bộ sản phẩm này cho quý sau. Anh có thể giao hàng trước ngày mười lăm tháng mười một không?"},
+  "id": {"voice": "id-ID-GadisNeural", "text": "Selamat pagi, terima kasih atas waktunya hari ini. Kami ingin memesan tiga ratus unit produk ini untuk kuartal berikutnya. Apakah pengiriman bisa dilakukan sebelum tanggal lima belas November?"},
+  "zh": {"voice": "zh-CN-XiaoxiaoNeural", "text": "您好，感谢您今天抽时间。我们希望下个季度订购三百套这款产品。请问能在十一月十五日之前交货吗？"}
+}

@@ -1,0 +1,530 @@
+[
+  {
+    "language": "en",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "en",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ja",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ja",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "zh-Hans",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "zh-Hans",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ko",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ko",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "es",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "es",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "fr",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "fr",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "de",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "de",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "pt-BR",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "pt-BR",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "hi",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "hi",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "id",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "id",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "vi",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "vi",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ar",
+    "kind": "warning",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ar",
+    "kind": "failed",
+    "cssViewport": [
+      400,
+      252
+    ],
+    "scale": 1,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "en",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "en",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ja",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ja",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "zh-Hans",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "zh-Hans",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ko",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ko",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "es",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "es",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "fr",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "fr",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "de",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "de",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "pt-BR",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "pt-BR",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "hi",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "hi",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "id",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "id",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "vi",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "vi",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ar",
+    "kind": "warning",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  },
+  {
+    "language": "ar",
+    "kind": "failed",
+    "cssViewport": [
+      200,
+      126
+    ],
+    "scale": 2,
+    "keyboardReachable": true,
+    "noHorizontalOverflow": true
+  }
+]

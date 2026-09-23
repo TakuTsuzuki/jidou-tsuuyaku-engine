@@ -1,0 +1,460 @@
+--- a/docs/ANTIPATTERNS.md
++++ b/docs/ANTIPATTERNS.md
+@@ -27,6 +27,7 @@
+ | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
+ | 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
+ | 「同時通訳を開始できませんでした」等の理由文が出ると「開始/再開」ボタンの左に割り込み、文の有無・長さで開始・クラウド・同時通訳ボタンの位置がずれる/ちらつく | [AP-107](#ap-107) |
++| Commercial起動時にCPUが占有され窓が出ない / staging開発起動が監視と衝突する | [U6追補](#u6追補-commercial入場判定がマイクロタスクを占有する2026-09-23) |
+ | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
+ | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
+ | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
+@@ -3119,3 +3120,11 @@
+ **症状・原因**: U5の環境表示を`CommercialHeaderStatus`へ追加し、authを読み直さない元の空実装とS55の安全テストを破った。
+ **修正**: Headerは元のコメントと`return null`へ復元。main所有の`environment`だけを読む`CommercialStagingNotice`をCommercial設定・課金画面の先頭へ置く。Personalは接続しない。
+ **検証**: `commercialCredentialStartup.test.ts`を変更せず維持し、`commercialStagingNotice.test.tsx`でHeaderのIPCゼロ、設定・課金の表示、Personal非表示を検査する。
++
++
++### U6追補: Commercial入場判定がマイクロタスクを占有する（2026-09-23）
++
++- **症状・原因**: relay設定済みの起動で、窓表示前の`startBoostRuntime`が未hydrationの資格情報を検査。Commercialが即`checking`を返し、`resolve_entry`の完了→再調停→再発行が無限のPromise列となり、窓表示後に予定されたhydrationへ到達できなかった（PMのCDP観測）。authority JSONの同期読込もこの輪で繰り返された。
++- **対処**: loadingとadmission封鎖中は終端値を返し、S55の窓表示後hydration→`refreshBoostEntry`を維持。共通調停器も不正な`checking`結果を一時的な`unavailable`へ写し、busyを解除する。再評価要求は外部の事実・操作ごとに消費し、効果完了だけでは再発行しない。飛行中の再確認要求はまとめて次の1回へ渡す。
++- **同性質の箇所(CORE-0)**: Commercialのloading/封鎖分岐を両方修正。Personalの`CloudHealthMonitor.resolveEntry`は既に終端契約を持つため維持。local/admitting/ready/starting/degradedの全入場効果に共通の安全網を適用。開発起動の別原因であるuser-data書込と監視の衝突は、生成CLIのprofileを`os.tmpdir()`配下へ隔離した。
++- **検証**: `boostEntrySettlement.test.ts`（呼出し有限・macrotaskへ復帰・外部再評価・飛行中要求）、`stagingRuntime.test.ts`（実edition/controllerのloading→hydration→ready）、既存S55とBoost網羅探索。修正前の失敗、指定suiteの結果、実機未確認の範囲は[U5報告のU6追補](../test-results/u5-staging-authority-20260923/REPORT.md)に記録する。
+--- a/docs/SPECS.md
++++ b/docs/SPECS.md
+@@ -879,7 +879,7 @@
+ | S66-1 | **Boost不可理由は閉じた判別共用体`BoostBlocker`から一文+一actionへ投影する**。`boostAvailability(state, language)`(`src/shared/processingState.ts`)が唯一のselectorで、`checking`/`available`/`transitioning`/`blocked`を返す。`blocked`は`entry`(入場前: `provider_credential_missing`/`provider_credential_rejected`/`signed_out`/`consent_required`/`no_allowance`/`account_blocked`/`offline`/`provider_unreachable`/`verification_failed`)、`degraded`(入場後: `BoostDegradedReason`の8値)、`leaving`(`cleanup_unverified`)の3段で、各理由はS26-9の全UI言語で互いに異なる一文と、Boost押下と同じ経路へ流れる単一の`action`+`actionLabel`を持つ。`processingPresentation`は`boostReason`としてこれをそのまま持ち、`boostDetail`/`boostAction`もここから導く(別の文言生成器を持たない)。Headerは`blocked`のときだけ`role=status`「クラウドを使えない理由」を常時表示する。表示位置は固定操作(開始/再開・クラウド・同時通訳・言語)の並びではなく、ヘッダー直下に浮かぶ理由ポップオーバー`.header-notices`(S66-10の注釈と共有。レイアウトに参加せず、文の有無・長さで固定操作の位置もヘッダーの高さも変えない=AP-107)。本文に重なるため×で閉じられ、同じ理由の間は閉じたまま、理由が変わるか一度消えて再発したら再び出る。閉じてもクラウドボタンのtitle/警告色は残る。極狭幅(≤420px)だけヘッダー最下段の行に戻す(`.performance-toggle small`の非表示規則の影響を受けない)。Personal probe(`CloudHealthMonitor`)はfetch例外=`offline`、401/403=`configure_provider(cause: credential_rejected)`、その他非2xx=`service_unavailable`へ分類し(`CloudHealthState.failureCause`)、旧実装の「全失敗=service_unavailable」を廃止する。Commercialの分類は`boostEntryFromCommercialError`のまま(server-authoritative)。edition差は`BoostEntry`の供給元だけで、投影は共通 | `boostAvailability.test.ts`(全variant×UI言語・action整合・mutation fence・probe原因)+`headerPerformanceMode.test.tsx`(S66-1)+`cloudHealth.test.ts`+`processingState.test.ts` |
+ | S66-2 | **失敗した訳は発言ログで見え、一操作で同じsegment×言語だけ再試行できる**。`transcriptLines`はstate=`failed`の訳slotを`failure{reason,retryable}`付きの行として返し(旧: null=行が消える)、`TranscriptPane`は閉じた理由文(`translationFailureText`: `dependency-unavailable`/`rate-limited`/`unauthorized`/`invalid-output`/`adapter-failed`)と「再試行」buttonを表示する。再試行は`IPC.R2M.TRANSLATION_RETRY`(`listen:translation-retry`)へ`{segmentId, lang}`を送るだけで、rendererは再試行状態を持たない。mainは純関数`decideTranslationRetry`で`failed→queued`だけを遷移として認め(`done`/`queued`/`running`/未要求/非final/不明segmentはno-op、原言語への再試行もno-op)、`ListenPipeline.retryTranslation`が元segmentの話者から同じlane(`remote`/`me`)、同じ`lang`、同じ`translatorFor(track)`で`targets=[lang]`を再投入する(S52-4の自動drainからは同一keyを除き二重投入しない)。capture層に触れず(CORE-2)、他laneをblockしない(CORE-1)。逐次通訳laneの訳失敗(自動送話なし)は`classifyTranslationFailure`(listenと同じ純関数)で分類し、`SpeakTranscriptDraft.translationFailure`→`addSpeakTranscript`が同じ`translationStates=failed`として記録する。その再試行はlisten `me` laneのtext翻訳で訳を埋める(送話は利用者の別操作であり、この再試行では自動送話しない。未送出のspeechOutcomeを保持する。S4-6の送達補正による同一id再emitはretry後のtranslation状態を保持する)。表示形式「原文」では失敗行を出さない。`translationOutcomes`だけでstateが無いsegmentは失敗行にしない(内部観測のみ)。翻訳失敗した明示送話の原文は相手発言との一致で削除しない。復唱でも再試行元を保持する。 | `translationRetry.test.ts`(遷移・no-op・payload検証・理由文・分類・view行)+`translationRetryPipeline.test.ts`(zh→ja failed→queued→done、en→ko no-op、逐次lane me segment)+`transcriptPaneListening.test.tsx`(S66-2)+`uiIpcRegistry.test.ts` |
+ | S66-3 | **AsyncAPI `degraded`を入場後blockerへ投影する**。`degraded(reason=ceiling\|exposure_gate\|reserve_failed)`はserverが予約を延長できない事実で、logical sessionは生きている(予約済みrunwayは流れ続ける)。coordinatorはclientを止めず・session再作成timerも起こさず、`CloudRelayUnavailableReason`の`cost_ceiling`/`exposure_gate`/`reserve_failed`として`degrade`し、registrationのonErrorでlaneを端末内へ倒す(S61縮退。capture層に触れず音声を捨てない=CORE-2)。relay理由→`BoostDegradedReason`の写像は`boostDegradedReasonForRelay`(`src/main/cloudRelayContract.ts`)の1箇所で、`ceiling`/`exposure_gate`→`cost_ceiling`(platformの露出上限は顧客から見て同じ事実)、`reserve_failed`→`reserve_failed`。両理由はrecovery=`automatic_bounded`、action=`leave`(端末内処理へ戻す)の一文をS26-9のUI言語で持つ。`degraded(recovered)`はserver主導の縮退中だけ同じclient/attempt/epochで`onCloudAttemptReady`の再入場(fresh再検証)を要求し、接続断・利用枠停止など他理由の縮退は上書きしない。toastにしない。付随してS66-1の`service_unavailable`文を`connection_failed`と別文にした(同文だった) | `relay.test.ts`(S66-3: decode・client非停止・lane failover・recovered再入場/no-op・非上書き・写像)+`boostAvailability.test.ts`(S66-3 action/recovery・全縮退理由の文言相異) |
+-| S66-4(v2) | **Boostのbusy状態(`boost_admitting`/`boost_starting`/入場判定`checking`)は必ず終端する**。これらはpresentation上`boostBusy=true`(クラウドボタン無効)であり、残ると利用者に復帰操作が一つも残らない。(1) Personal入場判定は`CloudHealthMonitor.resolveEntry()`が未判定ならfresh probeの完了を待ってから返し、`checking`のまま呼び出し側へ返さない。probe結果は監視ループ(`started`)の有無に関わらず反映し、`started`が決めるのは次回再検査の予約だけとする。(2) `checkBoostEntry`/`setMeetingProcessingMode('cloud')`は自分が公開したbusy状態を`ownsBoostTransaction(intentId)`で識別し、世代交代・例外・supersededを含む全ての抜け道で`releaseAbandonedBoostTransaction`を通す(`boost_starting`はproviderをLocalへ戻してから`unavailable(verification_failed, retry: manual)`を公開し、S66-1の一文+「再確認」を出す)。(3) `activateDirectBoostForCurrentMeeting`はrejectせずbooleanで返し、逐次通訳の完了待ちは`config.boost.speakIdleWaitMs`で有界とする。(4) 準備中の無効化に回転カーソル(`cursor: wait`/`progress`。macOSは「アプリが固まった」表示になる)を使わない。(4) **会議停止の端末内復帰(`restoreDefaultProcessingMode`)が公開する`checking`も、明示Localと同じく直後の`refreshBoostEntry()`で終端する**(AP-93: 停止後にクラウドボタンがdisabledのまま残った)。(5) **`CloudHealthMonitor.refresh()` 直後の `checking` 通知は再評価の開始であり障害ではない**: `onCloudAvailability` は entry を公開するだけで縮退・実効Local化を行わず、判定は probe 完了の通知で行う。**保存時の再 probe はキー変更だけ**(旧buildの `processingMode:'cloud'` は理由にならない=S61)。**idle の `boost_degraded`(recovery≠none)は活性回復で fresh entry から `boost_ready` へ**戻す。**`boost_leaving{retry_required}` の再試行は前回の cause を引き継ぐ**(AP-94)。**v2(2026-09-17)**: (1)〜(5) の個別終端は調停型への置き換えで不要になった。busy(`boost_admitting`/`boost_starting`/`boost_leaving{pending}`/`local{checking}`)は「あるべき状態と実際の差分がまだ残っている」投影であり、事実が変わるたびに調停が走るので、経路に依らず解ける(property R1: 効果完了後の busy は利用者確認待ち・speak idle 待ち・relay の非同期 ready 待ちの 3 つ以外に無い) | `cloudCredentialTransition.test.ts`(resolveEntryの終端・監視停止中・キー未設定)+`meetingProcessingMode.test.ts`(release経路・有界待機)+`boostAvailability.test.ts` |
++| S66-4(v2) | **Boostのbusy状態(`boost_admitting`/`boost_starting`/入場判定`checking`)は必ず終端する**。これらはpresentation上`boostBusy=true`(クラウドボタン無効)であり、残ると利用者に復帰操作が一つも残らない。(1) Personal入場判定は`CloudHealthMonitor.resolveEntry()`が未判定ならfresh probeの完了を待ってから返し、`checking`のまま呼び出し側へ返さない。probe結果は監視ループ(`started`)の有無に関わらず反映し、`started`が決めるのは次回再検査の予約だけとする。(2) `checkBoostEntry`/`setMeetingProcessingMode('cloud')`は自分が公開したbusy状態を`ownsBoostTransaction(intentId)`で識別し、世代交代・例外・supersededを含む全ての抜け道で`releaseAbandonedBoostTransaction`を通す(`boost_starting`はproviderをLocalへ戻してから`unavailable(verification_failed, retry: manual)`を公開し、S66-1の一文+「再確認」を出す)。(3) `activateDirectBoostForCurrentMeeting`はrejectせずbooleanで返し、逐次通訳の完了待ちは`config.boost.speakIdleWaitMs`で有界とする。(4) 準備中の無効化に回転カーソル(`cursor: wait`/`progress`。macOSは「アプリが固まった」表示になる)を使わない。(4) **会議停止の端末内復帰(`restoreDefaultProcessingMode`)が公開する`checking`も、明示Localと同じく直後の`refreshBoostEntry()`で終端する**(AP-93: 停止後にクラウドボタンがdisabledのまま残った)。(5) **`CloudHealthMonitor.refresh()` 直後の `checking` 通知は再評価の開始であり障害ではない**: `onCloudAvailability` は entry を公開するだけで縮退・実効Local化を行わず、判定は probe 完了の通知で行う。**保存時の再 probe はキー変更だけ**(旧buildの `processingMode:'cloud'` は理由にならない=S61)。**idle の `boost_degraded`(recovery≠none)は活性回復で fresh entry から `boost_ready` へ**戻す。**`boost_leaving{retry_required}` の再試行は前回の cause を引き継ぐ**(AP-94)。**v2(2026-09-17)**: (1)〜(5) の個別終端は調停型への置き換えで不要になった。busy(`boost_admitting`/`boost_starting`/`boost_leaving{pending}`/`local{checking}`)は「あるべき状態と実際の差分がまだ残っている」投影であり、事実が変わるたびに調停が走るので、経路に依らず解ける(property R1: 効果完了後の busy は利用者確認待ち・speak idle 待ち・relay の非同期 ready 待ちの 3 つ以外に無い)。**U6(2026-09-23)**: Commercialの資格情報loading・admission封鎖中は`unavailable(verification_failed, retry: bounded)`で入場判定を終端し、S55の窓表示後hydration→`refreshBoostEntry`で再判定する。安全網としてportが`checking`を返しても、同じ終端値へ写してbusyを解除し、効果完了だけでは`resolve_entry`を再発行しない。外部の事実・操作・`refreshEntry`/`kick`からの再評価要求を1回ずつ消費する | `cloudCredentialTransition.test.ts`(resolveEntryの終端・監視停止中・キー未設定)+`meetingProcessingMode.test.ts`(release経路・有界待機)+`boostAvailability.test.ts`+`boostEntrySettlement.test.ts`+`stagingRuntime.test.ts`+`commercialCredentialStartup.test.ts` |
+ | S66-5 | **保存済みキーを読み出せない状態を「未設定」と投影しない**(AP-92)。PersonalのKeychain読み出しは`PersonalCredentialHydrator`が`available`/`missing`/`unavailable`を返す。`unavailable`(worker失敗・期限切れ=OSの許可ダイアログ未応答)は`setOpenAiCredentialAccessBlocked(true)`として保持し、`CloudHealthMonitor.boostEntry()`は`unavailable(reason: 'credential_locked', retry: 'manual')`を返す。S66-1の投影は「APIキーをキーチェーンから読み出せません(アクセス許可が必要です)」+単一action=`retry`(もう一度読み出す)。読み出し成功・キー保存・キー削除は必ずこの事実を解除する。再試行(`resolveBoostEntry({retryCredential:true})`=利用者の明示操作)だけがmemoを捨てて`PERSONAL_CREDENTIAL_RETRY_TIMEOUT_MS`(120秒。起動時の`PERSONAL_CREDENTIAL_TIMEOUT_MS`も120秒=AP-92: OSの許可ダイアログに人が答える時間より短い期限を置かない)で引き直し、自動更新経路は引き直さない | `personalCredentialStartup.test.ts`(投影・解除・再試行配線)+`boostAvailability.test.ts`+`uiCopyCoverage.test.ts`(10言語) |
+ | S66-6 | **Personal の cloud session 確立は lane 事実の settle を待ち、provider 失敗は「再接続」で引き直せる**(AP-97)。`startSession`(Personal)は `cloudCoreReady()` が偽なら `starting` を返し、listen の `onCoreLanesChanged`(sttReady/listening/議事録 LLM の変化)を購読して満たした時点で `ready` を報告する。議事録 lane だけ未確立なら `refreshMinutesProvider()` を 1 回引き直す。`config.boost.personalSessionSettleMs`(20s)超過で `provider_unavailable{retry:none}`。recovery は `account_blocked` だけが `none`(サポートへ)で、`provider_unavailable` は port の再試行方針に従い(none→`after_user_action`=再接続、automatic→`automatic_bounded`)。再要求(`boostPressed`)は failed session を捨てて epoch を進め、start_session を引き直す。ヘッダーの理由ボタンは action どおりに動く(retry=cloud 再要求、leave=端末内、add_time/contact_support=課金面)。調停器は in-flight 事実を port 呼び出し前に記録する | `boost/derive.test.ts`(recoveryFor)、`processingState.test.ts`(AP-97)、`scenario/boostLifecycle.test.ts`(AP-97 ×2)、`headerPerformanceMode.test.tsx`(AP-97) |
+ | S66-7 | **lane(相手/自分 STT・翻訳・議事録)の変化は必ず調停へ届く**(AP-98)。`ListenPipeline` は lane snapshot が実際に変わったときだけ `onCoreLanesChanged` を発火し、`bootBoostRuntime` がそれを `kick('lanes')` へ繋ぐ。`session=ready` のまま必須 lane が戻らない `boost_starting` は `config.boost.personalSessionSettleMs` で session を引き直す(`armLaneCommitDeadline`)。push の事実(entry/session)と違い pull の事実は読む契機が要る | `tests/boost/exploreRuntime.test.ts`(T3)、`tests/scenario/boostLifecycle.test.ts` |
+@@ -1062,4 +1062,6 @@
+ 
+ stagingでは旧`/api/me`プロフィールの代わりにAuth状態（profileなし）を返し、旧consent要件は空、boot計測は未送信とする。未認証・失効中は入場不可。残高と購入は専用billing、音声開始は専用relayの認可を通す。その他の旧platform APIは成功を偽装せず利用不可とし、議事録LLM失敗は既存のlane単位縮退に従う。Commercialの設定画面とTokenBilling課金画面の先頭に、main所有のenvironmentだけから「テスト環境（実際の請求は発生しません）」をログアウト中も表示する。Headerはauth/quotaを読まず何も表示しない。Personalには表示しない。
+ 
++生成CLIのauthorityは`.local/staging-authority/run-*/`に置き、案内するuser-data-dirは開発監視対象外の`os.tmpdir()/jido-staging-<run>/user-data`に毎回分離する。
++
+ 検証: `stagingAuthority.test.ts`、`commercial.test.ts`、`stagingHeader.test.tsx`、`commercialStagingNotice.test.tsx`、`commercialCredentialStartup.test.ts`。起動手順・証拠は[U5報告](../test-results/u5-staging-authority-20260923/REPORT.md)。
+--- a/scripts/materialize-staging-authority.ts
++++ b/scripts/materialize-staging-authority.ts
+@@ -1,6 +1,7 @@
+ import { createHash } from 'node:crypto'
+ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+ import { resolve, join } from 'node:path'
++import { tmpdir } from 'node:os'
+ import { parseArgs } from 'node:util'
+ import { resolveCommercialRuntimeConfig } from '../src/main/commercial/config'
+ 
+@@ -51,6 +52,8 @@
+ const parent = resolve(__dirname, '../.local/staging-authority')
+ mkdirSync(parent, { recursive: true, mode: 0o700 })
+ const output = mkdtempSync(join(parent, 'run-'))
++// Chromium writes continuously: keep its profile outside electron-vite's project watch tree.
++const userData = join(mkdtempSync(join(tmpdir(), 'jido-staging-')), 'user-data')
+ env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH = join(output, 'root.json')
+ env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH = join(output, 'server.json')
+ const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'"
+@@ -65,5 +68,5 @@
+ ), null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+ console.log(`Local staging authority: ${output}`)
+ console.log(`Env names: ${Object.keys(launchEnv).join(', ')}`)
+-console.log(`From engine/: source ${quote(join(output, 'dev.env'))} && npm run dev -- -- --user-data-dir=${quote(join(output, 'user-data'))}`)
++console.log(`From engine/: source ${quote(join(output, 'dev.env'))} && npm run dev -- -- --user-data-dir=${quote(userData)}`)
+ console.log('Public values are in dev.env only; hashes are in sha256.json. Live sale remains closed.')
+--- a/src/main/boost/reconciler.ts
++++ b/src/main/boost/reconciler.ts
+@@ -49,6 +49,9 @@
+   private intentSerial = 0
+   /** 次の resolve_entry の契機。利用者操作なら対話的な再試行を許す */
+   private entryTrigger: 'user' | 'automatic' = 'automatic'
++  /** One entry attempt per external signal, never per effect completion (S66-4/U6). */
++  private entryRequested = false
++  private deferredEntry: BoostEntry | null = null
+   private reconciling = false
+   private rerun = false
+   private readonly settleWaiters = new Set<() => void>()
+@@ -65,7 +68,7 @@
+ 
+   /**
+    * 最初の調停。事実の初期値(entry=checking)を効果(resolve_entry)へ結ぶ。
+-   * 生成時に自動で走らせないのは、production では資格情報の hydration 後に呼ぶため。
++   * production は事実の供給元を配線してから呼ぶ。資格情報の hydration は窓表示後(S55)。
+    */
+   start(): void { this.reconcile('start') }
+ 
+@@ -175,8 +178,11 @@
+    * (R4: 変異選別で世代 fence は検出不能=冗長と判明し削除。session は epoch で識別する)。
+    */
+   applyFact(patch: Partial<Omit<BoostFacts, 'scope'>>, cause = 'fact'): void {
++    this.updateFacts(patch, cause, true)
++  }
++  private updateFacts(patch: Partial<Omit<BoostFacts, 'scope'>>, cause: string, requestEntry = false): void {
+     this.facts = { ...this.facts, ...patch }
+-    this.reconcile(cause)
++    this.reconcile(cause, requestEntry)
+   }
+   reportEntry(entry: BoostEntry): void { this.applyFact({ entry, entryResolving: false }, 'entry') }
+   reportSession(session: CloudSessionFact): void {
+@@ -241,12 +247,17 @@
+     return deriveProcessingState(this.intent, this.facts, { laneReadiness: this.options.laneReadiness })
+   }
+ 
+-  private reconcile(cause: string): void {
++  private reconcile(cause: string, requestEntry = true): void {
++    if (requestEntry) this.entryRequested = true
+     if (this.reconciling) { this.rerun = true; return }
+     this.reconciling = true
+     try {
+       do {
+         this.rerun = false
++        if (this.entryRequested && this.facts.entry === this.deferredEntry) {
++          this.facts = { ...this.facts, entry: { kind: 'checking' } }
++          this.deferredEntry = null
++        }
+         this.pull()
+         this.normalizeIntent()
+         const before = this.published?.kind ?? 'local'
+@@ -272,7 +283,10 @@
+   private desiredEffects(state: MeetingProcessingState): BoostEffect[] {
+     const facts = this.facts
+     const effects: BoostEffect[] = []
+-    const want = (effect: BoostEffect): void => { if (!this.inflight.has(effect.kind)) effects.push(effect) }
++    const want = (effect: BoostEffect): void => {
++      if (effect.kind === 'resolve_entry' && !this.entryRequested) return
++      if (!this.inflight.has(effect.kind)) effects.push(effect)
++    }
+     const wantLocalProvider = (): void => {
+       if (facts.providerMode !== 'local' && facts.speakIdle) want({ kind: 'apply_provider', mode: 'local' })
+     }
+@@ -310,14 +324,17 @@
+   private launch(effect: BoostEffect): void {
+     // in-flight の事実は port を呼ぶ**前**に記録する。port は同期的に(await 前に)事実を読み返してよい
+     // (AP-97: Personal の session 監視は start_session の直後に `session=starting` を前提に評価する)
+-    if (effect.kind === 'resolve_entry') this.facts = { ...this.facts, entryResolving: true }
++    if (effect.kind === 'resolve_entry') {
++      this.entryRequested = false
++      this.facts = { ...this.facts, entryResolving: true }
++    }
+     if (effect.kind === 'run_cleanup') this.facts = { ...this.facts, cleanup: 'running' }
+     if (effect.kind === 'start_session') this.facts = { ...this.facts, session: { kind: 'starting', epoch: effect.epoch } }
+     const run = this.execute(effect)
+       .catch(() => undefined)
+       .finally(() => {
+         if (this.inflight.get(effect.kind) === run) this.inflight.delete(effect.kind)
+-        this.reconcile(`${effect.kind}:done`)
++        this.reconcile(`${effect.kind}:done`, false)
+       })
+     this.inflight.set(effect.kind, run)
+   }
+@@ -328,12 +345,17 @@
+         this.entryTrigger = 'automatic' // 契機は一度だけ消費する
+         let entry: BoostEntry
+         try { entry = await this.ports.resolveEntry(effect.trigger) } catch { entry = { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' } }
+-        this.applyFact({ entry, entryResolving: false }, 'resolve_entry')
++        if (entry.kind === 'checking') {
++          // A non-terminal port result must neither spin nor leave the UI permanently busy.
++          entry = { kind: 'unavailable', reason: 'verification_failed', retry: 'bounded' }
++          this.deferredEntry = entry
++        }
++        this.updateFacts({ entry, entryResolving: false }, 'resolve_entry')
+         return
+       }
+       case 'apply_provider': {
+         const mode = await this.ports.applyProvider(effect.mode).catch(() => this.ports.providerMode())
+-        this.applyFact({ providerMode: mode }, `apply_provider(${effect.mode})`)
++        this.updateFacts({ providerMode: mode }, `apply_provider(${effect.mode})`)
+         return
+       }
+       case 'start_session': {
+@@ -341,19 +363,19 @@
+         try { session = await this.ports.startSession(effect.epoch) } catch { session = { kind: 'failed', epoch: effect.epoch, reason: 'connection_failed', retry: 'none' } }
+         if (session.kind === 'starting') return // ready/failed は reportSession で届く
+         if (effect.epoch !== this.sessionEpoch) return
+-        this.applyFact({ session }, 'start_session')
++        this.updateFacts({ session }, 'start_session')
+         return
+       }
+       case 'stop_session':
+         await this.ports.stopSession()
+-        this.applyFact({ session: { kind: 'absent' } }, 'stop_session')
++        this.updateFacts({ session: { kind: 'absent' } }, 'stop_session')
+         return
+       case 'run_cleanup': {
+         try {
+           await this.ports.runCleanup(effect.cause)
+-          this.applyFact({ cleanup: 'done', session: { kind: 'absent' } }, 'run_cleanup')
++          this.updateFacts({ cleanup: 'done', session: { kind: 'absent' } }, 'run_cleanup')
+         } catch {
+-          this.applyFact({ cleanup: 'retry_required' }, 'run_cleanup(failed)')
++          this.updateFacts({ cleanup: 'retry_required' }, 'run_cleanup(failed)')
+         }
+         return
+       }
+--- a/src/main/commercial/edition.ts
++++ b/src/main/commercial/edition.ts
+@@ -271,7 +271,9 @@
+       // the ready/login/funding branches exposed by the preview snapshot.
+       const auth = uiPreviewFixture ? previewAuth().value : controller.authState()
+       if (controller.isAdmissionSealed() || auth.credentialStatus === 'loading') {
+-        return { kind: 'checking' }
++        // S55/S66-4: yield to the first window; its hydration completion refreshes entry.
++        // A resolved checking Promise must not keep the main thread in admission retries.
++        return { kind: 'unavailable', reason: 'verification_failed', retry: 'bounded' }
+       }
+       if (!auth.signedIn) return { kind: 'action_required', action: 'login' }
+       let consents: Awaited<ReturnType<typeof controller.consents>>
+--- a/test-results/u5-staging-authority-20260923/REPORT.md
++++ b/test-results/u5-staging-authority-20260923/REPORT.md
+@@ -141,12 +141,13 @@
+ ```
+ 
+ 出力された`From engine/: source ... && npm run dev ...`を実行する。
+-以下はその形で、`run-XXXXXX`を実際の生成先へ置き換える。
+-専用user-data-dirを使い、通常アプリの保存済みログインと会議データを分離する。
++以下はその形で、`run-XXXXXX`と`jido-staging-YYYYYY`を出力された実際のパスへ置き換える。
++専用user-data-dirを`os.tmpdir()`配下に置き、通常アプリの保存済みログインと会議データを分離する。
++Chromiumが継続的に書き込むprofileをengine配下へ置くとelectron-viteの監視と衝突するため、authorityとは別の一時ディレクトリを使う。
+ 
+ ```sh
+ source '/Users/taku/自動通訳くん/engine/.local/staging-authority/run-XXXXXX/dev.env'
+-npm run dev -- -- --user-data-dir='/Users/taku/自動通訳くん/engine/.local/staging-authority/run-XXXXXX/user-data'
++npm run dev -- -- --user-data-dir="${TMPDIR:-/tmp}/jido-staging-YYYYYY/user-data"
+ ```
+ 
+ `dev.env`が設定する名前:
+@@ -209,3 +210,46 @@
+ 実機確認では、Headerに表示がないこと、Commercial設定と課金画面の先頭にログイン前後ともテスト環境表示があること、Personalには表示がないことを確認する。
+ 
+ 文書更新後の`npm run check:docs`もPASS（pricing policy full scopeを含む）。[u5-fix-check-docs.log](u5-fix-check-docs.log)。上記U5時点のpricing checker失敗は今回の再検査では再現していない。
++
++## U6 — Commercial起動時の入場判定ループと開発profile配置（2026-09-23）
++
++原因は、窓表示前の`bootCloudAuthority → startBoostRuntime`で、未hydrationのCommercialが解決済みPromiseの`checking`を返し、`resolve_entry`完了の再調停が同じ効果を再発行する閉路だった。
++PMはCDPでこの閉路とCPU占有、500ms遅延による窓表示を確認済み。本作業ではローカルの回帰テストで再発行を確認した。
++`commercialRuntimeConfig`の同期JSON読込は閉路の中で繰り返されていた。任意のキャッシュ変更は行わず、byte固定のauthority検証を維持した。
++
++| 修正箇所 | 内容 |
++|---|---|
++| `src/main/commercial/edition.ts` | 資格情報loading・admission封鎖中は`unavailable / verification_failed / bounded`で終端。認証・残高・relay認可を迂回しない |
++| `src/main/boost/reconciler.ts` | 外部からの再評価要求と内部の効果完了を分離。常時`checking`のportも1要求につき1回で停止し、終端値へ変換してbusyを解除。外部の事実・操作・refresh/kickで再評価でき、飛行中の要求は次の1回へまとめる。後から届く正規のentry事実は上書きしない |
++| `src/main/runtime/UiIpcRegistry.ts`（確認のみ） | 既存の窓表示後`hydrateCredential → refreshBoostEntry → recoverPurchaseSingleFlight`を維持。S55テストへrefresh順序の検査を追加し、既存検査は削除・緩和していない |
++| `scripts/materialize-staging-authority.ts` | user-data-dirを`os.tmpdir()/jido-staging-<run>/user-data`へ変更。authorityは従来の`.local/staging-authority/run-*/`に維持し、stdoutの起動案内と上記PM手順を更新 |
++| `docs/SPECS.md` / `docs/ANTIPATTERNS.md` | S66-4とS37-U5、再発防止のU6追補を更新 |
++
++検査中に、再発行を止めるだけではbusyが残ることを既存Boost網羅探索が検出した。
++実装を終端値への変換まで補強し、探索器・既存テストの期待値を変えずに通過させた。
++`boostEntrySettlement.test.ts`は常時checking、macrotaskへの復帰、provider効果完了では再発行しないこと、外部再評価、飛行中の要求、正規entryの受理を検査する。
++`stagingRuntime.test.ts`は実edition/controller/reconcilerで、読込開始前・読込中の終端と、hydration後の再評価でreadyへ進むことを検査する。資格情報reader・HTTPはmockである。
++
++Node v20.19.3をPATH先頭にした検証結果（suite間に重複があるため件数は合算しない）:
++
++| 検査 | 結果 | 証拠 |
++|---|---|---|
++| 実装前の回帰テスト | 想定どおり6件FAIL、26件PASS。常時checkingの4経路、Commercial loading、profile配置を検出 | [u6-red.log](u6-red.log) |
++| `npx --no-install tsc --noEmit` | PASS（ローカル導入済みtsc。外部取得なし） | [u6-typecheck.log](u6-typecheck.log) |
++| 指定Commercial / Boost / relay / tokenBilling glob全件 | **18 files / 264 tests PASS** | [u6-related-tests.log](u6-related-tests.log) |
++| `npm run test:edition-parity` | **14 files / 234 tests PASS** | [u6-edition-parity.log](u6-edition-parity.log) |
++| 追加回帰・既存S55 / S66-4・Boost網羅探索 | **14 files / 99 tests PASS** | [u6-regression.log](u6-regression.log) |
++| `npm run check:docs` | PASS（pricing full scopeを含む。既存の索引深度警告あり） | [u6-check-docs.log](u6-check-docs.log) |
++
++```sh
++export PATH=/Users/taku/.nvm/versions/node/v20.19.3/bin:$PATH
++npx --no-install tsc --noEmit
++JIDO_EDITION=commercial node node_modules/vitest/vitest.mjs run tests/boost*.test.ts tests/commercial*.test.ts tests/commercial*.test.tsx tests/relay*.test.ts tests/tokenBilling*.test.ts*
++npm run test:edition-parity
++JIDO_EDITION=commercial node node_modules/vitest/vitest.mjs run tests/boostEntrySettlement.test.ts tests/stagingRuntime.test.ts tests/stagingAuthority.test.ts tests/commercialCredentialStartup.test.ts tests/boost tests/cloudCredentialTransition.test.ts
++```
++
++開始時ファイルは`/private/tmp/u6-baseline-7g2ci62b/`へ退避。開始時との差分は[u6-changes.patch](u6-changes.patch)に保存した。Git操作・外部通信は行っていない。
++既存relay結合テストはloopback通信のみ。今回の対象ファイルへ必要箇所だけ編集し、無関係な差分は操作していない。
++全体`npm test`、実Electron起動、実providerを使う`npm run test:e2e`は未実行。指定検証と追加回帰の合格を実機確認済みとは扱わない。
++PMの残る確認は、生成CLIが示すtmpdirのprofileでrelay設定済みCommercialを起動し、窓が表示されCPU占有が続かないこと、表示後のhydrationと入場再判定、ログイン・停止・再開が成立すること。必要なstaging外部操作は上記PM手順に従う。
+--- a/tests/boostEntrySettlement.test.ts
++++ b/tests/boostEntrySettlement.test.ts
+@@ -0,0 +1,71 @@
++import { describe, expect, it, vi } from 'vitest'
++import { IDLE_LOCAL_LANES, processingPresentation, type BoostEntry } from '@shared/processingState'
++import { BoostReconciler, type BoostPorts } from '../src/main/boost/reconciler'
++
++const drainMicrotasks = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
++const terminal: BoostEntry = { kind: 'unavailable', reason: 'verification_failed', retry: 'bounded' }
++
++describe('S66-4 U6 entry resolution yields to external facts', () => {
++  it.each(['refreshEntry', 'kick', 'fact', 'boostPressed'] as const)('%s permits one new attempt after checking settles', async (signal) => {
++    const resolveEntry = vi.fn(async (): Promise<BoostEntry> => ({ kind: 'checking' }))
++    let mode: 'local' | 'cloud' = 'cloud'
++    const ports: BoostPorts = {
++      resolveEntry, applyProvider: async () => { mode = 'local'; return mode }, startSession: async () => ({ kind: 'absent' }),
++      stopSession: async () => {}, runCleanup: async () => {}, lanes: () => IDLE_LOCAL_LANES,
++      providerMode: () => mode, speakIdle: () => true, publish: () => {}
++    }
++    const machine = new BoostReconciler(ports, { laneReadiness: () => ({ stt: false, minutes: false }) })
++    try {
++      machine.start()
++      await drainMicrotasks()
++      expect(resolveEntry).toHaveBeenCalledTimes(1)
++      expect(machine.pending()).toBe(0)
++      expect(machine.currentFacts()).toMatchObject({ entry: terminal, entryResolving: false })
++      expect(processingPresentation(machine.snapshot()).boostBusy).toBe(false)
++      // A macrotask must run even when every port response is an already-resolved checking Promise.
++      await new Promise<void>(resolve => setTimeout(resolve, 0))
++      if (signal === 'fact') machine.applyFact({ accountEpoch: 1 })
++      else machine[signal]()
++      await drainMicrotasks()
++      expect(resolveEntry).toHaveBeenCalledTimes(2)
++      expect(machine.pending()).toBe(0)
++      resolveEntry.mockResolvedValue({ kind: 'ready', proofRevision: 'hydrated', checkedAt: 'now' })
++      machine.refreshEntry()
++      await machine.settled()
++      expect(resolveEntry).toHaveBeenCalledTimes(3)
++      expect(machine.currentFacts().entry.kind).toBe('ready')
++    } finally {
++      // Stop the pre-fix loop even when an assertion fails; never hang the test runner.
++      resolveEntry.mockResolvedValue(terminal)
++      machine.reportEntry(terminal)
++      await drainMicrotasks()
++    }
++  })
++
++  it('coalesces refreshes received in flight and preserves a later authoritative entry fact', async () => {
++    let finish!: (entry: BoostEntry) => void
++    const resolveEntry = vi.fn(() => new Promise<BoostEntry>(resolve => { finish = resolve }))
++    const ports: BoostPorts = {
++      resolveEntry, applyProvider: async () => 'local', startSession: async () => ({ kind: 'absent' }),
++      stopSession: async () => {}, runCleanup: async () => {}, lanes: () => IDLE_LOCAL_LANES,
++      providerMode: () => 'local', speakIdle: () => true, publish: () => {}
++    }
++    const machine = new BoostReconciler(ports, { laneReadiness: () => ({ stt: false, minutes: false }) })
++    machine.start()
++    machine.refreshEntry()
++    machine.kick('hydrated')
++    expect(resolveEntry).toHaveBeenCalledTimes(1)
++    finish({ kind: 'checking' })
++    await drainMicrotasks()
++    expect(resolveEntry).toHaveBeenCalledTimes(2)
++    finish({ kind: 'checking' })
++    await machine.settled()
++    expect(machine.pending()).toBe(0)
++    expect(resolveEntry).toHaveBeenCalledTimes(2)
++    const ready: BoostEntry = { kind: 'ready', proofRevision: 'external', checkedAt: 'now' }
++    machine.reportEntry(ready)
++    await machine.settled()
++    expect(machine.currentFacts().entry).toEqual(ready)
++    expect(resolveEntry).toHaveBeenCalledTimes(2)
++  })
++})
+--- a/tests/commercialCredentialStartup.test.ts
++++ b/tests/commercialCredentialStartup.test.ts
+@@ -161,11 +161,14 @@
+     const show = main.indexOf('createCockpit(currentScreenShareProtection', restoreOwner)
+     const hydrate = main.indexOf('commercialEdition?.hydrateCredential', show)
+     const recover = main.indexOf('recoverPurchaseSingleFlight()', hydrate)
++    const refreshEntry = main.indexOf('await refreshBoostEntry()', hydrate)
+     const firstRestore = main.indexOf('restoreMainWindow()', hydrate)
+     expect(restoreOwner).toBeGreaterThan(0)
+     expect(show).toBeGreaterThan(0)
+     expect(hydrate).toBeGreaterThan(show)
+     expect(recover).toBeGreaterThan(hydrate)
++    expect(refreshEntry).toBeGreaterThan(hydrate)
++    expect(recover).toBeGreaterThan(refreshEntry)
+     expect(firstRestore).toBeGreaterThan(recover)
+     expect(main.slice(main.indexOf('function createCockpit'), main.indexOf('function setupHotkeys')))
+       .not.toContain('loadSettings()')
+--- a/tests/stagingAuthority.test.ts
++++ b/tests/stagingAuthority.test.ts
+@@ -61,6 +61,7 @@
+ import { spawnSync } from 'node:child_process'
+ import { readFileSync, rmSync } from 'node:fs'
+ import { resolve, join } from 'node:path'
++import { tmpdir } from 'node:os'
+ import { sha256, stagingKey } from './helpers/stagingAuthorityFixture'
+ it('S37-U5 materializes fresh git-ignored files and a sourceable launch environment without exposing values', () => {
+   const fixture = stagingAuthorityFixture()
+@@ -73,6 +74,10 @@
+   const output = run.stdout.match(/^Local staging authority: (.+)$/m)![1]
+   expect(output.startsWith(resolve(__dirname, '../.local/staging-authority/run-'))).toBe(true)
+   try {
++    const userData = run.stdout.match(/--user-data-dir='([^']+)'/)![1]
++    expect(userData.startsWith(join(tmpdir(), 'jido-staging-'))).toBe(true)
++    expect(userData.endsWith('/user-data')).toBe(true)
++    expect(userData.startsWith(resolve(__dirname, '..') + '/')).toBe(false)
+     const hashes = JSON.parse(readFileSync(join(output, 'sha256.json'), 'utf8'))
+     for (const name of ['root.json', 'server.json', 'dev.env']) expect(sha256(readFileSync(join(output, name)))).toBe(hashes[name])
+     const env = { ...fixture.env, JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: join(output, 'root.json'),
+--- a/tests/stagingRuntime.test.ts
++++ b/tests/stagingRuntime.test.ts
+@@ -7,11 +7,12 @@
+ import { dedicatedResponse, attempt } from './helpers/relayDedicatedFixture'
+ 
+ const harness = vi.hoisted(() => ({ directory: '', opened: [] as string[],
++  readCredential: vi.fn(async (): Promise<{ access_token: string; refresh_token: string } | null> => null),
+   handlers: new Map<string, (...args: any[]) => any>(), clients: [] as any[] }))
+ vi.mock('electron', () => ({ app: { getPath: () => harness.directory, setAsDefaultProtocolClient: () => true, on() {}, once() {} },
+   safeStorage: { isEncryptionAvailable: () => true, encryptString: (v: string) => Buffer.from(v), decryptString: (v: Buffer) => v.toString() },
+   shell: { openExternal: async (url: string) => { harness.opened.push(url) } } }))
+-vi.mock('../src/main/commercial/credentialReader', () => ({ commercialCredentialReader: async () => null }))
++vi.mock('../src/main/commercial/credentialReader', () => ({ commercialCredentialReader: harness.readCredential }))
+ vi.mock('../src/main/ipcTrust', async importOriginal => ({ ...await importOriginal<object>(),
+   trustedIpcMain: { handle: (name: string, fn: (...args: any[]) => any) => harness.handlers.set(name, fn) } }))
+ // HTTP, authority, Auth, admission and billing are real; only the WS transport is effect-zero.
+@@ -24,10 +25,56 @@
+ } }))
+ import { createCommercialEdition, COMMERCIAL_LIVE_SALE_ALLOWED } from '../src/main/commercial/edition'
+ import { IPC } from '../src/shared/ipc'
++import { BoostReconciler, type BoostPorts } from '../src/main/boost/reconciler'
++import { IDLE_LOCAL_LANES } from '../src/shared/processingState'
+ const savedEnv = { ...process.env }
+-afterEach(() => { vi.restoreAllMocks(); process.env = { ...savedEnv }; rmSync(harness.directory, { recursive: true, force: true }) })
++afterEach(() => {
++  vi.restoreAllMocks()
++  harness.readCredential.mockReset().mockResolvedValue(null)
++  process.env = { ...savedEnv }
++  rmSync(harness.directory, { recursive: true, force: true })
++})
+ 
+ describe('S37-U5 staging edition journey (no external effects)', () => {
++  it('S55/S66-4 U6 settles before hydration, then refreshes the real Commercial entry to ready', async () => {
++    harness.directory = mkdtempSync(join(tmpdir(), 'u6-runtime-'))
++    const fixed = stagingAuthorityFixture().fixed()
++    Object.assign(process.env, fixed.env, {
++      JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: join(harness.directory, 'root.json'),
++      JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: join(harness.directory, 'server.json')
++    })
++    writeFileSync(process.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH!, fixed.read(fixed.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH))
++    writeFileSync(process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH!, fixed.read(fixed.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH))
++    let finishHydration!: (tokens: { access_token: string; refresh_token: string }) => void
++    harness.readCredential.mockImplementationOnce(() => new Promise(resolve => { finishHydration = resolve }))
++    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
++      expect(String(input)).toBe(stagingOrigin + '/functions/v1/billing/v1/balance')
++      return Response.json(billingBalanceFixture())
++    })
++    const runtime = createCommercialEdition({ currentLanguageCloudAttempt: attempt })
++    expect(await runtime.resolveBoostEntry!()).toEqual({ kind: 'unavailable', reason: 'verification_failed', retry: 'bounded' })
++    expect(harness.readCredential).not.toHaveBeenCalled()
++    expect(fetch).not.toHaveBeenCalled()
++    const ports: BoostPorts = {
++      resolveEntry: () => runtime.resolveBoostEntry!(), applyProvider: async () => 'local',
++      startSession: async () => ({ kind: 'absent' }), stopSession: async () => {}, runCleanup: async () => {},
++      lanes: () => IDLE_LOCAL_LANES, providerMode: () => 'local', speakIdle: () => true, publish: () => {}
++    }
++    const machine = new BoostReconciler(ports, { laneReadiness: () => ({ stt: false, minutes: false }) })
++    machine.start()
++    await machine.settled()
++    expect(machine.currentFacts().entry.kind).toBe('unavailable')
++    // Simulate the already-visible window admitting credential work (production wiring is covered by S55).
++    const hydration = runtime.hydrateCredential!()
++    expect(await runtime.resolveBoostEntry!()).toMatchObject({ kind: 'unavailable' })
++    finishHydration({ access_token: 'header.' + Buffer.from(JSON.stringify({ sub: 'u6-account' })).toString('base64url') + '.signature', refresh_token: 'u6-refresh' })
++    await hydration
++    machine.refreshEntry('automatic')
++    await machine.settled()
++    expect(machine.currentFacts().entry.kind).toBe('ready')
++    expect(fetch).toHaveBeenCalledOnce()
++  })
++
+   it('logs in, buys only in test, enters Boost without old consents, starts dedicated simul and logs out', async () => {
+     harness.directory = mkdtempSync(join(tmpdir(), 'u5-runtime-'))
+     const fixture = stagingAuthorityFixture(), fixed = fixture.fixed()

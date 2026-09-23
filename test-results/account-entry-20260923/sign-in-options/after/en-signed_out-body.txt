@@ -1,0 +1,58 @@
+FOLDERS
+All meetings
+0
+Current note
+
+Completed meetings appear here
+
+Live interpreting in the cloud requires signing in.
+
+Sign in with browser
+Free planβ
+Power up
+● Start
+Cloud
+Live interpreting
+Plans & usage
+Other language
+Choose a language
+English
+日本語
+简体中文
+한국어
+español
+français
+Deutsch
+português do Brasil
+My language
+English
+日本語
+简体中文
+한국어
+español
+français
+Deutsch
+português do Brasil
+Starts with on-device processing
+TRANSCRIPT
+Display
+Translation + original
+Original
+Speakers
+Both
+Other only
+Me only
+
+Press “● Start” to begin. Speech appears as translation + original by default.
+
+Interpret
+Fn · Press twice
+🔊 Speak
+LIVE MINUTES
+Update all
+Detailed minutes
+Concise
+Standard
+Detailed
+
+The current topic and summary appear here as the conversation develops

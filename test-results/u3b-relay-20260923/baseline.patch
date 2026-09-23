@@ -1,0 +1,2633 @@
+diff --git a/docs/ANTIPATTERNS.md b/docs/ANTIPATTERNS.md
+index d1c491d..67c15ed 100644
+--- a/docs/ANTIPATTERNS.md
++++ b/docs/ANTIPATTERNS.md
+@@ -26,6 +26,7 @@
+ | 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
+ | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
+ | 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
++| 「同時通訳を開始できませんでした」等の理由文が出ると「開始/再開」ボタンの左に割り込み、文の有無・長さで開始・クラウド・同時通訳ボタンの位置がずれる/ちらつく | [AP-107](#ap-107) |
+ | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
+ | 会議を開始した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える(processは生きている) | [AP-88](#ap-88) |
+ | 会議を重ねても用語集に新しい用語が増えない / 最新会議の固有名詞だけ訳に反映されない | [AP-89](#ap-89) |
+@@ -3092,3 +3093,11 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
+ - **対処**: `build/entitlements.mac.plist` に `com.apple.security.personal-information.calendars` を追加し、`scripts/verify-entitlements.sh` の必須 entitlement 一覧にも足す(S40-1 の検査で現物を見る)。
+ - **クラス(CORE-0)**: 「TCC で守られる資源を Hardened Runtime から使う」箇所すべて。現在は audio-input(AP-26)と calendars(本項)。将来 contacts/reminders/photos を触るなら同じ entitlement が要る。開発起動で通っても配布 build の S4(Finder 起動)で必ず再確認する。
+ 
++## AP-107
++
++### 可変長の理由文を固定操作の並びに差し込み、compact grid では空き領域へ自動配置された
++
++- **症状**(2026-09-23 OWNER指摘): クラウド中に同時通訳の開始失敗などの理由文(S66-10 `simultaneous-guard`)が出ると、ヘッダー左端=「開始/再開」ボタンの左に表示され、再開ボタンが右へ押し出される。文の有無・長さで通常操作の位置が左右に動く。
++- **原因**: (1) 標準ウィンドウ(1280px・サイドバー表示で main-region≈1035px)はヘッダーが compact grid になる。`.simultaneous-guard` と `.ticket-chip` は grid-area を持たず、CSS grid の自動配置が「空いている名前付き領域のセル」(サイドバー表示中は空の `leading`)へ入れた。`newnote` も 800px 以下のテンプレートに領域が無かった。(2) 広幅の flex 配置でも、S66-1 の理由文をクラウドと同時通訳の**間**に置いていたため、文の出入りで同時通訳・言語の位置がずれていた。
++- **対処**: 理由文(S66-1 クラウド不可理由・S66-10 同時通訳の注釈)を `.header-notices` 1つにまとめ、ヘッダー直下に浮かぶポップオーバー(`position:absolute`。ヘッダーは`position:relative; z-index:5`)にした。レイアウトに参加しないので固定操作の位置もヘッダーの高さも変わらず、絶対配置の子は grid の自動配置にも入らない。本文に重なるため×で閉じられる(同じ理由の間は閉じたまま、変われば再表示)。極狭幅(≤420px、ヘッダーが`overflow-x:hidden`)だけ最下段の行へ戻す。途中で試した「最下段の専用行」はヘッダーの高さが変わり本文が上下に動くため採らなかった。`ticket`/`newnote` を全 grid テンプレートの領域に加えた。回帰: `headerPerformanceMode.test.tsx`(AP-107: DOM順・閉じる/再表示・CSS)+実画面 `scripts/e2e/simultaneous-guard.ts`(注釈の有無で固定操作4つの座標とヘッダーの高さが一致すること。両パネル表示=grid と非表示=flex の2配置)。
++- **クラス(CORE-7)**: 「状態で出入りする・長さが変わる文」を常設操作と同じ並びに置くこと全般。常設操作は位置が状態に依存してはならない。compact grid のヘッダーへ子を足すときは、必ず領域か独自行を与える(領域なしの子は空セルへ吸い込まれる)。
+diff --git a/docs/SPECS.md b/docs/SPECS.md
+index a9fbf42..2fcb938 100644
+--- a/docs/SPECS.md
++++ b/docs/SPECS.md
+@@ -875,7 +875,7 @@ CORE-7の「現在どうなっているか→次に何をすればよいか→
+ 
+ | ID | 仕様 | テスト |
+ |---|---|---|
+-| S66-1 | **Boost不可理由は閉じた判別共用体`BoostBlocker`から一文+一actionへ投影する**。`boostAvailability(state, language)`(`src/shared/processingState.ts`)が唯一のselectorで、`checking`/`available`/`transitioning`/`blocked`を返す。`blocked`は`entry`(入場前: `provider_credential_missing`/`provider_credential_rejected`/`signed_out`/`consent_required`/`no_allowance`/`account_blocked`/`offline`/`provider_unreachable`/`verification_failed`)、`degraded`(入場後: `BoostDegradedReason`の8値)、`leaving`(`cleanup_unverified`)の3段で、各理由はS26-9の全UI言語で互いに異なる一文と、Boost押下と同じ経路へ流れる単一の`action`+`actionLabel`を持つ。`processingPresentation`は`boostReason`としてこれをそのまま持ち、`boostDetail`/`boostAction`もここから導く(別の文言生成器を持たない)。Headerは`blocked`のときだけBoostの隣に`role=status`「クラウドを使えない理由」を常時表示し、compact gridでも独自行で隠れない(`.performance-toggle small`の非表示規則の影響を受けない)。Personal probe(`CloudHealthMonitor`)はfetch例外=`offline`、401/403=`configure_provider(cause: credential_rejected)`、その他非2xx=`service_unavailable`へ分類し(`CloudHealthState.failureCause`)、旧実装の「全失敗=service_unavailable」を廃止する。Commercialの分類は`boostEntryFromCommercialError`のまま(server-authoritative)。edition差は`BoostEntry`の供給元だけで、投影は共通 | `boostAvailability.test.ts`(全variant×UI言語・action整合・mutation fence・probe原因)+`headerPerformanceMode.test.tsx`(S66-1)+`cloudHealth.test.ts`+`processingState.test.ts` |
++| S66-1 | **Boost不可理由は閉じた判別共用体`BoostBlocker`から一文+一actionへ投影する**。`boostAvailability(state, language)`(`src/shared/processingState.ts`)が唯一のselectorで、`checking`/`available`/`transitioning`/`blocked`を返す。`blocked`は`entry`(入場前: `provider_credential_missing`/`provider_credential_rejected`/`signed_out`/`consent_required`/`no_allowance`/`account_blocked`/`offline`/`provider_unreachable`/`verification_failed`)、`degraded`(入場後: `BoostDegradedReason`の8値)、`leaving`(`cleanup_unverified`)の3段で、各理由はS26-9の全UI言語で互いに異なる一文と、Boost押下と同じ経路へ流れる単一の`action`+`actionLabel`を持つ。`processingPresentation`は`boostReason`としてこれをそのまま持ち、`boostDetail`/`boostAction`もここから導く(別の文言生成器を持たない)。Headerは`blocked`のときだけ`role=status`「クラウドを使えない理由」を常時表示する。表示位置は固定操作(開始/再開・クラウド・同時通訳・言語)の並びではなく、ヘッダー直下に浮かぶ理由ポップオーバー`.header-notices`(S66-10の注釈と共有。レイアウトに参加せず、文の有無・長さで固定操作の位置もヘッダーの高さも変えない=AP-107)。本文に重なるため×で閉じられ、同じ理由の間は閉じたまま、理由が変わるか一度消えて再発したら再び出る。閉じてもクラウドボタンのtitle/警告色は残る。極狭幅(≤420px)だけヘッダー最下段の行に戻す(`.performance-toggle small`の非表示規則の影響を受けない)。Personal probe(`CloudHealthMonitor`)はfetch例外=`offline`、401/403=`configure_provider(cause: credential_rejected)`、その他非2xx=`service_unavailable`へ分類し(`CloudHealthState.failureCause`)、旧実装の「全失敗=service_unavailable」を廃止する。Commercialの分類は`boostEntryFromCommercialError`のまま(server-authoritative)。edition差は`BoostEntry`の供給元だけで、投影は共通 | `boostAvailability.test.ts`(全variant×UI言語・action整合・mutation fence・probe原因)+`headerPerformanceMode.test.tsx`(S66-1)+`cloudHealth.test.ts`+`processingState.test.ts` |
+ | S66-2 | **失敗した訳は発言ログで見え、一操作で同じsegment×言語だけ再試行できる**。`transcriptLines`はstate=`failed`の訳slotを`failure{reason,retryable}`付きの行として返し(旧: null=行が消える)、`TranscriptPane`は閉じた理由文(`translationFailureText`: `dependency-unavailable`/`rate-limited`/`unauthorized`/`invalid-output`/`adapter-failed`)と「再試行」buttonを表示する。再試行は`IPC.R2M.TRANSLATION_RETRY`(`listen:translation-retry`)へ`{segmentId, lang}`を送るだけで、rendererは再試行状態を持たない。mainは純関数`decideTranslationRetry`で`failed→queued`だけを遷移として認め(`done`/`queued`/`running`/未要求/非final/不明segmentはno-op、原言語への再試行もno-op)、`ListenPipeline.retryTranslation`が元segmentの話者から同じlane(`remote`/`me`)、同じ`lang`、同じ`translatorFor(track)`で`targets=[lang]`を再投入する(S52-4の自動drainからは同一keyを除き二重投入しない)。capture層に触れず(CORE-2)、他laneをblockしない(CORE-1)。逐次通訳laneの訳失敗(自動送話なし)は`classifyTranslationFailure`(listenと同じ純関数)で分類し、`SpeakTranscriptDraft.translationFailure`→`addSpeakTranscript`が同じ`translationStates=failed`として記録する。その再試行はlisten `me` laneのtext翻訳で訳を埋める(送話は利用者の別操作であり、この再試行では自動送話しない。未送出のspeechOutcomeを保持する。S4-6の送達補正による同一id再emitはretry後のtranslation状態を保持する)。表示形式「原文」では失敗行を出さない。`translationOutcomes`だけでstateが無いsegmentは失敗行にしない(内部観測のみ)。翻訳失敗した明示送話の原文は相手発言との一致で削除しない。復唱でも再試行元を保持する。 | `translationRetry.test.ts`(遷移・no-op・payload検証・理由文・分類・view行)+`translationRetryPipeline.test.ts`(zh→ja failed→queued→done、en→ko no-op、逐次lane me segment)+`transcriptPaneListening.test.tsx`(S66-2)+`uiIpcRegistry.test.ts` |
+ | S66-3 | **AsyncAPI `degraded`を入場後blockerへ投影する**。`degraded(reason=ceiling\|exposure_gate\|reserve_failed)`はserverが予約を延長できない事実で、logical sessionは生きている(予約済みrunwayは流れ続ける)。coordinatorはclientを止めず・session再作成timerも起こさず、`CloudRelayUnavailableReason`の`cost_ceiling`/`exposure_gate`/`reserve_failed`として`degrade`し、registrationのonErrorでlaneを端末内へ倒す(S61縮退。capture層に触れず音声を捨てない=CORE-2)。relay理由→`BoostDegradedReason`の写像は`boostDegradedReasonForRelay`(`src/main/cloudRelayContract.ts`)の1箇所で、`ceiling`/`exposure_gate`→`cost_ceiling`(platformの露出上限は顧客から見て同じ事実)、`reserve_failed`→`reserve_failed`。両理由はrecovery=`automatic_bounded`、action=`leave`(端末内処理へ戻す)の一文をS26-9のUI言語で持つ。`degraded(recovered)`はserver主導の縮退中だけ同じclient/attempt/epochで`onCloudAttemptReady`の再入場(fresh再検証)を要求し、接続断・利用枠停止など他理由の縮退は上書きしない。toastにしない。付随してS66-1の`service_unavailable`文を`connection_failed`と別文にした(同文だった) | `relay.test.ts`(S66-3: decode・client非停止・lane failover・recovered再入場/no-op・非上書き・写像)+`boostAvailability.test.ts`(S66-3 action/recovery・全縮退理由の文言相異) |
+ | S66-4(v2) | **Boostのbusy状態(`boost_admitting`/`boost_starting`/入場判定`checking`)は必ず終端する**。これらはpresentation上`boostBusy=true`(クラウドボタン無効)であり、残ると利用者に復帰操作が一つも残らない。(1) Personal入場判定は`CloudHealthMonitor.resolveEntry()`が未判定ならfresh probeの完了を待ってから返し、`checking`のまま呼び出し側へ返さない。probe結果は監視ループ(`started`)の有無に関わらず反映し、`started`が決めるのは次回再検査の予約だけとする。(2) `checkBoostEntry`/`setMeetingProcessingMode('cloud')`は自分が公開したbusy状態を`ownsBoostTransaction(intentId)`で識別し、世代交代・例外・supersededを含む全ての抜け道で`releaseAbandonedBoostTransaction`を通す(`boost_starting`はproviderをLocalへ戻してから`unavailable(verification_failed, retry: manual)`を公開し、S66-1の一文+「再確認」を出す)。(3) `activateDirectBoostForCurrentMeeting`はrejectせずbooleanで返し、逐次通訳の完了待ちは`config.boost.speakIdleWaitMs`で有界とする。(4) 準備中の無効化に回転カーソル(`cursor: wait`/`progress`。macOSは「アプリが固まった」表示になる)を使わない。(4) **会議停止の端末内復帰(`restoreDefaultProcessingMode`)が公開する`checking`も、明示Localと同じく直後の`refreshBoostEntry()`で終端する**(AP-93: 停止後にクラウドボタンがdisabledのまま残った)。(5) **`CloudHealthMonitor.refresh()` 直後の `checking` 通知は再評価の開始であり障害ではない**: `onCloudAvailability` は entry を公開するだけで縮退・実効Local化を行わず、判定は probe 完了の通知で行う。**保存時の再 probe はキー変更だけ**(旧buildの `processingMode:'cloud'` は理由にならない=S61)。**idle の `boost_degraded`(recovery≠none)は活性回復で fresh entry から `boost_ready` へ**戻す。**`boost_leaving{retry_required}` の再試行は前回の cause を引き継ぐ**(AP-94)。**v2(2026-09-17)**: (1)〜(5) の個別終端は調停型への置き換えで不要になった。busy(`boost_admitting`/`boost_starting`/`boost_leaving{pending}`/`local{checking}`)は「あるべき状態と実際の差分がまだ残っている」投影であり、事実が変わるたびに調停が走るので、経路に依らず解ける(property R1: 効果完了後の busy は利用者確認待ち・speak idle 待ち・relay の非同期 ready 待ちの 3 つ以外に無い) | `cloudCredentialTransition.test.ts`(resolveEntryの終端・監視停止中・キー未設定)+`meetingProcessingMode.test.ts`(release経路・有界待機)+`boostAvailability.test.ts` |
+@@ -884,7 +884,7 @@ CORE-7の「現在どうなっているか→次に何をすればよいか→
+ | S66-7 | **lane(相手/自分 STT・翻訳・議事録)の変化は必ず調停へ届く**(AP-98)。`ListenPipeline` は lane snapshot が実際に変わったときだけ `onCoreLanesChanged` を発火し、`bootBoostRuntime` がそれを `kick('lanes')` へ繋ぐ。`session=ready` のまま必須 lane が戻らない `boost_starting` は `config.boost.personalSessionSettleMs` で session を引き直す(`armLaneCommitDeadline`)。push の事実(entry/session)と違い pull の事実は読む契機が要る | `tests/boost/exploreRuntime.test.ts`(T3)、`tests/scenario/boostLifecycle.test.ts` |
+ | S66-8 | **議事録 lane だけの縮退は、自動再試行が尽きたら利用者の操作待ちへ落ちる**(AP-94 follow-up)。`minutesRetry` を事実に持ち(`automatic` / `exhausted`)、`MINUTES_RETRY_DELAYS`(2/5/15 秒)を使い切った時点で `exhausted` を報告する。derive D7b の recovery はこの事実から決まり、表示は「クラウド議事録の利用可否を再確認しています」から「クラウド議事録を利用できません+再接続」へ変わる。議事録 lane が cloud へ戻る・利用者が再要求する、のどちらでも `automatic` へ戻る | `boost/derive.test.ts`(D7b)、`processingState.test.ts` |
+ | S66-9 | **下位機能の起動失敗で上位セッションを落とさない**(AP-99)。同時通訳の起動に失敗しても Boost(文字起こし・翻訳・議事録)は維持し、スイッチを off へ戻して理由だけ announce する。Boost を縮退させるのは **Listen lane を張り直せなかったとき**(Commercial の relay 経路)だけ。`shouldDowngradeToListen()` が偽の 3 条件(relay 無し=Personal / 会議中でない / Boost 無効)は「戻す対象が無い=失敗していない」として扱う | `meetingProcessingMode.test.ts`(AP-99) |
+-| S66-10 | **同時通訳スイッチの「押せる」は開始ゲートの投影**(AP-103)。main は開始時と同じ判定関数(`resolveTranslationFeatureAvailability('simultaneous', pair, ctx)`)の結果を `AppStatus.simultaneousGuard` として常時公開し(処理状態の公開ごと・言語設定の変更ごとに再公開)、`processingPresentation(state, language, guard)` は `guard.available=false` ならスイッチを無効化して `simultaneousReason`(理由の一文)と `simultaneousGuardAction` を返す。理由文は `src/shared/translationGuard.ts` の 1 表(13 理由 × ja/en、他 UI 言語は catalog)から main の announce と renderer の注釈が同じ文を引く(別表を持たない)。`same_language_pair` / `other_language_missing` はヘッダーに理由文と「相手の言語を選ぶ」button(相手言語 select へ focus)を常時表示する。動的にしか分からない失敗(リース取得・helper・session)は押下後に `reportStartFailure` / Speak の経路理由から `startFailureGuard()`(`route_lease_busy` / `route_driver_outdated` / `route_unavailable` / `start_failed`、`retryable: true`)として **次の押下まで注釈に残す**(スイッチは押せるまま。押し直し・言語変更で消える)。S66-9 の off 復帰はそのまま | `processingState.test.ts`(AP-103: 17 理由 × ja/en、retryable)+`meetingProcessingMode.test.ts`(reportStartFailure の順序)+`simultaneousGuardWiring.test.ts`(配線の静的固定)+`uiCopyCoverage.test.ts`(10 言語)+実画面 `scripts/e2e/simultaneous-guard.ts` |
++| S66-10 | **同時通訳スイッチの「押せる」は開始ゲートの投影**(AP-103)。main は開始時と同じ判定関数(`resolveTranslationFeatureAvailability('simultaneous', pair, ctx)`)の結果を `AppStatus.simultaneousGuard` として常時公開し(処理状態の公開ごと・言語設定の変更ごとに再公開)、`processingPresentation(state, language, guard)` は `guard.available=false` ならスイッチを無効化して `simultaneousReason`(理由の一文)と `simultaneousGuardAction` を返す。理由文は `src/shared/translationGuard.ts` の 1 表(13 理由 × ja/en、他 UI 言語は catalog)から main の announce と renderer の注釈が同じ文を引く(別表を持たない)。`same_language_pair` / `other_language_missing` はヘッダーに理由文と「相手の言語を選ぶ」button(相手言語 select へ focus)を常時表示する。注釈はS66-1と同じ理由ポップオーバー`.header-notices`に出し、同時通訳スイッチや開始/再開の位置を動かさない(AP-107。閉じてもスイッチのtitleに理由が残る)。動的にしか分からない失敗(リース取得・helper・session)は押下後に `reportStartFailure` / Speak の経路理由から `startFailureGuard()`(`route_lease_busy` / `route_driver_outdated` / `route_unavailable` / `start_failed`、`retryable: true`)として **次の押下まで注釈に残す**(スイッチは押せるまま。押し直し・言語変更で消える)。S66-9 の off 復帰はそのまま | `processingState.test.ts`(AP-103: 17 理由 × ja/en、retryable)+`meetingProcessingMode.test.ts`(reportStartFailure の順序)+`simultaneousGuardWiring.test.ts`(配線の静的固定)+`uiCopyCoverage.test.ts`(10 言語)+`headerPerformanceMode.test.tsx`(AP-107 配置)+実画面 `scripts/e2e/simultaneous-guard.ts`(AP-107 固定操作の座標不変) |
+ 
+ ### S67. engine⇄kakigori-server境界の整合(2026-09-12)
+ 
+@@ -1042,3 +1042,15 @@ edition差は無い(PRINCIPLES CORE-1)。UI配線は[T142](briefs/T142-pair-rout
+ - [ANTIPATTERNS.md](ANTIPATTERNS.md) — 症状から引く事故ログ
+ - [REQUIREMENTS.md](REQUIREMENTS.md) — engine要求と受け入れ検証の唯一の正
+ - [archive/SPECS-retired.md](archive/SPECS-retired.md) — 廃止された仕様
++
++## S38-U2 — 専用課金のtest接続（2026-09-23）
++
++前提: owner U2依頼によりCommercialの購入・残量・Portalを専用課金へ移す。
++HTTP正本は [billing OpenAPI](../../billing/openapi.json)。旧円残高・チケット表示と購入契約はCommercialでは本節が置き換える。Personalは変更しない。
++
++| ID | 挙動 | 検証 |
++|---|---|---|
++| S38-U2-1 | runtime configの公開test tokenをmainで検証し既存Supabase Authと同一projectに束縛。live tokenは拒否。購入はskuのみ・意図ごとの同一冪等キーをアカウント/接続先別に暗号化保存し再起動後も再利用。checkout/portalはtyped IPCと固定Stripe host検証。serverの`checkout_expired`を受けたら旧意図を解除するが購入成功とはみなさない | `tokenBilling.test.ts` + `commercial.test.ts` |
++| S38-U2-2 | 月額トークン/回数・JSTリセット・支払済期限・停止理由、追加分と期限を新DTOから表示。正の1未満をゼロ表示しない。残量はcacheで実行許可はサーバー所有 | `tokenBilling.test.ts` + `tokenBillingSurface.test.tsx` |
++| S38-U2-3 | 購入開始から応答喪失を含め最大4分・8回の残量再確認。focus/returnは同じ予算を消費し再開しない。戻り到達を購入完了とみなさない。logoutは遅延checkout/portal応答と残量更新を失効させる | `tokenBilling.test.ts` |
++| S38-U2-4 | main所有のsourceはmonthly既定。prepaidは明示選択のみ、logoutで解除。次のrelay開始引数にsnapshotとして渡す。wireへの接続はU3が所有 | `tokenBilling.test.ts` |
+diff --git a/scripts/e2e/simultaneous-guard.ts b/scripts/e2e/simultaneous-guard.ts
+index 384c53e..62c281b 100644
+--- a/scripts/e2e/simultaneous-guard.ts
++++ b/scripts/e2e/simultaneous-guard.ts
+@@ -26,6 +26,34 @@ const directCatalog = {
+   )
+ }
+ let app: ElectronApplication | null = null
++type Page = Awaited<ReturnType<ElectronApplication['firstWindow']>>
++/** AP-107: 理由文の出入りで動いてはいけない固定操作の位置(x/y)とヘッダーの高さ */
++const FIXED_CONTROLS = ['.listen-toggle', '.performance-toggle', '.simultaneous-toggle', '.language-header-controls'] as const
++/** 標準(両パネル表示=compact grid)と、両パネル非表示(main-region>1120px=flex)の2配置で測る */
++async function fixedControlBoxes(page: Page, tag: string): Promise<Record<string, string>> {
++  const boxes: Record<string, string> = {}
++  for (const layout of ['panels', 'no-panels'] as const) {
++    if (layout === 'no-panels') {
++      await page.getByTitle('サイドバーを非表示').click()
++      await page.getByTitle('議事録パネルを非表示').click()
++    }
++    await page.waitForTimeout(400)
++    await page.screenshot({ path: join(artifacts, `header-${tag}-${layout}.png`), clip: { x: 0, y: 0, width: 1280, height: 200 } })
++    const header = await page.locator('header.headerbar').boundingBox()
++    boxes[`${layout}:header-height`] = String(Math.round(header?.height ?? -1))
++    boxes[`${layout}:main-region`] = String(await page.evaluate(() => document.querySelector('.main-region')?.clientWidth ?? 0))
++    for (const selector of FIXED_CONTROLS) {
++      const box = await page.locator(`header.headerbar ${selector}`).first().boundingBox()
++      boxes[`${layout}:${selector}`] = box ? `${Math.round(box.x)},${Math.round(box.y)}` : 'missing'
++    }
++    if (layout === 'no-panels') {
++      await page.getByTitle('サイドバーを表示').click()
++      await page.getByTitle('議事録パネルを表示').click()
++      await page.waitForTimeout(400)
++    }
++  }
++  return boxes
++}
+ 
+ async function main(): Promise<void> {
+   mkdirSync(artifacts, { recursive: true })
+@@ -79,6 +107,7 @@ async function main(): Promise<void> {
+     await expect(note).toBeVisible()
+     await expect(note).toContainText('相手の言語と自分の言語が同じ')
+     await page.screenshot({ path: join(artifacts, '1-same-language-disabled.png') })
++    const withNote = await fixedControlBoxes(page, 'with-note')
+     results.step1 = { disabled: await toggle.isDisabled(), note: await note.textContent() }
+ 
+     // 2. 「相手の言語を選ぶ」→ 相手言語 select へフォーカス
+@@ -93,7 +122,10 @@ async function main(): Promise<void> {
+     await expect(toggle).toBeEnabled({ timeout: 15_000 })
+     await expect(note).toHaveCount(0, { timeout: 10_000 })
+     await page.screenshot({ path: join(artifacts, '3-other-en-enabled.png') })
+-    results.step3 = { enabled: await toggle.isEnabled() }
++    // AP-107: 注釈の有無で開始/停止・クラウド・同時通訳・言語の位置が変わらない(標準幅のcompact gridと広幅のflex)
++    const withoutNote = await fixedControlBoxes(page, 'without-note')
++    expect(withoutNote).toEqual(withNote)
++    results.step3 = { enabled: await toggle.isEnabled(), fixedControls: withoutNote }
+ 
+     // 4.(情報のみ)押す。模擬 provider では cloud session 自体が確立しない(Boost が接続待ちへ戻る)ため、
+     //    押下後の失敗理由の表示は単体テスト(processingState / meetingProcessingMode / wiring)で担保する
+diff --git a/src/main/commercial/auth.ts b/src/main/commercial/auth.ts
+index bc5ec42..5017677 100644
+--- a/src/main/commercial/auth.ts
++++ b/src/main/commercial/auth.ts
+@@ -1,3 +1,5 @@
++import { BillingRequestError, type BillingRequest } from './billing/tokenBilling'
++import { parseBillingBalance, parseBillingCatalog, type BillingBalance, type BillingCatalog } from '@shared/billing/tokenBilling'
+ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+ import { openExternalUrl } from '../externalOpen'
+ import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+@@ -16,21 +18,14 @@ import type {
+   CommercialAccountDeleteCancellation,
+   CommercialAccountDeleteReceipt,
+   CommercialAccountExportReceipt,
+-  CommercialCreditExpiryFact,
+-  CommercialCatalogProduct,
+   CommercialConsentRequirement,
+   CommercialErrorCode,
+   CommercialProfile,
+-  CommercialQuota,
+   CommercialResult,
+   CommercialSupportTicket,
+   CommercialSupportTicketStatus
+ } from './types'
+-import {
+-  PurchaseHttpError
+-} from './billing/purchaseCoordinator'
+ import { PurchaseDeviceSecretStore } from './billing/deviceSecretStore'
+-import { COMMERCIAL_LAUNCH_MODES, hasExactCommercialLaunchModes } from '@shared/commercialLaunchProfile'
+ import {
+   CommercialCredentialHydrator,
+   type CommercialCredentialReader,
+@@ -412,7 +407,7 @@ export class CommercialController {
+   purchaseAccountBinding(): string | null {
+     if (this.admissionSealed) return null
+     const token = this.tokens.read()?.access_token
+-    if (!token || !this.profile) return null
++    if (!token) return null
+     try {
+       const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+         sub?: unknown
+@@ -526,62 +521,47 @@ export class CommercialController {
+     }
+   }
+ 
+-  async quota(): Promise<CommercialResult<CommercialQuota>> {
++  async quota(): Promise<CommercialResult<BillingBalance>> {
+     try {
+-      const quota = await this.apiJson<Record<string, unknown>>('/api/quota')
+-      const estimatedSecondsByMode = secondsMap(quota.estimated_seconds_by_mode)
+-      const warnLevelByMode = warningMap(quota.warn_level_by_mode)
+-      const expiryFacts = parseCreditExpiryFacts(quota.expiry_facts)
+-      const balanceJpy = nonnegativeSafeInteger(quota.balance_jpy)
+-      const remainingSen = nonnegativeSafeInteger(quota.remaining_sen)
+-      // S38-10: additive field; an older server omits it (=0). A present but invalid value is
+-      // the same money-field class as S38-7 and rejects the whole response.
+-      const heldSen = quota.held_sen === undefined ? 0 : nonnegativeSafeInteger(quota.held_sen)
+-      if (!estimatedSecondsByMode || !warnLevelByMode || !expiryFacts || balanceJpy === null ||
+-        remainingSen === null || heldSen === null) {
+-        throw new CommercialApiError('server_unavailable')
+-      }
+-      return {
+-        ok: true,
+-        value: {
+-          entitledNow: quota.entitled_now === true,
+-          blocked: quota.blocked === true,
+-          balanceJpy,
+-          remainingSen,
+-          heldSen,
+-          estimatedSecondsByMode,
+-          warnLevelByMode,
+-          warnLevel: warningLevel(quota.warn_level),
+-          computedAt: typeof quota.computed_at === 'string' ? quota.computed_at : '',
+-          expiryFacts
+-        }
+-      }
+-    } catch (error) {
+-      return { ok: false, code: this.toErrorCode(error) }
+-    }
++      const value = parseBillingBalance(await this.billingRequest('/v1/balance'))
++      return value ? { ok: true, value } : { ok: false, code: 'server_unavailable' }
++    } catch (error) { return { ok: false, code: error instanceof BillingRequestError && error.code === 'stale_token' ? 'stale_token' : 'server_unavailable' } }
+   }
+ 
+-  async catalog(): Promise<CommercialResult<CommercialCatalogProduct[]>> {
++  async catalog(): Promise<CommercialResult<BillingCatalog>> {
+     try {
+-      const body = await this.apiJson<{ products?: unknown }>('/api/catalog')
+-      if (!Array.isArray(body.products)) throw new CommercialApiError('server_unavailable')
+-      const products: CommercialCatalogProduct[] = []
+-      for (const value of body.products) {
+-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+-          throw new CommercialApiError('server_unavailable')
+-        }
+-        const product = value as Record<string, unknown>
+-        if (product.kind !== 'pack') continue
+-        const amountJpy = nonnegativeSafeInteger(product.amount_jpy)
+-        const sen = nonnegativeSafeInteger(product.sen)
+-        if (typeof product.price_version !== 'string' || product.price_version.length === 0 ||
+-          amountJpy === null || sen === null) throw new CommercialApiError('server_unavailable')
+-        products.push({ kind: 'pack', priceVersion: product.price_version, amountJpy, sen, currency: 'jpy' })
+-      }
+-      return { ok: true, value: products }
+-    } catch (error) {
+-      return { ok: false, code: this.toErrorCode(error) }
++      const value = parseBillingCatalog(await this.billingRequest('/v1/catalog'))
++      return value ? { ok: true, value } : { ok: false, code: 'server_unavailable' }
++    } catch { return { ok: false, code: 'server_unavailable' } }
++  }
++
++  /** Dedicated billing shares PKCE authority, never the legacy API origin or its DTOs. */
++  async billingRequest(path: string, request: BillingRequest = {}, retried = false): Promise<unknown> {
++    const config = commercialRuntimeConfig()
++    if (!config?.billing || !['/v1/catalog', '/v1/balance', '/v1/checkout', '/v1/portal'].includes(path)) {
++      throw new BillingRequestError('server_unavailable')
++    }
++    const generation = this.authGeneration
++    const token = await this.relayAccessToken()
++    if (!token || this.admissionSealed) throw new BillingRequestError('stale_token')
++    const response = await this.boundFetch(config.billing.apiUrl + path, {
++      method: request.body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
++      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
++        ...(request.key ? { 'Idempotency-Key': request.key } : {}) },
++      ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) })
++    })
++    if (response.status === 401) {
++      if (!retried && await this.relayAccessToken(true)) return this.billingRequest(path, request, true)
++      await this.reportAuthorityLost('api_stale_token', generation)
++      throw new BillingRequestError('stale_token')
++    }
++    const body = await response.json()
++    if (generation !== this.authGeneration || this.admissionSealed || token !== this.tokens.read()?.access_token) throw new BillingRequestError('stale_token')
++    if (!response.ok) {
++      const known = ['subscription_already_exists', 'subscription_checkout_pending', 'customer_not_found', 'checkout_expired', 'unknown_product', 'idempotency_conflict', 'bad_request']
++      throw new BillingRequestError(response.status === 503 ? 'server_unavailable' : known.includes(body?.error) ? body.error : 'server_unavailable')
+     }
++    return body
+   }
+ 
+   async consents(): Promise<CommercialResult<CommercialConsentRequirement[]>> {
+@@ -762,49 +742,6 @@ export class CommercialController {
+     }
+   }
+ 
+-  async purchaseCatalog(signal: AbortSignal): Promise<{ etag: string; body: unknown }> {
+-    const response = await this.apiResponse('/api/catalog', { signal })
+-    return { etag: response.headers.get('etag') ?? '', body: await response.json() as unknown }
+-  }
+-
+-  async createPackPurchase(
+-    request: { idempotencyKey: string; ifMatch: string },
+-    signal: AbortSignal
+-  ): Promise<unknown> {
+-    try {
+-      const response = await this.apiResponse('/api/purchases/pack', {
+-        method: 'POST',
+-        headers: {
+-          'Idempotency-Key': request.idempotencyKey,
+-          'If-Match': request.ifMatch
+-        },
+-        body: '{}',
+-        signal
+-      })
+-      return await response.json() as unknown
+-    } catch (error) {
+-      if (error instanceof CommercialApiError) {
+-        throw new PurchaseHttpError(error.status, error.code, error.retryAfterSeconds)
+-      }
+-      throw error
+-    }
+-  }
+-
+-  async purchaseStatus(purchaseAttemptId: string, signal: AbortSignal): Promise<unknown> {
+-    try {
+-      const response = await this.apiResponse(
+-        `/api/purchases/${encodeURIComponent(purchaseAttemptId)}`,
+-        { signal }
+-      )
+-      return await response.json() as unknown
+-    } catch (error) {
+-      if (error instanceof CommercialApiError) {
+-        throw new PurchaseHttpError(error.status, error.code, error.retryAfterSeconds)
+-      }
+-      throw error
+-    }
+-  }
+-
+   logout(): CommercialResult {
+     const ownsSeal = !this.admissionSealed
+     if (ownsSeal) this.sealAdmission()
+@@ -923,54 +860,3 @@ const uuidValue = (value: unknown): string | null =>
+   typeof value === 'string' && UUID.test(value) ? value : null
+ const isoDateValue = (value: unknown): string | null =>
+   typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null
+-
+-function parseCreditExpiryFacts(value: unknown): CommercialCreditExpiryFact[] | null {
+-  if (!Array.isArray(value)) return null
+-  const seen = new Set<string>()
+-  const parsed: CommercialCreditExpiryFact[] = []
+-  for (const item of value) {
+-    if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+-    const fact = item as Record<string, unknown>
+-    const grantId = typeof fact.grant_id === 'string'
+-      ? fact.grant_id
+-      : typeof fact.grant_id === 'number' && Number.isSafeInteger(fact.grant_id)
+-        ? String(fact.grant_id)
+-        : null
+-    const noticeWindow = fact.notice_window === 'P14D' || fact.notice_window === 'P3D'
+-      ? fact.notice_window
+-      : null
+-    if (!grantId || !/^[1-9]\d*$/u.test(grantId) || typeof fact.expires_at !== 'string' ||
+-      !Number.isFinite(Date.parse(fact.expires_at)) || !noticeWindow ||
+-      fact.delivery !== 'best-effort-in-app') return null
+-    const key = `${grantId}:${fact.expires_at}:${noticeWindow}`
+-    if (seen.has(key)) return null
+-    seen.add(key)
+-    parsed.push({
+-      grantId, expiresAt: fact.expires_at, noticeWindow,
+-      delivery: 'best-effort-in-app'
+-    })
+-  }
+-  return parsed
+-}
+-
+-const nonnegativeSafeInteger = (value: unknown): number | null =>
+-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+-const secondsMap = (value: unknown): CommercialQuota['estimatedSecondsByMode'] | null => {
+-  if (!hasExactCommercialLaunchModes(value)) return null
+-  if (!COMMERCIAL_LAUNCH_MODES.every((mode) => typeof value[mode] === 'number' &&
+-    Number.isSafeInteger(value[mode]) && (value[mode] as number) >= 0)) return null
+-  return { listen: value.listen as number, consecutive: value.consecutive as number, simul: value.simul as number }
+-}
+-const warningLevel = (value: unknown): CommercialQuota['warnLevel'] =>
+-  value === 90 || value === 20 || value === 10 || value === 5 ? value : null
+-const warningMap = (value: unknown): CommercialQuota['warnLevelByMode'] | null => {
+-  if (!hasExactCommercialLaunchModes(value)) return null
+-  const valid = (candidate: unknown): candidate is 90 | 20 | 10 | 5 | null =>
+-    candidate === null || candidate === 90 || candidate === 20 || candidate === 10 || candidate === 5
+-  if (!COMMERCIAL_LAUNCH_MODES.every((mode) => valid(value[mode]))) return null
+-  return {
+-    listen: value.listen as CommercialQuota['warnLevel'],
+-    consecutive: value.consecutive as CommercialQuota['warnLevel'],
+-    simul: value.simul as CommercialQuota['warnLevel']
+-  }
+-}
+diff --git a/src/main/commercial/billing/creditRelayBridge.ts b/src/main/commercial/billing/creditRelayBridge.ts
+index 12573c6..6caf4c7 100644
+--- a/src/main/commercial/billing/creditRelayBridge.ts
++++ b/src/main/commercial/billing/creditRelayBridge.ts
+@@ -5,7 +5,8 @@ import { parseMoneySnapshot, type MoneySnapshot } from '../../../renderer/src/bi
+ export type CommercialBillingEvent =
+   | { type: 'purchase_status'; purchase: unknown }
+   | { type: 'money_snapshot'; money: MoneySnapshot }
+-  | { type: 'account_invalidated' }
++  | { type: 'token_billing'; snapshot: import('@shared/billing/tokenBilling').TokenBillingSnapshot }
++    | { type: 'account_invalidated' }
+ 
+ export interface CommercialBillingEventPublisher {
+   publish(event: CommercialBillingEvent): boolean
+@@ -18,6 +19,7 @@ export interface CommercialBillingEventPublisher {
+  * production snapshots would ever compare equal and the dedupe would never fire.
+  */
+ function comparable(event: CommercialBillingEvent): unknown {
++  if (event.type === 'token_billing') return { ...event, snapshot: { ...event.snapshot, balance: event.snapshot.balance ? { ...event.snapshot.balance, as_of: '' } : null } }
+   if (event.type !== 'money_snapshot' || !('freshness' in event.money)) return event
+   const freshness = { ...(event.money.freshness as Record<string, unknown>) }
+   delete freshness.computedAt
+diff --git a/src/main/commercial/config.ts b/src/main/commercial/config.ts
+index 4749a60..1b1271f 100644
+--- a/src/main/commercial/config.ts
++++ b/src/main/commercial/config.ts
+@@ -1,3 +1,4 @@
++import { parseBillingAppToken, type BillingAppConfig } from './billing/tokenConfig'
+ import { createHash } from 'node:crypto'
+ import { readFileSync } from 'node:fs'
+ import { join } from 'node:path'
+@@ -29,6 +30,8 @@ export interface CommercialRuntimeConfig {
+   accountRef: string
+   credentialMetadataSha256: string
+   endpointMetadataSha256: string
++  /** U2: validated public test configuration; never supplied to renderer. */
++  billing?: BillingAppConfig
+   /** S67-5: extra HTTPS origins the relay `ws_url` may point at (V2 splits api and relay-api). Empty = API origin only. */
+   relayOrigins: readonly string[]
+ }
+@@ -112,6 +115,7 @@ interface CommercialRuntimeConfigResource {
+   serverAuthoritySha256: string
+   serverAuthorityBase64: string
+   supabasePublishableKey: string
++  billingAppToken?: string
+ }
+ 
+ const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+@@ -183,7 +187,11 @@ export function resolveCommercialRuntimeConfig(
+     : Array.isArray(server.relayOrigins) ? server.relayOrigins.map(exactHttpsOrigin) : null
+   if (!relayOrigins || relayOrigins.some((origin) => origin === null)) return null
+ 
++  const billingToken = env.JIDO_COMMERCIAL_BILLING_APP_TOKEN
++  const billing = billingToken === undefined ? undefined : parseBillingAppToken(billingToken, supabaseOrigin)
++  if (billing === null) return null
+   return {
++    ...(billing ? { billing } : {}),
+     releaseTargetId: COMMERCIAL_RELEASE_TARGET_ID,
+     dependencyReleaseTargetId: COMMERCIAL_DEPENDENCY_RELEASE_TARGET_ID,
+     contractId: COMMERCIAL_CONTRACT_ID,
+@@ -252,7 +260,8 @@ export function createCommercialRuntimeConfigResource(
+     rootAuthorityBase64: rootBytes.toString('base64'),
+     serverAuthoritySha256: env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256!,
+     serverAuthorityBase64: serverBytes.toString('base64'),
+-    supabasePublishableKey: publishableKey
++    supabasePublishableKey: publishableKey,
++    ...(env.JIDO_COMMERCIAL_BILLING_APP_TOKEN !== undefined ? { billingAppToken: env.JIDO_COMMERCIAL_BILLING_APP_TOKEN } : {})
+   }
+   return Buffer.from(JSON.stringify(resource), 'utf8')
+ }
+@@ -281,7 +290,8 @@ function resolvePackagedCommercialRuntimeConfig(
+       'releaseTargetId', 'rootAuthorityBase64', 'rootAuthoritySha256', 'schemaVersion',
+       'serverAuthorityBase64', 'serverAuthoritySha256', 'supabasePublishableKey'
+     ]
+-    if (JSON.stringify(Object.keys(value).sort()) !== JSON.stringify(expectedKeys)) return null
++    if ('billingAppToken' in value) expectedKeys.push('billingAppToken')
++    if (JSON.stringify(Object.keys(value).sort()) !== JSON.stringify(expectedKeys.sort())) return null
+     if (value.schemaVersion !== '1.0.0' || value.releaseTargetId !== COMMERCIAL_RELEASE_TARGET_ID ||
+       typeof value.rootAuthoritySha256 !== 'string' || !SHA256.test(value.rootAuthoritySha256) ||
+       typeof value.serverAuthoritySha256 !== 'string' || !SHA256.test(value.serverAuthoritySha256) ||
+@@ -300,6 +310,7 @@ function resolvePackagedCommercialRuntimeConfig(
+       JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: value.rootAuthoritySha256,
+       JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: serverPath,
+       JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: value.serverAuthoritySha256,
++      ...(value.billingAppToken !== undefined ? { JIDO_COMMERCIAL_BILLING_APP_TOKEN: value.billingAppToken as string } : {}),
+       JIDO_COMMERCIAL_SUPABASE_ANON_KEY: value.supabasePublishableKey
+     }, (path) => {
+       const authorityBytes = fixedBytes.get(path)
+@@ -320,7 +331,10 @@ export function resolveCommercialRuntimeConfigWithPackagedFallback(
+   if (AUTHORITY_ENV_KEYS.some((key) => Object.prototype.hasOwnProperty.call(env, key))) {
+     return resolveCommercialRuntimeConfig(env, readBytes)
+   }
+-  return resolvePackagedCommercialRuntimeConfig(resourcePath, readBytes)
++  const config = resolvePackagedCommercialRuntimeConfig(resourcePath, readBytes)
++  if (!config || env.JIDO_COMMERCIAL_BILLING_APP_TOKEN === undefined) return config
++  const billing = parseBillingAppToken(env.JIDO_COMMERCIAL_BILLING_APP_TOKEN, config.supabaseUrl)
++  return billing ? { ...config, billing } : null
+ }
+ 
+ export function commercialRuntimeConfig(): CommercialRuntimeConfig | null {
+diff --git a/src/main/commercial/edition.ts b/src/main/commercial/edition.ts
+index c32a988..e85e52d 100644
+--- a/src/main/commercial/edition.ts
++++ b/src/main/commercial/edition.ts
+@@ -2,9 +2,11 @@
+ export const EDITION = 'commercial' as const
+ 
+ import { app, safeStorage } from 'electron'
+-import { openExternalUrl } from '../externalOpen'
+-import { randomUUID } from 'node:crypto'
+ import { join } from 'node:path'
++import { TokenIntentStore } from './billing/tokenIntentStore'
++import { TokenBilling } from './billing/tokenBilling'
++import type { BillingBalance } from '@shared/billing/tokenBilling'
++import { openExternalUrl } from '../externalOpen'
+ import { IPC } from '@shared/ipc'
+ import { CommercialController } from './auth'
+ import type { EditionRuntime } from '../editionBridge'
+@@ -12,20 +14,9 @@ import {
+   CommercialRelayCoordinator,
+   createEffectZeroCommercialRelay
+ } from './relay/coordinator'
+-import { COMMERCIAL_CHECKOUT_ALLOWED_HOSTS, commercialRuntimeConfig } from './config'
+-import {
+-  CommercialPurchaseCoordinator,
+-  type PurchasePublicState
+-} from './billing/purchaseCoordinator'
+-import { SafeStoragePurchaseStore } from './billing/purchaseStore'
+-import {
+-  commercialQuotaMoneySnapshot,
+-  createCommercialBillingEventPublisher,
+-  type CommercialBillingEventPublisher,
+-  wakeRelayAfterCredited
+-} from './billing/creditRelayBridge'
++import { commercialRuntimeConfig } from './config'
++import { createCommercialBillingEventPublisher, type CommercialBillingEventPublisher } from './billing/creditRelayBridge'
+ import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
+-import type { MoneySnapshot } from '../../renderer/src/billing/types'
+ import type {
+   CommercialAccountDeleteReceipt,
+   CommercialCreditExpiryFact,
+@@ -33,8 +24,7 @@ import type {
+ } from './types'
+ import type { MeetingFinalizationOutcome } from '@shared/types'
+ import type { BoostEntry } from '@shared/processingState'
+-import { resolveCommercialQuotaState } from './billing/quotaState'
+-import { trustedIpcMain as ipcMain } from '../ipcTrust'
++import { allowedExternalHttpsUrl, trustedIpcMain as ipcMain } from '../ipcTrust'
+ import { boostEntryFromCommercialError, boostEntryFromConsents } from './boostAdmission'
+ import {
+   CommercialManagedLlmProvider,
+@@ -53,12 +43,7 @@ export interface CommercialEditionDependencies {
+   uiPreviewFixture?: boolean
+ }
+ 
+-/**
+- * Root pricing owner-5 is presentation-only (`runtimeAuthority=false`,
+- * `liveSaleAllowed=false`). Until an exact policy-hash binding and the
+- * subscription + prepaid runtime exist, no production renderer command may
+- * reach catalog checkout or reopen a legacy ¥1,000 session.
+- */
++/** Live sale remains closed. Dedicated test purchase is gated separately by a validated test token. */
+ export const COMMERCIAL_LIVE_SALE_ALLOWED = false as const
+ 
+ export type CommercialLogoutResult =
+@@ -192,78 +177,39 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
+         }
+       : { signedIn: false, credentialStatus: 'missing' as const, accountLifecycle: 'signed_out' as const, profile: null }
+   })
+-  const previewQuota = () => ({
+-    ok: true as const,
+-    value: {
+-      entitledNow: true,
+-      blocked: false,
+-      balanceJpy: 2_000,
+-      remainingSen: 200_000,
+-      heldSen: 1_250,
+-      estimatedSecondsByMode: { listen: 6_000, consecutive: 3_000, simul: 2_000 },
+-      warnLevelByMode: { listen: 90 as const, consecutive: 10 as const, simul: 5 as const },
+-      warnLevel: 20 as const,
+-      computedAt: '2026-09-04T00:00:00Z',
+-      expiryFacts: []
+-    }
+-  })
++  const previewQuota = (): { ok: true; value: BillingBalance } => ({ ok: true, value: {
++    unit: 'token', scale: 10000, as_of: '2026-09-23T00:00:00Z',
++    monthly: { month: '2026-09', tokens_limit_micro: 0, tokens_used_micro: 0, tokens_held_micro: 0,
++      uses_limit: 0, uses_used: 0, resets_at: '2026-09-30T15:00:00Z', paid_through: null, status: 'no_subscription' },
++    prepaid: { available_micro: 0, held_micro: 0, grants: [] }, rate: { version: 'preview', features: {} }
++  } })
+   let billingEventPublisher: CommercialBillingEventPublisher | null = null
+-  const publishPurchaseStatus = (state: PurchasePublicState): void => {
+-    billingEventPublisher?.publish({ type: 'purchase_status', purchase: state })
++  const intentStore = new TokenIntentStore(join(app.getPath('userData'), 'commercial-token-purchases'), safeStorage)
++  const intentBinding = (): string => {
++    const binding = controller.purchaseAccountBinding(), api = commercialRuntimeConfig()?.billing?.apiUrl
++    if (!binding || !api) throw new Error('purchase_authority_unavailable')
++    return `${api}:${binding}`
+   }
+-  const publishMoneySnapshot = (money: MoneySnapshot): void => {
+-    billingEventPublisher?.publish({ type: 'money_snapshot', money })
+-  }
+-  const publishAccountInvalidated = (): void => {
+-    billingEventPublisher?.publish({ type: 'account_invalidated' })
+-  }
+-  const purchase = new CommercialPurchaseCoordinator({
+-    api: {
+-      getCatalog: (signal) => controller.purchaseCatalog(signal),
+-      createPackCheckout: (request, signal) => controller.createPackPurchase(request, signal),
+-      getPurchaseStatus: (purchaseAttemptId, signal) => controller.purchaseStatus(purchaseAttemptId, signal)
++  const purchase = new TokenBilling({
++    readIntent: () => intentStore.read(intentBinding()),
++    writeIntent: (intent) => intentStore.write(intentBinding(), intent),
++    request: (path, request) => controller.billingRequest(path, request),
++    enabled: () => !uiPreviewFixture && !controller.isAdmissionSealed() &&
++      commercialRuntimeConfig()?.billing?.mode === 'test' && controller.authState().signedIn,
++    open: async (url) => {
++      const allowed = allowedExternalHttpsUrl(url, new Set(['checkout.stripe.com', 'billing.stripe.com']))
++      if (!allowed) throw new Error('invalid_billing_url')
++      await openExternalUrl(allowed)
+     },
+-    store: new SafeStoragePurchaseStore(join(app.getPath('userData'), 'commercial-purchases.bin'), safeStorage),
+-    accountBinding: () => controller.purchaseAccountBinding(),
+-    apiOrigin: commercialRuntimeConfig()?.apiUrl ?? 'https://unconfigured.invalid',
+-    checkoutHosts: COMMERCIAL_CHECKOUT_ALLOWED_HOSTS,
+-    openExternal: (url) => COMMERCIAL_LIVE_SALE_ALLOWED
+-      ? openExternalUrl(url)
+-      : Promise.reject(new Error('commercial_live_sale_disabled')),
+-    now: () => Date.now(),
+-    random: () => Math.random(),
+-    idempotencyKey: () => randomUUID(),
+-    localSupportReference: () => `loc_${randomUUID()}`,
+-    saleAllowed: () => COMMERCIAL_LIVE_SALE_ALLOWED,
+-    onState: publishPurchaseStatus,
+-    onCredited: async () => {
+-      await wakeRelayAfterCredited({
+-        refreshQuota: async () => {
+-          const snapshot = commercialQuotaMoneySnapshot(await controller.quota())
+-          if (!snapshot) throw new Error('invalid_quota_snapshot')
+-          return snapshot
+-        },
+-        publishMoneySnapshot,
+-        currentCloudAttempt: () => dependencies.currentLanguageCloudAttempt(),
+-        wakeQuotaRecovery: (attempt) => relay.wakeQuotaRecovery(attempt)
+-      })
+-    }
++    onChange: (snapshot) => billingEventPublisher?.publish({ type: 'token_billing', snapshot })
+   })
+-  const ensurePurchaseAccount = async (): Promise<boolean> => {
+-    if (controller.isAdmissionSealed()) return false
+-    if (controller.purchaseAccountBinding()) return true
+-    const refreshed = await controller.refreshAccount()
+-    const ready = refreshed.ok && controller.purchaseAccountBinding() !== null
+-    if (ready) purchase.openAdmission()
+-    return ready
+-  }
+-  const refreshAndPublishQuota = async (): Promise<void> => {
+-    const quota = await controller.quota()
+-    const snapshot = commercialQuotaMoneySnapshot(quota)
+-    if (!snapshot) throw new Error('invalid_quota_snapshot')
+-    publishMoneySnapshot(snapshot)
+-    if (quota.ok) dependencies.onCreditExpiryFacts?.(quota.value.expiryFacts)
++  // U3 receives this third argument at the next logical start, never during an existing session.
++  const startMeeting = relay.startMeeting.bind(relay)
++  relay.startMeeting = (meetingId, attempt) => startMeeting(meetingId, attempt, { source: purchase.source })
++  const publishAccountInvalidated = (): void => {
++    billingEventPublisher?.publish({ type: 'account_invalidated' })
+   }
++  const refreshAndPublishQuota = async (): Promise<void> => { await purchase.refresh() }
+   let logoutFlight: Promise<CommercialLogoutResult> | null = null
+   const logoutResources = (expectedGeneration?: number): Promise<CommercialLogoutResult> => {
+     // Explicit logout, /api/me stale and relay refresh failure converge here.
+@@ -317,7 +263,7 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
+     managedLlm,
+     authorityGeneration: () => controller.authorityGeneration(),
+     retryAccountCleanup: () => logoutResources().then(() => undefined),
+-    hasPendingPurchase: () => purchase.hasPendingAttempt(),
++    hasPendingPurchase: () => purchase.snapshot().watching,
+     async resolveBoostEntry(): Promise<BoostEntry> {
+       // Preview is an effect-zero, internally coherent Commercial fixture.
+       // Reading the uninstalled production controller here leaves auth in
+@@ -347,31 +293,29 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
+       }
+       if (!result.ok) return boostEntryFromCommercialError(result.code)
+       const quota = result.value
+-      const seconds = quota.estimatedSecondsByMode.listen
+-      if (!Number.isFinite(seconds) || seconds < 0 || !Number.isFinite(Date.parse(quota.computedAt))) {
+-        return { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' }
+-      }
+-      if (quota.blocked) return { kind: 'action_required', action: 'contact_support' }
+-      if (!quota.entitledNow || seconds <= 0) {
+-        return { kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans' }
+-      }
+-      return {
+-        kind: 'ready',
+-        proofRevision: `${quota.computedAt}:${quota.remainingSen}`,
+-        checkedAt: quota.computedAt
+-      }
++      // This is only an entry projection. Relay/server admission remains authoritative.
++      const available = purchase.source === 'prepaid'
++        ? quota.prepaid.available_micro > 0 : quota.monthly.status === 'active'
++      if (!available) return { kind: 'action_required', action: 'add_time', secondaryAction: 'view_plans' }
++      return { kind: 'ready', proofRevision: quota.as_of, checkedAt: quota.as_of }
++
+     },
+     setBillingEventSink(sink): void {
+       // A newly attached renderer has no prior delivery state, so its first snapshot must pass.
+       billingEventPublisher = createCommercialBillingEventPublisher(sink)
+     },
+     install(): void {
+-      if (!uiPreviewFixture) controller.install()
++      if (!uiPreviewFixture) {
++        controller.install()
++        app.on('browser-window-focus', () => purchase.observeReturn())
++        app.on('activate', () => purchase.observeReturn())
++        app.once('before-quit', () => purchase.dispose())
++      }
+       ipcMain.handle(IPC.R2M.COMMERCIAL_AUTH_GET, () => uiPreviewFixture
+         ? previewAuth()
+         : { ok: true as const, value: controller.authState() })
+       ipcMain.handle(IPC.R2M.COMMERCIAL_LOGIN, () => {
+-        if (!uiPreviewFixture) return controller.beginLogin()
++        if (!uiPreviewFixture) { purchase.dispose(); return controller.beginLogin() }
+         previewSignedIn = true
+         return Promise.resolve({ ok: true as const, value: undefined })
+       })
+@@ -389,16 +333,14 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
+         if (uiPreviewFixture) return previewAuth()
+         const refreshed = await controller.refreshAccount()
+         if (refreshed.ok) {
+-          purchase.openAdmission()
+           await refreshAndPublishQuota().catch(() => undefined)
+-          if (COMMERCIAL_LIVE_SALE_ALLOWED) await purchase.resume().catch(() => null)
+         }
+         return refreshed
+       })
+       ipcMain.handle(IPC.R2M.COMMERCIAL_QUOTA_GET, () => uiPreviewFixture ? previewQuota() : controller.quota())
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_CATALOG_GET, () => uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED
++      ipcMain.handle(IPC.R2M.COMMERCIAL_CATALOG_GET, () => uiPreviewFixture
+         ? Promise.resolve({ ok: false as const, code: 'server_unavailable' as const })
+-        : controller.catalog())
++        : purchase.catalog())
+       ipcMain.handle(IPC.R2M.COMMERCIAL_CONSENTS_GET, () => uiPreviewFixture
+         ? Promise.resolve({ ok: true as const, value: [] })
+         : controller.consents())
+@@ -451,112 +393,50 @@ export function createCommercialEdition(dependencies: CommercialEditionDependenc
+           ? Promise.resolve({ ok: false as const, code: 'server_unavailable' as const })
+           : controller.cancelAccountDelete(confirmation)
+       )
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CATALOG, async () => {
+-        if (uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED) {
+-          return { ok: false as const, code: 'server_unavailable' as const }
+-        }
+-        try {
+-          if (!(await ensurePurchaseAccount())) {
+-            return { ok: false as const, code: 'stale_token' as const }
+-          }
+-          return { ok: true as const, value: await purchase.loadCatalog() }
+-        } catch {
+-          return { ok: false as const, code: 'server_unavailable' as const }
+-        }
+-      })
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, (_event, catalogSnapshotId: unknown) =>
+-        uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED
+-          ? Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: false as const })
+-          : typeof catalogSnapshotId === 'string'
+-          ? purchase.confirm(catalogSnapshotId)
+-          : Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: true as const })
+-      )
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_STATUS, async () => {
+-        if (uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED) {
+-          return { ok: false as const, code: 'server_unavailable' as const }
+-        }
+-        if (!(await ensurePurchaseAccount())) {
+-          return { ok: false as const, code: 'stale_token' as const }
+-        }
+-        return { ok: true as const, value: await purchase.resume() }
+-      })
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_RECHECK, () => uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED
+-        ? Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: false as const })
+-        : purchase.recheck())
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_REOPEN, () => uiPreviewFixture
+-        || !COMMERCIAL_LIVE_SALE_ALLOWED
+-        ? Promise.resolve({ kind: 'temporarily_unavailable' as const, retryable: false as const })
+-        : purchase.reopenCheckout())
+-      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, (_event, value: unknown) => {
+-        if (uiPreviewFixture || !COMMERCIAL_LIVE_SALE_ALLOWED) return false
+-        if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+-        const request = value as { kind?: unknown; version?: unknown }
+-        if (typeof request.kind !== 'string' || typeof request.version !== 'string') return false
+-        if (!['commercial_transactions', 'terms', 'privacy', 'refund_policy'].includes(request.kind)) return false
+-        return purchase.openLegalDocument(
+-          request.kind as 'commercial_transactions' | 'terms' | 'privacy' | 'refund_policy',
+-          request.version
+-        )
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CATALOG, () => purchase.catalog())
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, (_event, sku: unknown) => purchase.checkout(sku))
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_STATUS, () => ({ ok: true, value: purchase.snapshot() }))
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_RECHECK, async () => {
++        await purchase.refresh()
++        return { ok: true, value: purchase.snapshot() }
+       })
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_REOPEN, () => purchase.newPurchase())
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_PORTAL, () => purchase.portal())
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_SOURCE, (_event, source: unknown) => purchase.selectSource(source))
++      ipcMain.handle(IPC.R2M.COMMERCIAL_BILLING_LEGAL_OPEN, () => false)
++
+     },
+     async hydrateCredential(): Promise<void> {
+       if (uiPreviewFixture) return
+       await controller.hydrateCredential()
+     },
+     async recoverPurchase(): Promise<void> {
+-      if (uiPreviewFixture) {
+-        const quota = previewQuota().value
+-        publishMoneySnapshot({
+-          kind: 'commercial_balance',
+-          balanceJpy: quota.balanceJpy,
+-          heldSen: quota.heldSen,
+-          estimatedSecondsByMode: quota.estimatedSecondsByMode,
+-          warnLevelByMode: {
+-            ...quota.warnLevelByMode
+-          },
+-          freshness: { kind: 'fresh', computedAt: quota.computedAt }
+-        })
+-        return
+-      }
+-      if (!(await ensurePurchaseAccount())) return
++      if (uiPreviewFixture || !controller.authState().signedIn) return
++      purchase.restorePendingIntent()
+       await controller.recordAppBootMeasurement()
+-      await refreshAndPublishQuota().catch(() => undefined)
+-      if (COMMERCIAL_LIVE_SALE_ALLOWED) {
+-        await purchase.resume().then(() => undefined).catch(() => undefined)
+-      }
++      await refreshAndPublishQuota()
+     },
+-    async resolveQuotaState(feature, recovery) {
++    async resolveQuotaState() {
+       const result = uiPreviewFixture ? previewQuota() : await controller.quota()
+-      const state = resolveCommercialQuotaState(result, feature, recovery)
+-      if (!result.ok || (state.kind !== 'available' && state.kind !== 'warning')) {
+-        return { state, allowance: null }
+-      }
+-      const seconds = feature === 'simultaneous'
+-        ? result.value.estimatedSecondsByMode.simul
+-        : feature === 'consecutive'
+-          ? result.value.estimatedSecondsByMode.consecutive
+-          : result.value.estimatedSecondsByMode.listen
+-      return {
+-        state,
+-        allowance: { remainingSeconds: seconds, computedAt: result.value.computedAt }
+-      }
++      if (!result.ok) return { state: { kind: 'unknown' }, allowance: null }
++      const available = purchase.source === 'prepaid'
++        ? result.value.prepaid.available_micro > 0 : result.value.monthly.status === 'active'
++      return { state: { kind: available ? 'available' : 'exhausted' }, allowance: null }
+     },
+     handleDeepLink(url: string): Promise<void> {
+       if (uiPreviewFixture) return Promise.resolve()
+       try {
+         const parsed = new URL(url)
+         if (parsed.protocol === 'jidotsuyaku:' && parsed.host === 'purchase' && parsed.pathname === '/return') {
+-          if (!COMMERCIAL_LIVE_SALE_ALLOWED) return Promise.resolve()
+-          return ensurePurchaseAccount().then((ready) => {
+-            if (!ready) return undefined
+-            return purchase.observeReturn().then(() => undefined)
+-          })
++          purchase.observeReturn()
++          return Promise.resolve()
+         }
+       } catch {
+         return Promise.resolve()
+       }
+-      return controller.handleDeepLink(url).then((result) => {
+-        if (result.ok) purchase.openAdmission()
++      purchase.dispose()
++      return controller.handleDeepLink(url).then(async () => {
++        if (controller.authState().signedIn) { purchase.restorePendingIntent(); await purchase.refresh() }
+       })
+     }
+   }
+diff --git a/src/main/commercial/relay/coordinator.ts b/src/main/commercial/relay/coordinator.ts
+index 60e78df..3494d7e 100644
+--- a/src/main/commercial/relay/coordinator.ts
++++ b/src/main/commercial/relay/coordinator.ts
+@@ -267,7 +267,11 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
+     hooks.onAvailability(this.state)
+   }
+ 
+-  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean> {
++  /** U2 handoff for U3. Local argument only; not serialized by the legacy relay. */
++  operationFunding: Readonly<{ source: 'monthly' | 'prepaid' }> = { source: 'monthly' }
++
++  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch, funding: { readonly source: 'monthly' | 'prepaid' } = { source: 'monthly' }): Promise<boolean> {
++    this.operationFunding = Object.freeze({ source: funding.source })
+     this.resetSessionRetries()
+     if (this.meetingId !== meetingId) this.meetingRunway = null
+     this.meetingId = meetingId
+diff --git a/src/main/editionBridge.ts b/src/main/editionBridge.ts
+index a35d29e..859eda1 100644
+--- a/src/main/editionBridge.ts
++++ b/src/main/editionBridge.ts
+@@ -63,7 +63,7 @@ export interface CommercialRelayPort {
+   configured(): boolean
+   available(): boolean
+   setHooks(hooks: CommercialRelayHooks): void
+-  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch): Promise<boolean>
++  startMeeting(meetingId: string, cloudAttempt: RelayCloudAttemptEpoch, funding?: { readonly source: 'monthly' | 'prepaid' }): Promise<boolean>
+   setCloudAttempt(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
+   currentCloudAttempt(): RelayCloudAttemptEpoch | null
+   /** Revoke PCM/flush authority immediately for an external bundle failure. */
+@@ -101,6 +101,7 @@ export interface EditionRuntime {
+   setBillingEventSink(sink: (event:
+     | { type: 'purchase_status'; purchase: unknown }
+     | { type: 'money_snapshot'; money: MoneySnapshot }
++    | { type: 'token_billing'; snapshot: import('@shared/billing/tokenBilling').TokenBillingSnapshot }
+     | { type: 'account_invalidated' }
+   ) => void): void
+ }
+diff --git a/src/main/externalOpen.ts b/src/main/externalOpen.ts
+index ddf5571..fb41afa 100644
+--- a/src/main/externalOpen.ts
++++ b/src/main/externalOpen.ts
+@@ -19,8 +19,10 @@ export function suppressedExternalOpens(): readonly SuppressedOpen[] {
+ }
+ 
+ function note(kind: SuppressedOpen['kind'], target: string): void {
+-  suppressed.push({ kind, target, at: new Date().toISOString() })
+-  console.info(`[external-open] suppressed in E2E: ${kind} ${target}`)
++  const label = kind === 'url' && /^https:\/\/(checkout|billing)\.stripe\.com\//.test(target)
++    ? new URL(target).origin : target
++  suppressed.push({ kind, target: label, at: new Date().toISOString() })
++  console.info(`[external-open] suppressed in E2E: ${kind} ${label}`)
+ }
+ 
+ /** 既定ブラウザ等で URL を開く。E2E では開かない。 */
+diff --git a/src/preload/commercial/edition.ts b/src/preload/commercial/edition.ts
+index c35dfa0..41568ac 100644
+--- a/src/preload/commercial/edition.ts
++++ b/src/preload/commercial/edition.ts
+@@ -22,9 +22,11 @@ export const editionApi: CommercialPreloadApi = {
+     ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE, confirmation),
+   commercialAccountDeleteCancel: (confirmation) =>
+     ipcRenderer.invoke(IPC.R2M.COMMERCIAL_ACCOUNT_DELETE_CANCEL, confirmation),
++  commercialBillingPortal: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_PORTAL),
++  commercialBillingSource: (source) => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_SOURCE, source),
+   commercialBillingCatalog: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG),
+-  commercialBillingConfirm: (catalogSnapshotId) =>
+-    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, catalogSnapshotId),
++  commercialBillingConfirm: (sku) =>
++    ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, sku),
+   commercialBillingStatus: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_STATUS),
+   commercialBillingRecheck: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK),
+   commercialBillingReopen: () => ipcRenderer.invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN),
+diff --git a/src/preload/edition/types.ts b/src/preload/edition/types.ts
+index de650a7..c19d558 100644
+--- a/src/preload/edition/types.ts
++++ b/src/preload/edition/types.ts
+@@ -13,8 +13,10 @@ export interface CommercialPreloadApi {
+   commercialAccountExport(): Promise<unknown>
+   commercialAccountDelete(confirmation: 'delete-account'): Promise<unknown>
+   commercialAccountDeleteCancel(confirmation: 'recover-account'): Promise<unknown>
++  commercialBillingPortal(): Promise<unknown>
++  commercialBillingSource(source: 'monthly' | 'prepaid'): Promise<unknown>
+   commercialBillingCatalog(): Promise<unknown>
+-  commercialBillingConfirm(catalogSnapshotId: string): Promise<unknown>
++  commercialBillingConfirm(sku: string): Promise<unknown>
+   commercialBillingStatus(): Promise<unknown>
+   commercialBillingRecheck(): Promise<unknown>
+   commercialBillingReopen(): Promise<unknown>
+diff --git a/src/renderer/src/App.tsx b/src/renderer/src/App.tsx
+index a395dff..2fda511 100644
+--- a/src/renderer/src/App.tsx
++++ b/src/renderer/src/App.tsx
+@@ -45,10 +45,8 @@ import { useLanguagePreferences } from './language/LanguagePreferencesProvider'
+ import { isSelectableLanguageId } from '@shared/coreLanguages'
+ import { toWireV1 } from '@shared/generated/languageCapabilities'
+ import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
+-import { createEditionBillingGateway, SHOW_TICKET_CHIP } from '@edition/renderer'
+-import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
++import { createEditionBillingGateway, SHOW_TICKET_CHIP, AccountBillingSurface } from '@edition/renderer'
+ import { PlanSheet, PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
+-import { AccountBillingSurface } from './billing/AccountBillingSurface'
+ import { OnedariCard, useOnedari } from 'onedari/react'
+ import { PRODUCTS, patternsFor, type CatalogVisual } from 'onedari/catalog'
+ import { OnedariVisual, onedariBody } from './onedari/Visuals'
+@@ -511,10 +509,7 @@ function AppContent(): React.JSX.Element {
+     }
+   }, [dispatchBilling, uiLanguage.locale])
+ 
+-  const ticketChipLabel: string | null = !SHOW_TICKET_CHIP ? null
+-    : billingMoney?.kind === 'commercial_balance'
+-      ? uiLanguage.text('チケット 残り{0}枚', 'Tickets: {0} left', { 0: Math.floor(billingMoney.balanceJpy / (CURRENT_COMMERCIAL_PRICING_PREVIEW?.boost.ticketPriceJpy ?? 1000)) })
+-      : uiLanguage.text('チケット', 'Tickets')
++  const ticketChipLabel = SHOW_TICKET_CHIP ? uiLanguage.text('料金と利用状況', 'Plans & usage') : null
+ 
+   const openBilling = useCallback(async (
+     origin: 'header' | 'banner' | 'settings' | 'boost',
+@@ -1215,7 +1210,7 @@ function AppContent(): React.JSX.Element {
+         <>
+           <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || authEntryOpen || showSettings || showGuide} style={{ width: layout.sidebarWidth }}>
+             <HistorySidebar
+-              onPowerUp={() => setPowerUpOpen(true)}
++              onPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
+               folders={historyFolders}
+               entries={historyEntries}
+               selectedStamp={viewing?.stamp ?? null}
+@@ -1383,7 +1378,7 @@ function AppContent(): React.JSX.Element {
+                   onRefresh={() => refreshMinutes(minutesDetail)}
+                   onPaneMenu={() => openPaneMenu('minutes')}
+                   minutesStudioEnabled={minutesStudioEnabled}
+-                  onOpenPowerUp={() => setPowerUpOpen(true)}
++                  onOpenPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
+                   onOpenCalendarSettings={() => openSettingsModal()}
+                   onHide={() => compactViewport
+                     ? setCompactPanel(null)
+@@ -1405,6 +1400,7 @@ function AppContent(): React.JSX.Element {
+       )}
+       {showSettings && (
+         <SettingsModal
++          dedicatedBilling={SHOW_TICKET_CHIP}
+           deviceInfo={{
+             // S33-4a: 現在値はmainの取込セッション/デバイス監視が公開する(表示のみ)
+             activeMicLabel: status?.activeMicLabel ?? null,
+@@ -1413,7 +1409,7 @@ function AppContent(): React.JSX.Element {
+           }}
+           focusSection={settingsFocus}
+           onOpenTipJar={() => setTipJarOpen(true)}
+-          onOpenPowerUp={() => setPowerUpOpen(true)}
++          onOpenPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
+           onClose={() => {
+             boostResumeIntentRef.current = null // AP-94 (C-8): 同意/ログインせずに閉じたら再開意図も捨てる
+             setShowSettings(false)
+diff --git a/src/renderer/src/commercial/account.tsx b/src/renderer/src/commercial/account.tsx
+index 7761fbb..7b96f63 100644
+--- a/src/renderer/src/commercial/account.tsx
++++ b/src/renderer/src/commercial/account.tsx
+@@ -1,6 +1,5 @@
+-import { ProfileMeters, usePricingModel } from '../billing/PricingModelProvider'
+-import { uiText } from '@shared/uiLanguage'
+-import type { UiLanguage } from '@shared/types'
++import { CommercialTokenBilling } from './TokenBilling'
++import { tokenCount, type BillingBalance } from '@shared/billing/tokenBilling'
+ import { useCallback, useEffect, useRef, useState } from 'react'
+ import type { EditionHeaderStatusProps } from '../edition/types'
+ import { getCommercialErrorCopy } from './errorCopy'
+@@ -21,16 +20,7 @@ interface AuthState {
+   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
+   accountLifecycle?: 'loading' | 'active' | 'revoking' | 'signed_out'
+ }
+-interface Quota {
+-  entitledNow: boolean
+-  blocked: boolean
+-  balanceJpy: number
+-  estimatedSecondsByMode: { listen: number; consecutive: number; simul: number }
+-  warnLevelByMode: { listen: 90 | 20 | 10 | 5 | null; consecutive: 90 | 20 | 10 | 5 | null; simul: 90 | 20 | 10 | 5 | null }
+-  warnLevel: 90 | 20 | 10 | 5 | null
+-  computedAt: string
+-  expiryFacts: Array<{ grantId: string; expiresAt: string; noticeWindow: 'P14D' | 'P3D'; delivery: 'best-effort-in-app' }>
+-}
++type Quota = BillingBalance
+ interface Consent { kind: 'terms'; docVersion: string; docHash: string; documentUrl: string; acceptedAt: string | null }
+ type Result<T> = { ok: true; value: T } | { ok: false; code: unknown }
+ 
+@@ -39,10 +29,6 @@ const CREDENTIAL_HYDRATION_POLL_MS = 200
+ 
+ const api = () => window.cockpit
+ const asResult = <T,>(value: unknown): Result<T> => value as Result<T>
+-// Never round a paid runway upward: 2,000 seconds is about 33 minutes, not 34.
+-const runway = (seconds: number, language: UiLanguage) => seconds < 60
+-  ? uiText(language, '1分未満', 'under 1 min')
+-  : uiText(language, '約{0}分', 'about {0} min', { 0: Math.floor(seconds / 60) })
+ 
+ function ErrorNotice({ code, onRetry }: { code: unknown; onRetry?: () => void }): React.JSX.Element {
+   const { language, text: t } = useUiLanguage()
+@@ -86,7 +72,6 @@ export function CommercialAccountSettings({
+   focusConsent = false
+ }: { onAccountStateChanged?: () => void; focusConsent?: boolean } = {}): React.JSX.Element {
+   const uiLanguage = useUiLanguage()
+-  const { showBalanceBlock } = usePricingModel()
+   const t = uiLanguage.text
+   const [billingOpen, setBillingOpen] = useState(false)
+   const [auth, setAuth] = useState<AuthState | null>(null)
+@@ -150,7 +135,11 @@ export function CommercialAccountSettings({
+ 
+   useEffect(() => {
+     void load()
+-    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, () => void readState(false))
++    return api()?.on(IPC.M2R.COMMERCIAL_RELAY_EVENT, payload => {
++      const event = payload as { type?: string; snapshot?: { balance: BillingBalance | null } }
++      if (event.type === 'token_billing') { setQuota(event.snapshot?.balance ?? null); return }
++      void readState(false)
++    })
+   }, [load, readState])
+ 
+   useEffect(() => {
+@@ -316,41 +305,18 @@ export function CommercialAccountSettings({
+     )
+   }
+   const pendingConsents = consents.filter((consent) => !consent.acceptedAt)
+-  const showAdmission = quota !== null && !quota.entitledNow && !quota.blocked && !admitted
+-  const planLabel = auth.profile?.plan === 'Boost（UIプレビュー）'
+-    ? t('Boost（UIプレビュー）', 'Boost (UI preview)')
+-    : auth.profile?.plan
++  const showAdmission = quota !== null && quota.monthly?.status === 'no_subscription' && !admitted
+   return (
+     <section className="commercial-account-card" data-edition-marker="jido-commercial-edition">
+       <div className="commercial-account-hero is-management">
+         {billingOpen && <h4>{t('料金と利用状況', 'Plans & usage')}</h4>}
+         {!billingOpen && <button className="secondary commercial-logout-action" disabled={working} onClick={() => void logout()}>{t('ログアウト', 'Sign out')}</button>}
+       </div>
+-      <ProfileMeters />
+-      {quota && showBalanceBlock && (
+-        <div className="commercial-usage-grid" aria-label={t('現在の利用状況', 'Current usage')}>
+-          <div><span>{t('残高', 'Balance')}</span><strong>¥{quota.balanceJpy.toLocaleString(uiLanguage.locale)}</strong></div>
+-        </div>
+-      )}
++      {!billingOpen && quota?.prepaid && <div aria-label="現在の利用状況">追加購入分 残り{tokenCount(quota.prepaid.available_micro)} トークン</div>}
+       <button type="button" className="link commercial-billing-navigation" aria-expanded={billingOpen} onClick={() => setBillingOpen(!billingOpen)}>
+         {billingOpen ? t('戻る', 'Back') : t('料金と利用状況', 'Plans & usage')}
+       </button>
+-      {billingOpen && <>
+-      {planLabel && <p>{planLabel}</p>}
+-      <details className="commercial-account-details">
+-        <summary>{t('残高の詳細', 'Balance details')}</summary>
+-        {quota && <ul aria-label={t('モード別の推定利用時間', 'Estimated time by mode')}>
+-          <li>{t('文字起こし・議事録', 'Transcription & minutes')} {runway(quota.estimatedSecondsByMode.listen, uiLanguage.language)}</li>
+-          <li>{t('逐次通訳', 'Consecutive interpretation')} {runway(quota.estimatedSecondsByMode.consecutive, uiLanguage.language)}</li>
+-          <li>{t('同時通訳', 'Simultaneous interpretation')} {runway(quota.estimatedSecondsByMode.simul, uiLanguage.language)}</li>
+-        </ul>}
+-        <p>{t('現在の時価での推定時間であり、保証時間ではありません。', 'Times are estimates at current rates and are not guaranteed.')}</p>
+-        <p className="commercial-account-updated">{quota ? t('最終更新: {0}', 'Last updated: {0}', { 0: new Date(quota.computedAt).toLocaleString(uiLanguage.locale) }) : t('利用状況を確認しています', 'Checking usage')}</p>
+-        {quota?.expiryFacts.map((fact) => <p key={`${fact.grantId}:${fact.noticeWindow}`}>
+-          {t("クレジットは{0}に失効します（{1}日前）。通知は最善努力です。", "Credit expires on {0} ({1} days’ notice). Notifications are best effort.", { 0: new Date(fact.expiresAt).toLocaleDateString(uiLanguage.locale), 1: fact.noticeWindow === 'P14D' ? '14' : '3' })}
+-        </p>)}
+-      </details>
+-      </>}
++      {billingOpen && <CommercialTokenBilling />}
+       {!billingOpen && <>
+       {showAdmission ? (
+         <details className="commercial-account-details" data-commercial-admission="campaign-token">
+diff --git a/src/renderer/src/commercial/billing.ts b/src/renderer/src/commercial/billing.ts
+index 4d9b8c6..a9e881a 100644
+--- a/src/renderer/src/commercial/billing.ts
++++ b/src/renderer/src/commercial/billing.ts
+@@ -1,13 +1,5 @@
+-import { createCommercialPurchaseAction } from '../billing/format'
+-import {
+-  initialBillingState,
+-  purchaseStatusEventFromWire,
+-  reduceBillingState
+-} from '../billing/reducer'
+-import type { BillingEditionResult, BillingState, MoneySnapshot, PriceSnapshot } from '../billing/types'
+-import type { EditionBillingGateway, EditionBillingSnapshot } from '../edition/types'
+-import { COMMERCIAL_PRIMARY_PACK } from '@shared/commercialLaunchProfile'
+-import { CURRENT_COMMERCIAL_PRICING_PREVIEW } from '@shared/commercialPricingPreview'
++import type { BillingEditionResult, MoneySnapshot } from '../billing/types'
++import type { EditionBillingGateway } from '../edition/types'
+ 
+ export interface CommercialBillingPort {
+   loadSnapshot(): Promise<MoneySnapshot>
+@@ -24,144 +16,17 @@ export function createCommercialBillingGateway(port: CommercialBillingPort): Com
+   }
+ }
+ 
+-type CockpitBillingApi = NonNullable<typeof window.cockpit>
+-
+-function result<T>(value: unknown): { ok: true; value: T } | { ok: false } {
+-  if (typeof value !== 'object' || value === null) return { ok: false }
+-  const candidate = value as { ok?: unknown; value?: unknown }
+-  return candidate.ok === true ? { ok: true, value: candidate.value as T } : { ok: false }
+-}
+-
+-function billingState(value: unknown): BillingState | null {
+-  const event = purchaseStatusEventFromWire(value)
+-  if (!event) return null
+-  return reduceBillingState(initialBillingState(), event).state
+-}
+-
+ export function createCommercialEditionBillingGateway(
+-  api: () => CockpitBillingApi | undefined
++  _api: () => NonNullable<typeof window.cockpit> | undefined
+ ): EditionBillingGateway {
+-  let catalogSnapshotId: string | null = null
+-  const designPreview = !(CURRENT_COMMERCIAL_PRICING_PREVIEW?.liveSaleAllowed ?? false)
+   return {
+     kind: 'commercial',
+-    async loadSnapshot(locale) {
+-      // The owner-approved subscription + prepaid sheet is a first-class,
+-      // effect-free runtime state while live sale is disabled. It must not
+-      // fabricate the obsolete ¥1,000 pack or call auth/catalog/status APIs.
+-      if (designPreview) {
+-        catalogSnapshotId = null
+-        return {
+-          presentation: 'design_preview',
+-          money: null,
+-          price: null,
+-          catalogSnapshotId: null,
+-          purchaseAction: null,
+-          legalDocuments: []
+-        }
+-      }
+-      const parity = await api()?.billingParityFixture()
+-      if (typeof parity === 'object' && parity !== null &&
+-        (parity as { catalogSnapshotId?: unknown }).catalogSnapshotId === 'catalog_e2e_read_only') {
+-        const fixture = parity as {
+-          amountJpy: number
+-          balanceJpy: number
+-          heldSen?: number
+-          computedAt: string
+-          estimatedSecondsByMode: Record<'listen' | 'consecutive' | 'simul', number>
+-          warnLevelByMode: Record<'listen' | 'consecutive' | 'simul', 90 | 20 | 10 | 5 | null>
+-          warnLevel: 90 | 20 | 10 | 5 | null
+-          catalogSnapshotId: string
+-          legalDocuments: EditionBillingSnapshot['legalDocuments']
+-        }
+-        catalogSnapshotId = fixture.catalogSnapshotId
+-        return {
+-          presentation: 'design_preview',
+-          money: {
+-            kind: 'commercial_balance',
+-            balanceJpy: fixture.balanceJpy,
+-            heldSen: fixture.heldSen ?? 0,
+-            estimatedSecondsByMode: fixture.estimatedSecondsByMode,
+-            warnLevelByMode: fixture.warnLevelByMode,
+-            freshness: { kind: 'fresh', computedAt: fixture.computedAt }
+-          },
+-          purchaseAction: createCommercialPurchaseAction(fixture.amountJpy, locale),
+-          legalDocuments: fixture.legalDocuments,
+-          price: {
+-            kind: 'commercial_pack', amountJpy: fixture.amountJpy, creditSen: 100_000,
+-            creditExpiresInDays: 180, recurring: false, taxTreatment: 'tax_included',
+-            estimatedSecondsByMode: fixture.estimatedSecondsByMode,
+-            estimateComputedAt: fixture.computedAt
+-          } satisfies PriceSnapshot,
+-          catalogSnapshotId: fixture.catalogSnapshotId
+-        }
+-      }
+-      const [quotaResponse, catalogResponse, purchaseResponse] = await Promise.all([
+-        api()?.commercialQuota(), api()?.commercialBillingCatalog(), api()?.commercialBillingStatus()
+-      ])
+-      const quota = result<{
+-        balanceJpy: number
+-        heldSen: number
+-        estimatedSecondsByMode: Record<'listen' | 'consecutive' | 'simul', number>
+-        warnLevelByMode: Record<'listen' | 'consecutive' | 'simul', 90 | 20 | 10 | 5 | null>
+-        warnLevel: 90 | 20 | 10 | 5 | null
+-        computedAt: string
+-      }>(quotaResponse)
+-      const catalog = result<{
+-        catalogSnapshotId: string
+-        product: {
+-          amountJpy: number; creditSen: number; creditExpiresInDays: 180; recurring: false;
+-          taxTreatment: 'tax_included' | 'tax_excluded' | 'tax_exempt'; estimatedSecondsByMode: Record<'listen' | 'consecutive' | 'simul', number>;
+-          estimateComputedAt: string
+-        }
+-        legalDocuments: EditionBillingSnapshot['legalDocuments']
+-      }>(catalogResponse)
+-      if (!quota.ok || !catalog.ok || !Number.isSafeInteger(quota.value.balanceJpy) ||
+-        catalog.value.product.amountJpy !== COMMERCIAL_PRIMARY_PACK.amountJpy ||
+-        catalog.value.product.creditSen !== COMMERCIAL_PRIMARY_PACK.creditSen ||
+-        catalog.value.product.creditExpiresInDays !== COMMERCIAL_PRIMARY_PACK.creditExpiresInDays ||
+-        catalog.value.product.recurring !== false) throw new Error('invalid_billing_snapshot')
+-      catalogSnapshotId = catalog.value.catalogSnapshotId
+-      return {
+-        presentation: 'live_catalog',
+-        money: {
+-          kind: 'commercial_balance',
+-          balanceJpy: quota.value.balanceJpy,
+-          heldSen: quota.value.heldSen,
+-          estimatedSecondsByMode: quota.value.estimatedSecondsByMode,
+-          warnLevelByMode: quota.value.warnLevelByMode,
+-          freshness: { kind: 'fresh', computedAt: quota.value.computedAt }
+-        },
+-        purchaseAction: createCommercialPurchaseAction(catalog.value.product.amountJpy, locale),
+-        price: { kind: 'commercial_pack', ...catalog.value.product },
+-        catalogSnapshotId: catalog.value.catalogSnapshotId,
+-        legalDocuments: catalog.value.legalDocuments,
+-        state: billingState(purchaseResponse) ?? undefined
+-      }
+-    },
+-    async beginPurchase() {
+-      if (!catalogSnapshotId) return { kind: 'temporarily_unavailable', retryable: true }
+-      const value = await api()?.commercialBillingConfirm(catalogSnapshotId)
+-      if (typeof value !== 'object' || value === null || !('kind' in value)) {
+-        return { kind: 'temporarily_unavailable', retryable: true }
+-      }
+-      return value as BillingEditionResult
+-    },
+-    async recheck() {
+-      if (designPreview) return null
+-      return billingState(await api()?.commercialBillingRecheck())
+-    },
+-    async reopenCheckout() {
+-      if (designPreview) return { kind: 'temporarily_unavailable', retryable: true }
+-      const value = await api()?.commercialBillingReopen()
+-      if (typeof value !== 'object' || value === null || !('kind' in value)) {
+-        return { kind: 'temporarily_unavailable', retryable: true }
+-      }
+-      return value as BillingEditionResult
++    async loadSnapshot() {
++      return { presentation: 'live_catalog', money: null, price: null, catalogSnapshotId: null, purchaseAction: null, legalDocuments: [] }
+     },
+-    async openLegalDocument(kind, version) {
+-      if (designPreview) return false
+-      return await api()?.commercialBillingOpenLegal(kind, version) ?? false
+-    }
++    async beginPurchase() { return { kind: 'temporarily_unavailable', retryable: true } },
++    async reopenCheckout() { return { kind: 'temporarily_unavailable', retryable: true } },
++    async recheck() { return null },
++    async openLegalDocument() { return false }
+   }
+ }
+diff --git a/src/renderer/src/commercial/edition.tsx b/src/renderer/src/commercial/edition.tsx
+index b8ca5ac..23faefb 100644
+--- a/src/renderer/src/commercial/edition.tsx
++++ b/src/renderer/src/commercial/edition.tsx
+@@ -27,3 +27,5 @@ export function EditionCredentialSettings({ onAccountStateChanged, focusConsent
+ export const EditionHeaderStatus = CommercialHeaderStatus
+ export const createEditionBillingGateway = (): EditionBillingGateway =>
+   createCommercialEditionBillingGateway(() => window.cockpit)
++
++export { CommercialBillingSheet as AccountBillingSurface } from './TokenBilling'
+diff --git a/src/renderer/src/components/HeaderBar.tsx b/src/renderer/src/components/HeaderBar.tsx
+index 33a7e03..90bea30 100644
+--- a/src/renderer/src/components/HeaderBar.tsx
++++ b/src/renderer/src/components/HeaderBar.tsx
+@@ -5,7 +5,7 @@ import {
+   SHOW_SHARED_BILLING_BADGE
+ } from '@edition/renderer'
+ import { HeaderLanguageControls } from './language/HeaderLanguageControls'
+-import { useId, type RefObject } from 'react'
++import { useId, useState, type RefObject } from 'react'
+ import { useUiLanguage } from '../language/UiLanguageProvider'
+ import { systemIssueText } from '@shared/uiMessages'
+ import { processingPresentation, type BoostAction } from '@shared/processingState'
+@@ -88,6 +88,14 @@ export function HeaderBar({
+   const processing = status
+     ? processingPresentation(status.processingState, uiLanguage.language, status.simultaneousGuard)
+     : null
++  const showSimultaneousGuard = !!(processing?.simultaneousVisible && processing.simultaneousGuardAction && processing.simultaneousReason && listening)
++  // AP-107: ポップオーバーは本文の上に重なるので閉じられる。閉じた後も、理由が変われば再び出す
++  const noticeKey = [processing?.boostReason?.message, showSimultaneousGuard ? processing?.simultaneousReason : null]
++    .filter(Boolean).join('\n')
++  const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string | null>(null)
++  // 理由が一度消えたら「閉じた」も忘れる(同じ理由の再発は新しい事象として出す)
++  if (noticeKey === '' && dismissedNoticeKey !== null) setDismissedNoticeKey(null)
++  const noticesOpen = noticeKey !== '' && noticeKey !== dismissedNoticeKey
+ 
+   return (
+     <header className="headerbar">
+@@ -134,21 +142,7 @@ export function HeaderBar({
+           : !processing.boostReason && <small>{processing.boostDetail}</small>}
+       </button>
+       {ticketLabel !== null && (
+-        <button type="button" className="ticket-chip" data-ticket-chip onClick={onOpenBilling} title={t('Boostチケットを買う', 'Buy Boost tickets')}>{ticketLabel}</button>
+-      )}
+-      {processing?.boostReason && (
+-        <span
+-          className={`boost-reason is-${processing.boostReason.blocker.stage}`}
+-          role="status"
+-          aria-label={t("クラウドを使えない理由", "Why Cloud is unavailable")}
+-          data-boost-blocker={`${processing.boostReason.blocker.stage}:${processing.boostReason.blocker.reason}`}
+-        >
+-          <span>{processing.boostReason.message}</span>
+-          <button
+-            type="button"
+-            onClick={() => (onBoostReasonAction ? onBoostReasonAction(processing.boostReason!.action) : onTogglePerformance())}
+-          >{processing.boostReason.actionLabel}</button>
+-        </span>
++        <button type="button" className="ticket-chip" data-ticket-chip onClick={onOpenBilling} title={ticketLabel ?? undefined}>{ticketLabel}</button>
+       )}
+       {processing?.simultaneousVisible && (
+         <label className={`simultaneous-toggle ${speakPhase === 'live' ? 'is-active' : ''}`}>
+@@ -165,16 +159,42 @@ export function HeaderBar({
+           <span className="simultaneous-switch-track" aria-hidden="true"><span /></span>
+         </label>
+       )}
+-      {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
+-      {processing?.simultaneousVisible && processing.simultaneousGuardAction && processing.simultaneousReason && listening && (
+-        <span className="simultaneous-guard" role="note">
+-          <span>{processing.simultaneousReason}</span>
+-          {processing.simultaneousGuardAction === 'select_other_language' && (
+-            <button type="button" onClick={focusOtherLanguageSelect}>{t('相手の言語を選ぶ', 'Choose the other language')}</button>
++      <HeaderLanguageControls />
++      {/* AP-107: 理由文は長さも有無も変わる。固定操作(開始/再開・クラウド・同時通訳・言語)の並びに置くと
++          文の出入りで操作の位置が動くため、レイアウトに参加しないポップオーバーにまとめる */}
++      {noticesOpen && (
++        <div className="header-notices" data-header-notices>
++          <button
++            type="button"
++            className="header-notices-close"
++            aria-label={t('理由の表示を閉じる', 'Dismiss this notice')}
++            onClick={() => setDismissedNoticeKey(noticeKey)}
++          >×</button>
++          {processing?.boostReason && (
++            <span
++              className={`boost-reason is-${processing.boostReason.blocker.stage}`}
++              role="status"
++              aria-label={t("クラウドを使えない理由", "Why Cloud is unavailable")}
++              data-boost-blocker={`${processing.boostReason.blocker.stage}:${processing.boostReason.blocker.reason}`}
++            >
++              <span title={processing.boostReason.message}>{processing.boostReason.message}</span>
++              <button
++                type="button"
++                onClick={() => (onBoostReasonAction ? onBoostReasonAction(processing.boostReason!.action) : onTogglePerformance())}
++              >{processing.boostReason.actionLabel}</button>
++            </span>
+           )}
+-        </span>
++          {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
++          {showSimultaneousGuard && processing && (
++            <span className="simultaneous-guard" role="note">
++              <span title={processing.simultaneousReason ?? undefined}>{processing.simultaneousReason}</span>
++              {processing.simultaneousGuardAction === 'select_other_language' && (
++                <button type="button" onClick={focusOtherLanguageSelect}>{t('相手の言語を選ぶ', 'Choose the other language')}</button>
++              )}
++            </span>
++          )}
++        </div>
+       )}
+-      <HeaderLanguageControls />
+ 
+       {/* 状態表示(右寄せ) */}
+       <div className="status">
+diff --git a/src/renderer/src/components/SettingsModal.tsx b/src/renderer/src/components/SettingsModal.tsx
+index 3bb2cd7..66655c4 100644
+--- a/src/renderer/src/components/SettingsModal.tsx
++++ b/src/renderer/src/components/SettingsModal.tsx
+@@ -61,6 +61,7 @@ export function SettingsModal({
+   onSaved,
+   onOpenGuide,
+   onOpenBilling,
++  dedicatedBilling = false,
+   onOpenTipJar,
+   onOpenPowerUp,
+   onAccountStateChanged,
+@@ -74,6 +75,7 @@ export function SettingsModal({
+   onClose: () => void
+   onSaved?: (settings: SafeSettings) => void
+   onOpenGuide?: () => void
++  dedicatedBilling?: boolean
+   onOpenBilling: () => void
+   onOpenTipJar?: () => void
+   onOpenPowerUp?: () => void
+@@ -487,7 +489,7 @@ export function SettingsModal({
+                     onAccountStateChanged={onAccountStateChanged}
+                     focusConsent={focusSection === 'consent'}
+                   />
+-                  {onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
++                  {!dedicatedBilling && onOpenPowerUp && <div className="billing-entry" data-settings-entry="power-up">
+                     <div><strong>{t(...pricingView.sidebarFoot.action)}</strong>{pricingView.doorB.kind === 'power_up' && <span className="billing-summary">{t('月額500円', '¥500 / month')}</span>}<small>{t('会うほど良くなる: 関係先の用語集と議事録の仕上げ・カレンダー連携が使えます', 'Gets better with every meeting: Use relationship glossaries, finish minutes, and connect them to your calendar.')}</small></div>
+                     <button type="button" className="secondary" onClick={onOpenPowerUp}>{t('詳しく', 'Details')}</button>
+                   </div>}
+@@ -497,9 +499,9 @@ export function SettingsModal({
+                   </div>}
+                   <div className="billing-entry">
+                     <div>
+-                      <strong>{t('Boostチケット', 'Boost tickets')}</strong>
++                      <strong>{dedicatedBilling ? t('料金と利用状況', 'Plans & usage') : t('Boostチケット', 'Boost tickets')}</strong>
+                     </div>
+-                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{t('チケットを買う…', 'Buy tickets…')}</button>
++                    <button ref={billingButtonRef} type="button" className="primary" onClick={() => void flushPending().then((ok) => { if (ok) onOpenBilling() })}>{dedicatedBilling ? t('料金と利用状況', 'Plans & usage') : t('チケットを買う…', 'Buy tickets…')}</button>
+                   </div>
+                 </section>
+               )}
+diff --git a/src/renderer/src/personal/edition.tsx b/src/renderer/src/personal/edition.tsx
+index 51a77a1..9ac1df0 100644
+--- a/src/renderer/src/personal/edition.tsx
++++ b/src/renderer/src/personal/edition.tsx
+@@ -97,3 +97,5 @@ export function createEditionBillingGateway(): EditionBillingGateway {
+       await window.cockpit?.personalBillingOpenLegal?.(kind, version) ?? false
+   }
+ }
++
++export { AccountBillingSurface } from '../billing/AccountBillingSurface'
+diff --git a/src/renderer/src/style.css b/src/renderer/src/style.css
+index a831a2b..a5a54bb 100644
+--- a/src/renderer/src/style.css
++++ b/src/renderer/src/style.css
+@@ -329,6 +329,9 @@ body {
+ .secondary.mini:hover { border-color: var(--accent); }
+ 
+ .headerbar {
++  /* AP-107: 理由ポップオーバーの基準。本文より前面、モーダル(10)より背面 */
++  position: relative;
++  z-index: 5;
+   flex-shrink: 0;
+   background: linear-gradient(180deg, var(--surface-raised), var(--panel));
+   display: flex;
+@@ -476,8 +479,45 @@ body {
+    準備中の無効化に使うと、ポインタを乗せただけでフリーズしたように見える。
+    状態は本文・tooltip・aria-busyが説明するので、カーソルは通常の矢印のままにする。 */
+ .performance-toggle:disabled { cursor: default; opacity: 0.55; }
+-/* S66-1: why Boost is not available — one sentence and one action beside the control.
+-   Never hidden by width; the compact header grid gives it its own row. */
++/* AP-107: 可変長の理由文(S66-1 クラウド不可理由 / S66-10 同時通訳の注釈)はヘッダーの
++   レイアウトに参加させず、ヘッダー直下へ浮かぶポップオーバーに出す。操作の並びや専用行に置くと、
++   文の有無・長さで開始/再開などの位置やヘッダーの高さが変わる。絶対配置の子は grid の自動配置にも
++   参加しないので、compact grid の空きセルへ吸い込まれることもない。 */
++.header-notices {
++  position: absolute;
++  top: calc(100% + 6px);
++  inset-inline-start: 16px;
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  max-inline-size: min(560px, calc(100% - 32px));
++  padding: 10px 36px 10px 12px;
++  border: 1px solid var(--border);
++  border-radius: 8px;
++  background: var(--surface-raised);
++  box-shadow: 0 8px 24px var(--shadow);
++}
++.header-notices > .header-notices-close {
++  position: absolute;
++  top: 6px;
++  inset-inline-end: 6px;
++  display: grid;
++  place-items: center;
++  width: 24px;
++  height: 24px;
++  padding: 0;
++  border: 0;
++  border-radius: 6px;
++  background: none;
++  color: var(--muted);
++  font-size: 16px;
++  line-height: 1;
++  cursor: pointer;
++}
++.header-notices > .header-notices-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
++.header-notices .simultaneous-guard { max-width: none; font-size: 12px; }
++.header-notices .boost-reason { min-height: 0; }
++/* S66-1: why Boost is not available — one sentence and one action (shown in .header-notices). */
+ .boost-reason {
+   display: inline-flex;
+   min-width: 0;
+@@ -1927,19 +1967,20 @@ body {
+ @container main-region (max-width: 1120px) {
+   .headerbar {
+     display: grid;
+-    grid-template-columns: max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
++    grid-template-columns: max-content max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+     grid-template-areas:
+-      'leading start newnote performance simultaneous status more settings trailing'
+-      'language language language language language language language language language';
++      'leading start newnote performance ticket simultaneous status more settings trailing'
++      'language language language language language language language language language language';
+     gap: 8px;
+   }
+   .panel-toggle-leading { grid-area: leading; }
+   .listen-toggle { grid-area: start; }
+   .new-note-button { grid-area: newnote; }
+   .performance-toggle { grid-area: performance; }
++  .ticket-chip { grid-area: ticket; }
+   .simultaneous-toggle { grid-area: simultaneous; }
+-  /* Auto-placed full-width row: exists only while a reason exists, so no empty gap otherwise. */
+-  .boost-reason { grid-column: 1 / -1; }
++  /* AP-107: 名前付き領域を持たない in-flow の子は、空いた領域(サイドバー表示中の leading 等)へ
++     自動配置され開始/再開の左に割り込む。子は全て領域を持つ(理由文は絶対配置で対象外)。 */
+   .language-header-controls {
+     grid-area: language;
+     width: min(100%, 360px);
+@@ -1964,11 +2005,11 @@ body {
+ }
+ @container main-region (max-width: 800px) {
+   .headerbar {
+-    grid-template-columns: max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
++    grid-template-columns: max-content max-content max-content max-content max-content max-content minmax(0, 1fr) max-content max-content max-content;
+     grid-template-areas:
+-      'leading start performance simultaneous . more settings trailing'
+-      'language language language language language language language language'
+-      'status status status status status status status status';
++      'leading start newnote performance ticket simultaneous . more settings trailing'
++      'language language language language language language language language language language'
++      'status status status status status status status status status status';
+   }
+   .headerbar > * { max-inline-size: 100%; }
+   .language-header-controls {
+@@ -1993,13 +2034,16 @@ body {
+   .headerbar {
+     grid-template-columns: 32px max-content max-content minmax(32px, 1fr) 32px 32px;
+     grid-template-areas:
+-      'leading start . more settings trailing'
++      'leading start newnote more settings trailing'
+       'performance performance performance performance performance performance'
+       'simultaneous simultaneous simultaneous simultaneous simultaneous simultaneous'
+       'language language language language language language'
+       'status status status status status status';
+   }
+   .simultaneous-toggle { justify-self: start; }
++  .new-note-button { justify-self: start; }
++  /* 狭幅ではクラウドが1行を占めるので、チケットは独自行(edition固定で出入りしない) */
++  .ticket-chip { grid-area: auto; grid-column: 1 / -1; justify-self: start; }
+   .commercial-header-status {
+     width: 100%;
+     justify-content: flex-end;
+@@ -2048,7 +2092,7 @@ body {
+   .headerbar {
+     grid-template-columns: 32px max-content max-content minmax(32px, 1fr) 32px 32px;
+     grid-template-areas:
+-      'leading start . more settings trailing'
++      'leading start newnote more settings trailing'
+       'performance performance performance performance performance performance'
+       'simultaneous simultaneous simultaneous simultaneous simultaneous simultaneous'
+       'language language language language language language'
+@@ -2058,6 +2102,13 @@ body {
+     padding-inline: 6px;
+     overflow-x: hidden;
+   }
++  /* overflow-x:hidden のヘッダーはポップオーバーを切り取るため、極狭幅だけ最下段の行に戻す */
++  .header-notices {
++    position: static;
++    grid-column: 1 / -1;
++    max-inline-size: none;
++    box-shadow: none;
++  }
+   .headerbar > * { max-inline-size: 100%; }
+   .headerbar button { min-height: 36px; }
+   .performance-toggle small:not(.boost-benefit) { display: none; }
+diff --git a/src/shared/ipc.ts b/src/shared/ipc.ts
+index e88b01c..31fd52e 100644
+--- a/src/shared/ipc.ts
++++ b/src/shared/ipc.ts
+@@ -134,6 +134,8 @@ export const IPC = {
+     COMMERCIAL_ACCOUNT_DELETE: 'commercial:account:delete',
+     COMMERCIAL_ACCOUNT_DELETE_CANCEL: 'commercial:account:delete-cancel',
+     /** S38-4/T103: opaque purchase projection; URL/key/token stay in main. */
++    COMMERCIAL_BILLING_PORTAL: 'commercial:billing:portal',
++    COMMERCIAL_BILLING_SOURCE: 'commercial:billing:source',
+     COMMERCIAL_BILLING_CATALOG: 'commercial:billing:catalog',
+     COMMERCIAL_BILLING_CONFIRM: 'commercial:billing:confirm',
+     COMMERCIAL_BILLING_STATUS: 'commercial:billing:status',
+diff --git a/src/shared/locales/ar.json b/src/shared/locales/ar.json
+index b115250..925a014 100644
+--- a/src/shared/locales/ar.json
++++ b/src/shared/locales/ar.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "مؤكد",
+   "Not confirmed": "غير مؤكد",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "الكتابة إلى التقويم متوقفة. فعّلها في الإعدادات للاحتفاظ بحدث.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "استوديو المحاضر: ثبّت المحاضر في تقويمك واحتفظ بمسارد لكل جهة. يتحسن مع كل اجتماع.",
++  "Dismiss this notice": "إغلاق هذا التنبيه"
+ }
+diff --git a/src/shared/locales/de.json b/src/shared/locales/de.json
+index 6a35502..a90050b 100644
+--- a/src/shared/locales/de.json
++++ b/src/shared/locales/de.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "Bestätigt",
+   "Not confirmed": "Nicht bestätigt",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "Das Schreiben in den Kalender ist deaktiviert. Aktivieren Sie es in den Einstellungen, um einen Termin zu behalten.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Protokoll-Studio: Protokolle im Kalender bestätigen und Glossare je Geschäftspartner pflegen. Wird mit jeder Besprechung besser.",
++  "Dismiss this notice": "Diesen Hinweis schließen"
+ }
+diff --git a/src/shared/locales/es.json b/src/shared/locales/es.json
+index b96e6f9..f678a73 100644
+--- a/src/shared/locales/es.json
++++ b/src/shared/locales/es.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "Confirmado",
+   "Not confirmed": "Sin confirmar",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "La escritura en el calendario está desactivada. Actívela en Ajustes para conservar un evento.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estudio de actas: confirma las actas en tu calendario y mantén glosarios por contraparte. Mejora con cada reunión."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estudio de actas: confirma las actas en tu calendario y mantén glosarios por contraparte. Mejora con cada reunión.",
++  "Dismiss this notice": "Cerrar este aviso"
+ }
+diff --git a/src/shared/locales/fr.json b/src/shared/locales/fr.json
+index c7c55b3..3b1c016 100644
+--- a/src/shared/locales/fr.json
++++ b/src/shared/locales/fr.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "Confirmé",
+   "Not confirmed": "Non confirmé",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "L’écriture dans le calendrier est désactivée. Activez-la dans Réglages pour conserver un événement.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio de comptes rendus : validez vos comptes rendus dans votre calendrier et gardez des glossaires par interlocuteur. Ça s’améliore à chaque réunion."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio de comptes rendus : validez vos comptes rendus dans votre calendrier et gardez des glossaires par interlocuteur. Ça s’améliore à chaque réunion.",
++  "Dismiss this notice": "Fermer cet avis"
+ }
+diff --git a/src/shared/locales/hi.json b/src/shared/locales/hi.json
+index e5b1a21..6b4bac5 100644
+--- a/src/shared/locales/hi.json
++++ b/src/shared/locales/hi.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "पुष्ट",
+   "Not confirmed": "अपुष्ट",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "कैलेंडर में लिखना बंद है। किसी ईवेंट को रखने के लिए इसे सेटिंग में चालू करें।",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।"
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "मिनट्स स्टूडियो: कार्यवृत्त को कैलेंडर में पुष्ट करें और प्रति संबंधी शब्दावली रखें। हर बैठक के साथ बेहतर होता है।",
++  "Dismiss this notice": "यह सूचना बंद करें"
+ }
+diff --git a/src/shared/locales/id.json b/src/shared/locales/id.json
+index ff713c0..ce11662 100644
+--- a/src/shared/locales/id.json
++++ b/src/shared/locales/id.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "Dikonfirmasi",
+   "Not confirmed": "Belum dikonfirmasi",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "Penulisan kalender dinonaktifkan. Aktifkan di Pengaturan untuk menyimpan acara.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Studio notulen: konfirmasi notulen ke kalender Anda dan simpan glosarium per mitra. Makin sering rapat, makin baik.",
++  "Dismiss this notice": "Tutup pemberitahuan ini"
+ }
+diff --git a/src/shared/locales/ko.json b/src/shared/locales/ko.json
+index bfb9e06..4952da7 100644
+--- a/src/shared/locales/ko.json
++++ b/src/shared/locales/ko.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "확정됨",
+   "Not confirmed": "미확정",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "캘린더 쓰기가 꺼져 있습니다. 일정을 남기려면 설정에서 켜세요.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "회의록 스튜디오: 회의록을 확정해 캘린더에 남기고, 거래처별 용어집을 관리합니다. 만날수록 좋아집니다."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "회의록 스튜디오: 회의록을 확정해 캘린더에 남기고, 거래처별 용어집을 관리합니다. 만날수록 좋아집니다.",
++  "Dismiss this notice": "이 안내 닫기"
+ }
+diff --git a/src/shared/locales/pt-BR.json b/src/shared/locales/pt-BR.json
+index d26753e..bf17b13 100644
+--- a/src/shared/locales/pt-BR.json
++++ b/src/shared/locales/pt-BR.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "Confirmado",
+   "Not confirmed": "Não confirmado",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "A gravação no calendário está desativada. Ative-a nos Ajustes para manter um evento.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estúdio de atas: confirme atas no seu calendário e mantenha glossários por contraparte. Melhora a cada reunião."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Estúdio de atas: confirme atas no seu calendário e mantenha glossários por contraparte. Melhora a cada reunião.",
++  "Dismiss this notice": "Fechar este aviso"
+ }
+diff --git a/src/shared/locales/vi.json b/src/shared/locales/vi.json
+index b7f1b51..2163480 100644
+--- a/src/shared/locales/vi.json
++++ b/src/shared/locales/vi.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "Đã xác nhận",
+   "Not confirmed": "Chưa xác nhận",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "Tính năng ghi vào lịch đang tắt. Hãy bật trong Cài đặt để lưu sự kiện.",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Xưởng biên bản: xác nhận biên bản vào lịch và lưu bảng thuật ngữ theo đối tác. Càng họp càng tốt hơn."
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "Xưởng biên bản: xác nhận biên bản vào lịch và lưu bảng thuật ngữ theo đối tác. Càng họp càng tốt hơn.",
++  "Dismiss this notice": "Đóng thông báo này"
+ }
+diff --git a/src/shared/locales/zh-Hans.json b/src/shared/locales/zh-Hans.json
+index 629d000..b8fd5af 100644
+--- a/src/shared/locales/zh-Hans.json
++++ b/src/shared/locales/zh-Hans.json
+@@ -952,5 +952,6 @@
+   "Confirmed": "已确定",
+   "Not confirmed": "未确定",
+   "Calendar writing is off. Turn it on in Settings to keep an event.": "日历写入已关闭。在设置中开启后可保留日程。",
+-  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。"
++  "Minutes studio: confirm minutes into your calendar and keep relationship glossaries. Gets better with every meeting.": "会议纪要工作室：把纪要确定到日历，并保存往来方的术语表。开的会越多越好用。",
++  "Dismiss this notice": "关闭此提示"
+ }
+diff --git a/tests/billingReducerWiring.test.ts b/tests/billingReducerWiring.test.ts
+index d00eda0..a01641f 100644
+--- a/tests/billingReducerWiring.test.ts
++++ b/tests/billingReducerWiring.test.ts
+@@ -57,7 +57,7 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
+     expect(announce).toHaveBeenCalledWith({ type: 'ANNOUNCE_CREDITED', attemptId: 'pur_wire_A' })
+   })
+ 
+-  it('非live設計previewはpurchase pull/recheckを呼ばず、副作用のない初期状態へ収束する', async () => {
++  it('S38-U2 shared shell never pulls legacy purchase status', async () => {
+     const api = {
+       billingParityFixture: vi.fn().mockResolvedValue(null),
+       commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
+@@ -87,7 +87,7 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
+     const rechecked = await gateway.recheck()
+ 
+     expect(snapshot).toMatchObject({
+-      presentation: 'design_preview',
++      presentation: 'live_catalog',
+       catalogSnapshotId: null,
+       purchaseAction: null
+     })
+@@ -111,7 +111,8 @@ describe('S38-3 / S38-4 / T123 billing reducer wiring', () => {
+       expect(app, `unexecuted BillingEffect ${type}`).toMatch(new RegExp(`case ['"]${type}['"]`))
+     }
+     expect(app.match(/setBillingState\s*\(/gu)).toHaveLength(1)
+-    expect(commercial).toContain('purchaseStatusEventFromWire(value)')
++    expect(commercial).not.toContain('purchaseStatusEventFromWire(value)')
++    expect(commercial).not.toContain('commercialQuota()')
+     expect(reducer.match(/function purchaseStatusEventFromWire/gu)).toHaveLength(1)
+   })
+ })
+diff --git a/tests/billingSurface.test.tsx b/tests/billingSurface.test.tsx
+index ef84630..3a3b400 100644
+--- a/tests/billingSurface.test.tsx
++++ b/tests/billingSurface.test.tsx
+@@ -1,3 +1,4 @@
++import { billingBalanceFixture } from './helpers/tokenBillingFixture'
+ import { render, screen, waitFor, within } from '@testing-library/react'
+ import userEvent from '@testing-library/user-event'
+ import { createRef } from 'react'
+@@ -308,14 +309,14 @@ describe('T103 Phase B shared AccountBillingSurface', () => {
+ })
+ 
+ describe('T103 Phase B edition gateways and Personal fixture', () => {
+-  it('非live Commercialは通常経路でもowner-5 previewを副作用ゼロで返す', async () => {
++  it('S38-U2 shared gateway leaves token DTOs to the dedicated commercial surface', async () => {
+     const api = vi.fn(() => {
+       throw new Error('preview_must_not_request_runtime_api')
+     })
+     const gateway = createCommercialEditionBillingGateway(api)
+ 
+     await expect(gateway.loadSnapshot('ja-JP')).resolves.toEqual({
+-      presentation: 'design_preview',
++      presentation: 'live_catalog',
+       money: null,
+       price: null,
+       catalogSnapshotId: null,
+@@ -434,37 +435,28 @@ describe('S38-3 / T103 App single-sheet integration', () => {
+ 
+ 
+ describe('S68-7 / CORE-7 account hierarchy', () => {
+-  it('keeps one balance, separates plans and usage, and discloses conversions together', async () => {
++  it('S38-U2 separates account management from token meters without legacy yen conversions', async () => {
+     const user = userEvent.setup()
+-    const auth = { ok: true, value: { signedIn: true, profile: { plan: 'Boost（UIプレビュー）', accountState: 'active' } } }
++    const auth = { ok: true, value: { signedIn: true, profile: { plan: null, accountState: 'active' } } }
++    const balance = billingBalanceFixture()
+     window.cockpit = {
+-      commercialAuth: vi.fn().mockResolvedValue(auth),
+-      commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
+-      commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
+-        ...commercialMoney, entitledNow: true, blocked: false,
+-        computedAt: '2026-08-20T12:34:56Z', expiryFacts: []
+-      } }),
+-      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+-      on: vi.fn(() => () => {})
++      commercialAuth: vi.fn().mockResolvedValue(auth), commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
++      commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: balance }),
++      commercialBillingRecheck: vi.fn().mockResolvedValue({ ok: true, value: { balance, source: 'monthly', watching: false, checkout: 'idle', error: null } }),
++      commercialBillingCatalog: vi.fn().mockResolvedValue({ ok: true, value: { unit: 'token', scale: 10000, products: [] } }),
++      commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }), on: vi.fn(() => () => {})
+     } as never
+     render(<CommercialAccountSettings />)
+-    expect(await screen.findByText('¥1,000')).toBeVisible()
+-    expect(screen.queryByText('Boost（UIプレビュー）')).toBeNull()
+-    expect(screen.queryByText('残高の詳細')).toBeNull()
++    expect(await screen.findByText('追加購入分 残り1未満 トークン')).toBeVisible()
+     expect(screen.getByText('サポート')).toBeVisible()
+     await user.click(screen.getByRole('button', { name: '料金と利用状況' }))
+     expect(screen.getByRole('heading', { name: '料金と利用状況' })).toBeVisible()
+-    expect(screen.getByText('Boost（UIプレビュー）')).toBeVisible()
++    expect(await screen.findByText('月額の利用状況')).toBeVisible()
++    expect(screen.getAllByRole('progressbar')).toHaveLength(2)
+     expect(screen.queryByText('サポート')).toBeNull()
+-    const detail = screen.getByText('残高の詳細').closest('details')!
+-    expect(detail).not.toHaveAttribute('open')
+-    await user.click(screen.getByText('残高の詳細'))
+-    expect(screen.getByText('文字起こし・議事録 約100分')).toBeVisible()
+-    expect(screen.getByText('逐次通訳 約50分')).toBeVisible()
+-    expect(screen.getByText('同時通訳 約33分')).toBeVisible()
++    expect(screen.queryByText(/円残高|Boostチケット|残高の詳細/)).toBeNull()
+     await user.click(screen.getByRole('button', { name: '戻る' }))
+     expect(screen.getByText('サポート')).toBeVisible()
+-    expect(screen.queryByText('残高の詳細')).toBeNull()
+     expect(screen.getByRole('button', { name: '料金と利用状況' })).toHaveFocus()
+   })
+ })
+@@ -530,22 +522,19 @@ it('S71-2 shared snapshot refresh reuses published balance and updates tier/nudg
+   expect(quota).toHaveBeenCalledTimes(1)
+ })
+ 
+-it.each(['tiers', 'doors'] as const)('S71-4 %s: account balance appears once, with the selected presentation', async (model) => {
++it.each(['tiers', 'doors'] as const)('S38-U2 %s preview cannot replace the server token balance', async (model) => {
+   const auth = { ok: true, value: { signedIn: true, profile: { plan: 'free', accountState: 'active' } } }
++  const balance = billingBalanceFixture()
++  balance.prepaid.available_micro = 20000000
+   window.cockpit = {
+-    commercialAuth: vi.fn().mockResolvedValue(auth),
+-    commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
+-    commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: {
+-      ...commercialMoney, balanceJpy: 2000, entitledNow: true, blocked: false,
+-      computedAt: '2026-08-20T12:34:56Z', expiryFacts: []
+-    } }),
++    commercialAuth: vi.fn().mockResolvedValue(auth), commercialRefreshAccount: vi.fn().mockResolvedValue(auth),
++    commercialQuota: vi.fn().mockResolvedValue({ ok: true, value: balance }),
+     commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+-    pricingModelPreview: vi.fn().mockResolvedValue({ model }),
+-    on: vi.fn(() => () => {})
++    pricingModelPreview: vi.fn().mockResolvedValue({ model }), on: vi.fn(() => () => {})
+   } as never
+   const { container } = render(<PricingModelProvider><CommercialAccountSettings /></PricingModelProvider>)
+-  await screen.findByText(model === 'tiers' ? 'クラウド 残高 ￥2,000（約2.2時間）' : '¥2,000')
++  await screen.findByText('追加購入分 残り2,000 トークン')
+   expect(container.textContent?.match(/2,000/g)).toHaveLength(1)
+-  expect(container.querySelectorAll('.commercial-usage-grid')).toHaveLength(model === 'doors' ? 1 : 0)
+-  expect(container.querySelectorAll('[data-profile-meters]')).toHaveLength(model === 'tiers' ? 1 : 0)
++  expect(container.querySelectorAll('[data-profile-meters]')).toHaveLength(0)
++  expect(container.textContent).not.toMatch(/円残高|クラウド 残高|¥|￥/)
+ })
+diff --git a/tests/commercial.test.ts b/tests/commercial.test.ts
+index 311a028..ea72eee 100644
+--- a/tests/commercial.test.ts
++++ b/tests/commercial.test.ts
+@@ -1,3 +1,4 @@
++import { billingBalanceFixture } from './helpers/tokenBillingFixture'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+@@ -168,7 +169,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+       serverAuthorityPath = join(authorityDir, 'server.json')
+       const common = {
+         releaseTargetId: 'commercial-live-initial', endpointClass: 'live',
+-        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
++        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://abcdefghijklmnopqrst.supabase.co',
+         credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
+         providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref',
+         stripeCredentialRef: 'stripe-ref'
+@@ -179,6 +180,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+         commercialLive: { ...common, dependencyProfileSemanticLabel: 'commercial-sandbox-initial', stripeMode: 'live' }
+       })
+       process.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY = 'anon-key'
++      process.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN = 'billing_pk_test_' + Buffer.from(JSON.stringify({ version: 1, mode: 'test', appId: 'jido', authUrl: common.supabaseOrigin, apiUrl: common.supabaseOrigin + '/functions/v1/billing', authKey: 'public' })).toString('base64url')
+       process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH = serverAuthorityPath
+       process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 = writeAuthority(serverAuthorityPath, {
+         schemaVersion: '1.0.0', ...common,
+@@ -200,7 +202,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+       expect(result).toEqual({ ok: true, value: undefined })
+       expect(electronMock.opened).toHaveLength(1)
+       const url = new URL(electronMock.opened[0])
+-      expect(url.origin + url.pathname).toBe('https://project.supabase.invalid/auth/v1/authorize')
++      expect(url.origin + url.pathname).toBe('https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize')
+       expect(url.searchParams.get('provider')).toBe(COMMERCIAL_AUTH_PROVIDER)
+     })
+ 
+@@ -246,7 +248,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+       ])
+       expect(electronMock.openExternal).toHaveBeenCalledTimes(1)
+       const opened = new URL(electronMock.opened[0])
+-      expect(opened.origin + opened.pathname).toBe('https://project.supabase.invalid/auth/v1/authorize')
++      expect(opened.origin + opened.pathname).toBe('https://abcdefghijklmnopqrst.supabase.co/auth/v1/authorize')
+       expect(opened.searchParams.get('provider')).toBe('google')
+       expect(opened.searchParams.get('redirect_to')).toBe(commercialCallbackUrl())
+     })
+@@ -265,7 +267,7 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+     it('cross-pair authority bytesはclient構築前に拒否しfetch/shell effect 0', async () => {
+       process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256 = writeAuthority(serverAuthorityPath, {
+         schemaVersion: '1.0.0', releaseTargetId: 'commercial-live-initial', endpointClass: 'sandbox',
+-        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://project.supabase.invalid',
++        apiOrigin: 'https://api.example.invalid', supabaseOrigin: 'https://abcdefghijklmnopqrst.supabase.co',
+         credentialIssuerId: 'issuer-fixture', stripeAccountRef: 'account-fixture',
+         providerCredentialRef: 'provider-ref', operatorCredentialRef: 'operator-ref', stripeCredentialRef: 'stripe-ref',
+         supabaseAnonKeySha256: sha('anon-key')
+@@ -384,14 +386,12 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+       })
+ 
+       it.each([Number.NaN, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1000', null])(
+-        'money DTO %sは¥0へ変換せずquota全体をfail-closedにする', async (invalid) => {
++        'S38-U2 monthly micro %s is rejected without numeric coercion', async (invalid) => {
+           installAuthBytes()
++          const base = billingBalanceFixture()
+           vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+-            entitled_now: true, blocked: false, balance_jpy: invalid, remaining_sen: 100,
+-            estimated_seconds_by_mode: { listen: 1, consecutive: 1, simul: 1 },
+-            warn_level_by_mode: { listen: null, consecutive: null, simul: null }, warn_level: null,
+-            computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
+-          }), { status: 200, headers: { 'content-type': 'application/json' } }))
++            ...base, monthly: { ...base.monthly, tokens_used_micro: invalid }
++          })))
+           await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
+         }
+       )
+@@ -581,76 +581,80 @@ describe('S38 / T98 Commercial UI security boundary', () => {
+         expect(controller.authState().signedIn).toBe(true)
+       })
+ 
+-      it('S38-10: held_senは保留中として別fieldで受け、旧serverの欠落は0、不正値はquota全体をfail-closedにする', async () => {
++      it('S38-U2: held micro fields are mandatory and never coerced to zero', async () => {
+         installAuthBytes()
+-        const base = {
+-          entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
+-          estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+-          warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
+-          warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts: []
+-        }
+         const fetchSpy = vi.spyOn(globalThis, 'fetch')
+-        const respond = (body: Record<string, unknown>) => fetchSpy.mockResolvedValueOnce(
+-          new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+-        )
+-        respond({ ...base, held_sen: 1_250 })
+-        const held = await (await authenticatedController()).quota()
+-        expect(held.ok && held.value.heldSen).toBe(1_250)
+-        expect(held.ok && held.value.remainingSen).toBe(100_000)
++        const respond = (body: unknown) => fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(body)))
++        const base = billingBalanceFixture()
++        base.monthly.tokens_held_micro = 1250
+         respond(base)
+-        const legacy = await (await authenticatedController()).quota()
+-        expect(legacy.ok && legacy.value.heldSen).toBe(0)
+-        for (const held_sen of [-1, 1.5, '100', null, Number.MAX_SAFE_INTEGER + 1]) {
+-          respond({ ...base, held_sen })
+-          await expect((await authenticatedController()).quota()).resolves.toEqual({ ok: false, code: 'server_unavailable' })
++        const controller = await authenticatedController()
++        const result = await controller.quota()
++        expect(result.ok && result.value.monthly.tokens_held_micro).toBe(1250)
++        expect(fetchSpy.mock.calls[0][0]).toBe('https://abcdefghijklmnopqrst.supabase.co/functions/v1/billing/v1/balance')
++        for (const invalid of [undefined, -1, 1.5, '100', null, Number.MAX_SAFE_INTEGER + 1]) {
++          respond({ ...base, monthly: { ...base.monthly, tokens_held_micro: invalid } })
++          expect(await controller.quota()).toEqual({ ok: false, code: 'server_unavailable' })
+         }
+       })
+ 
+-      it('Q24: quota expiry_facts int64/RFC3339/P14D-P3D/best-effortをactual GET consumerでdecodeする', async () => {
++      it('S38-U2: prepaid expiry is decoded by the actual authenticated consumer', async () => {
+         installAuthBytes()
+-        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+-          entitled_now: true,
+-          blocked: false,
+-          balance_jpy: 1_000,
+-          remaining_sen: 100_000,
+-          estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+-          warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
+-          warn_level: null,
+-          computed_at: '2026-08-29T00:00:00Z',
+-          expiry_facts: [
+-            { grant_id: '9223372036854775807', expires_at: '2026-09-12T00:00:00Z', notice_window: 'P14D', delivery: 'best-effort-in-app' },
+-            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
+-          ]
+-        }), { status: 200, headers: { 'content-type': 'application/json' } }))
++        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(billingBalanceFixture())))
+         const result = await (await authenticatedController()).quota()
+-        expect(result.ok && result.value.expiryFacts).toEqual([
+-          { grantId: '9223372036854775807', expiresAt: '2026-09-12T00:00:00Z', noticeWindow: 'P14D', delivery: 'best-effort-in-app' },
+-          { grantId: '42', expiresAt: '2026-09-01T00:00:00Z', noticeWindow: 'P3D', delivery: 'best-effort-in-app' }
+-        ])
++        expect(result.ok && result.value.prepaid.grants).toEqual(billingBalanceFixture().prepaid.grants)
+       })
+ 
+-      it('Q24: unknown notice window/duplicate/unsafe int64はquota全体をunknownにする', async () => {
++      it('S38-U2: malformed/unsafe prepaid grant fields invalidate the entire balance', async () => {
+         installAuthBytes()
+-        const invalidFacts = [
+-          [{ grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P7D', delivery: 'best-effort-in-app' }],
+-          [
+-            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' },
+-            { grant_id: 42, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }
+-          ],
+-          [{ grant_id: Number.MAX_SAFE_INTEGER + 1, expires_at: '2026-09-01T00:00:00Z', notice_window: 'P3D', delivery: 'best-effort-in-app' }]
+-        ]
+         const fetchSpy = vi.spyOn(globalThis, 'fetch')
+-        for (const expiry_facts of invalidFacts) {
+-          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({
+-            entitled_now: true, blocked: false, balance_jpy: 1_000, remaining_sen: 100_000,
+-            estimated_seconds_by_mode: { listen: 100, consecutive: 50, simul: 25 },
+-            warn_level_by_mode: { listen: null, consecutive: 20, simul: 10 },
+-            warn_level: null, computed_at: '2026-08-29T00:00:00Z', expiry_facts
+-          }), { status: 200, headers: { 'content-type': 'application/json' } }))
+-          await expect((await authenticatedController()).quota()).resolves.toEqual({
+-            ok: false, code: 'server_unavailable'
+-          })
++        for (const grant of [{ remaining_micro: -1, expires_at: '2026-10-01T00:00:00Z' },
++          { remaining_micro: Number.MAX_SAFE_INTEGER + 1, expires_at: '2026-10-01T00:00:00Z' },
++          { remaining_micro: 1, expires_at: 'tomorrow' }, { expires_at: '2026-10-01T00:00:00Z' }]) {
++          const base = billingBalanceFixture()
++          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ ...base, prepaid: { ...base.prepaid, grants: [grant] } })))
++          expect(await (await authenticatedController()).quota()).toEqual({ ok: false, code: 'server_unavailable' })
++        }
++      })
++
++      it('S38-U2: checkout sends only sku and keeps the key across an Auth refresh', async () => {
++        installAuthBytes()
++        const fetchSpy = vi.spyOn(globalThis, 'fetch')
++          .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }))
++          .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh' })))
++          .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/test' })))
++        await (await authenticatedController()).billingRequest('/v1/checkout', { body: { sku: 'extra' }, key: 'same-key-123456789' })
++        const checkoutCalls = fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/v1/checkout'))
++        expect(checkoutCalls).toHaveLength(2)
++        for (const [, init] of checkoutCalls) {
++          expect(init?.body).toBe(JSON.stringify({ sku: 'extra' }))
++          expect(init?.headers).toMatchObject({ 'Idempotency-Key': 'same-key-123456789' })
++          expect(init?.redirect).toBe('error')
++        }
++      })
++
++      it('S38-U2: dedicated error codes stay bounded and repeated 401 loses authority', async () => {
++        installAuthBytes()
++        const controller = await authenticatedController()
++        const fetchSpy = vi.spyOn(globalThis, 'fetch')
++        for (const [status, error, expected] of [
++          [409, 'checkout_expired', 'checkout_expired'],
++          [409, 'subscription_already_exists', 'subscription_already_exists'],
++          [409, 'subscription_checkout_pending', 'subscription_checkout_pending'],
++          [404, 'customer_not_found', 'customer_not_found'],
++          [503, 'service_unavailable', 'server_unavailable'],
++          [400, 'private-server-detail', 'server_unavailable']
++        ] as const) {
++          fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error }), { status }))
++          await expect(controller.billingRequest('/v1/portal', { body: {} })).rejects.toMatchObject({ code: expected })
+         }
++        const lost = vi.fn(async () => {})
++        controller.setAuthorityLostHandler(lost)
++        fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 401 }))
++          .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh' })))
++          .mockResolvedValueOnce(new Response('{}', { status: 401 }))
++        await expect(controller.billingRequest('/v1/balance')).rejects.toMatchObject({ code: 'stale_token' })
++        expect(lost).toHaveBeenCalledOnce()
+       })
+ 
+       it('initial-market app_bootは内容非保持の固定schemaで送り、失敗再試行は同じevent idを使う', async () => {
+diff --git a/tests/commercialAdmission.test.tsx b/tests/commercialAdmission.test.tsx
+index 45a0b63..16a1989 100644
+--- a/tests/commercialAdmission.test.tsx
++++ b/tests/commercialAdmission.test.tsx
+@@ -1,3 +1,4 @@
++import { billingBalanceFixture } from './helpers/tokenBillingFixture'
+ import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+ import userEvent from '@testing-library/user-event'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+@@ -8,20 +9,21 @@ const mainHarness = vi.hoisted(() => ({
+   saleEffectCalls: { catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0 },
+   externalEffectCalls: { controllerInstall: 0, controllerQuota: 0, shellOpen: 0 },
+   quotaCalls: 0,
+-  quota: {
+-    entitledNow: true,
+-    blocked: false,
+-    balanceJpy: 1_000,
+-    estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+-    warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
+-    warnLevel: null as 90 | 20 | 10 | 5 | null,
+-    computedAt: '2026-08-29T00:00:00Z',
+-    expiryFacts: [] as unknown[]
+-  }
++  relayStarts: [] as unknown[],
++  billingEnabled: false,
++  billingRequests: [] as Array<{ path: string; request: unknown }>,
++  billingFocus: null as (() => void) | null,
++  quota: { unit: 'token', scale: 10000, as_of: '2026-09-23T00:00:00Z',
++  monthly: { month: '2026-09', tokens_limit_micro: 300000000, tokens_used_micro: 1, tokens_held_micro: 0,
++    uses_limit: 100, uses_used: 1, resets_at: '2026-09-30T15:00:00Z', paid_through: null, status: 'active' },
++  prepaid: { available_micro: 1, held_micro: 0, grants: [{ source_id: 'pi_test', held_micro: 0, remaining_micro: 1, expires_at: '2026-12-01T00:00:00Z' }] },
++  rate: { version: 'test', features: {} } }
+ }))
+ 
+ vi.mock('electron', () => ({
+-  app: { getPath: () => '/tmp/jido-commercial-loop-test' },
++  app: { getPath: () => '/tmp/jido-commercial-loop-test', on: vi.fn((event, listener) => {
++    if (event === 'browser-window-focus') mainHarness.billingFocus = listener
++  }), once: vi.fn() },
+   safeStorage: {
+     isEncryptionAvailable: () => true,
+     encryptString: (value: string) => Buffer.from(value),
+@@ -34,6 +36,7 @@ vi.mock('electron', () => ({
+ }))
+ 
+ vi.mock('../src/main/ipcTrust', () => ({
++  allowedExternalHttpsUrl: (url: string) => url,
+   trustedIpcMain: {
+     handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+       mainHarness.handlers.set(channel, listener)
+@@ -43,7 +46,15 @@ vi.mock('../src/main/ipcTrust', () => ({
+ 
+ vi.mock('../src/main/commercial/config', () => ({
+   COMMERCIAL_CHECKOUT_ALLOWED_HOSTS: ['checkout.stripe.com'],
+-  commercialRuntimeConfig: () => null
++  commercialRuntimeConfig: () => mainHarness.billingEnabled ? { billing: { mode: 'test', apiUrl: 'https://fixture.invalid/functions/v1/billing' } } : null
++}))
++
++vi.mock('../src/main/commercial/billing/tokenIntentStore', () => ({
++  TokenIntentStore: class {
++    private intent = null
++    read() { return this.intent }
++    write(_binding, value) { this.intent = value }
++  }
+ }))
+ 
+ vi.mock('../src/main/commercial/auth', () => ({
+@@ -65,6 +76,14 @@ vi.mock('../src/main/commercial/auth', () => ({
+     setAuthorityLostHandler(): void {}
+     purchaseAccountBinding() { return 'acct_fixture' }
+     refreshAccount() { return Promise.resolve({ ok: true, value: this.authState() }) }
++    async billingRequest(path: string, request?: unknown) {
++      mainHarness.billingRequests.push({ path, request })
++      if (path === '/v1/balance') return (await this.quota()).value
++      if (path === '/v1/catalog') return { unit: 'token', scale: 10000, products: [] }
++      if (path === '/v1/checkout') return { id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/test' }
++      if (path === '/v1/portal') return { url: 'https://billing.stripe.com/p/test' }
++      throw new Error('unexpected billing request')
++    }
+     quota() {
+       mainHarness.externalEffectCalls.controllerQuota += 1
+       // Production get_quota stamps computed_at with clock_timestamp(): no two
+@@ -73,7 +92,7 @@ vi.mock('../src/main/commercial/auth', () => ({
+       mainHarness.quotaCalls += 1
+       return Promise.resolve({ ok: true, value: {
+         ...structuredClone(mainHarness.quota),
+-        computedAt: `2026-08-29T00:00:00.${String(mainHarness.quotaCalls).padStart(3, '0')}Z`
++        as_of: `2026-08-29T00:00:00.${String(mainHarness.quotaCalls).padStart(3, '0')}Z`
+       } })
+     }
+     catalog() { return Promise.resolve({ ok: true, value: {} }) }
+@@ -89,6 +108,7 @@ vi.mock('../src/main/commercial/auth', () => ({
+ vi.mock('../src/main/commercial/relay/coordinator', () => {
+   class RelayCoordinator {
+     constructor(_controller: unknown) {}
++    startMeeting(_id: string, _attempt: unknown, funding: unknown) { mainHarness.relayStarts.push(funding); return Promise.resolve(false) }
+     stopMeeting() { return Promise.resolve() }
+     wakeQuotaRecovery() { return Promise.resolve(false) }
+   }
+@@ -161,16 +181,7 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
+     commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+     commercialQuota: vi.fn().mockResolvedValue({
+       ok: true,
+-      value: {
+-        entitledNow: false,
+-        blocked: false,
+-        balanceJpy: 1_000,
+-        estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+-        warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
+-        warnLevel: null,
+-        computedAt: '2026-08-29T00:00:00Z',
+-        expiryFacts: []
+-      }
++      value: { ...billingBalanceFixture(), monthly: { ...billingBalanceFixture().monthly, status: 'no_subscription' } }
+     }),
+     commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+     commercialLogin: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
+@@ -190,6 +201,7 @@ function installCockpit(redeem: ReturnType<typeof vi.fn>) {
+ }
+ 
+ function installRuntimeCockpit() {
++  mainHarness.billingEnabled = true
+   const listeners = new Set<(payload: unknown) => void>()
+   const runtime = createCommercialEdition()
+   let deliveredEvents = 0
+@@ -224,6 +236,8 @@ function installRuntimeCockpit() {
+     commercialRefreshAccount,
+     commercialQuota,
+     commercialConsents,
++    commercialBillingRecheck: () => invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK),
++    commercialBillingCatalog: () => invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG),
+     commercialLogin: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
+     commercialRedeemAdmission: vi.fn(),
+     on: vi.fn((channel: string, listener: (payload: unknown) => void) => {
+@@ -247,16 +261,9 @@ beforeEach(() => {
+   mainHarness.purchaseOnState = null
+   mainHarness.saleEffectCalls = { catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0 }
+   mainHarness.externalEffectCalls = { controllerInstall: 0, controllerQuota: 0, shellOpen: 0 }
+-  mainHarness.quota = {
+-    entitledNow: true,
+-    blocked: false,
+-    balanceJpy: 1_000,
+-    estimatedSecondsByMode: { listen: 100, consecutive: 50, simul: 30 },
+-    warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
+-    warnLevel: null,
+-    computedAt: '2026-08-29T00:00:00Z',
+-    expiryFacts: []
+-  }
++  mainHarness.billingEnabled = false
++  mainHarness.relayStarts = []
++  mainHarness.quota = billingBalanceFixture()
+ })
+ 
+ afterEach(() => {
+@@ -382,6 +389,51 @@ describe('commercial support/account lifecycle renderer consumer', () => {
+ })
+ 
+ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
++  it('S38-U2 main IPC opens checkout/portal, refreshes on focus, and publishes only token facts', async () => {
++    vi.useFakeTimers()
++    mainHarness.billingEnabled = true
++    mainHarness.billingRequests = []
++    const runtime = createCommercialEdition()
++    const events: unknown[] = []
++    runtime.setBillingEventSink(event => events.push(event))
++    runtime.install()
++    const invoke = (channel: string, ...args: unknown[]) => mainHarness.handlers.get(channel)!({}, ...args)
++    try {
++      expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'extra')).toEqual({ ok: true, value: undefined })
++      const checkout = mainHarness.billingRequests.find(call => call.path === '/v1/checkout')!
++      expect(checkout.request).toEqual({ body: { sku: 'extra' }, key: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/) })
++      mainHarness.billingFocus!()
++      await vi.advanceTimersByTimeAsync(0)
++      expect(mainHarness.billingRequests.some(call => call.path === '/v1/balance')).toBe(true)
++      expect(events).toContainEqual(expect.objectContaining({ type: 'token_billing', snapshot: expect.objectContaining({ balance: expect.objectContaining({ unit: 'token' }) }) }))
++      expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_PORTAL)).toEqual({ ok: true, value: undefined })
++      expect(mainHarness.externalEffectCalls.shellOpen).toBe(2)
++      expect(JSON.stringify(events)).not.toMatch(/https:|Idempotency|access_token|user_id|cs_test/)
++      await vi.advanceTimersByTimeAsync(600000)
++      expect(mainHarness.billingRequests.filter(call => call.path === '/v1/balance').length).toBeLessThanOrEqual(8)
++    } finally {
++      await invoke(IPC.R2M.COMMERCIAL_LOGOUT)
++      vi.useRealTimers()
++    }
++  })
++
++  it('S38-U2 explicit source reaches the NEXT relay start argument and logout resets it', async () => {
++    mainHarness.billingEnabled = true
++    const runtime = createCommercialEdition()
++    runtime.install()
++    const invoke = (channel: string, ...args: unknown[]) => mainHarness.handlers.get(channel)!({}, ...args)
++    await runtime.relay!.startMeeting('one', {} as never)
++    expect(mainHarness.relayStarts.at(-1)).toEqual({ source: 'monthly' })
++    await invoke(IPC.R2M.COMMERCIAL_BILLING_RECHECK)
++    expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_SOURCE, 'prepaid')).toEqual({ ok: true, value: undefined })
++    expect(mainHarness.relayStarts).toHaveLength(1)
++    await runtime.relay!.startMeeting('two', {} as never)
++    expect(mainHarness.relayStarts.at(-1)).toEqual({ source: 'prepaid' })
++    await invoke(IPC.R2M.COMMERCIAL_LOGOUT)
++    await runtime.relay!.startMeeting('three', {} as never)
++    expect(mainHarness.relayStarts.at(-1)).toEqual({ source: 'monthly' })
++  })
++
+   it('UIプレビューは認証・quota・shell・購入effectを発火しない', async () => {
+     const runtime = createCommercialEdition({
+       uiPreviewFixture: true,
+@@ -397,15 +449,13 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
+     await invoke(IPC.R2M.COMMERCIAL_AUTH_GET)
+     await invoke(IPC.R2M.COMMERCIAL_QUOTA_GET)
+     await expect(runtime.resolveBoostEntry?.()).resolves.toMatchObject({
+-      kind: 'ready',
+-      proofRevision: '2026-09-04T00:00:00Z:200000'
++      kind: 'action_required', action: 'add_time'
+     })
+     await expect(runtime.resolveQuotaState?.('simultaneous', {
+       purchaseRecoveryStartedAt: null,
+       now: Date.now()
+     })).resolves.toEqual({
+-      state: { kind: 'warning' },
+-      allowance: { remainingSeconds: 2_000, computedAt: '2026-09-04T00:00:00Z' }
++      state: { kind: 'exhausted' }, allowance: null
+     })
+     await invoke(IPC.R2M.COMMERCIAL_BILLING_CATALOG)
+     await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'catalog_e2e_read_only')
+@@ -434,12 +484,10 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
+       code: 'server_unavailable'
+     })
+     await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'legacy-catalog')).resolves.toEqual({
+-      kind: 'temporarily_unavailable',
+-      retryable: false
++      ok: false, code: 'server_unavailable'
+     })
+-    await expect(invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN)).resolves.toEqual({
+-      kind: 'temporarily_unavailable',
+-      retryable: false
++    await expect(Promise.resolve(invoke(IPC.R2M.COMMERCIAL_BILLING_REOPEN))).resolves.toEqual({
++      ok: false, code: 'server_unavailable'
+     })
+     expect(mainHarness.saleEffectCalls).toEqual({
+       catalog: 0, confirm: 0, status: 0, recheck: 0, reopen: 0, legal: 0
+@@ -493,19 +541,16 @@ describe('SPECS Commercial課金表示 / M-3 relay event convergence', () => {
+   it('quotaが変化した時だけイベントを1回再配送しaccount表示を更新する', async () => {
+     const fixture = installRuntimeCockpit()
+     render(<CommercialAccountSettings />)
+-    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('¥1,000')).toBeVisible()
++    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('追加購入分 残り1未満 トークン')).toBeVisible()
+     await new Promise((resolve) => window.setTimeout(resolve, 20))
+ 
+     const before = fixture.deliveredEvents()
+     mainHarness.quota = {
+-      ...mainHarness.quota,
+-      balanceJpy: 900,
+-      estimatedSecondsByMode: { listen: 60, consecutive: 30, simul: 20 },
+-      computedAt: '2026-08-29T00:01:00Z'
++      ...mainHarness.quota, prepaid: { ...mainHarness.quota.prepaid, available_micro: 9000000 }, as_of: '2026-08-29T00:01:00Z'
+     }
+     await fixture.commercialRefreshAccount()
+ 
+-    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('¥900')).toBeVisible()
++    expect(within(await screen.findByLabelText('現在の利用状況')).getByText('追加購入分 残り900 トークン')).toBeVisible()
+     await new Promise((resolve) => window.setTimeout(resolve, 20))
+     expect(fixture.deliveredEvents() - before).toBe(1)
+   })
+@@ -595,16 +640,7 @@ describe('S54 Commercial未認証readiness', () => {
+       .mockImplementationOnce(() => pendingQuota)
+       .mockResolvedValueOnce({
+         ok: true,
+-        value: {
+-          entitledNow: true,
+-          blocked: false,
+-          balanceJpy: 1_000,
+-          estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
+-          warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
+-          warnLevel: null,
+-          computedAt: '2026-08-31T10:00:00Z',
+-          expiryFacts: []
+-        }
++        value: billingBalanceFixture()
+       })
+     window.cockpit = {
+       commercialAuth: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+@@ -626,10 +662,8 @@ describe('S54 Commercial未認証readiness', () => {
+     fireEvent.click(retry)
+     await act(async () => { await Promise.resolve(); await Promise.resolve() })
+     expect(quota).toHaveBeenCalledTimes(2)
+-    expect(within(screen.getByLabelText('現在の利用状況')).getByText('¥1,000')).toBeVisible()
+-    fireEvent.click(screen.getByRole('button', { name: '料金と利用状況' }))
+-    fireEvent.click(screen.getByText('残高の詳細'))
+-    expect(screen.getByText('文字起こし・議事録 約2分')).toBeVisible()
++    expect(within(screen.getByLabelText('現在の利用状況')).getByText('追加購入分 残り1未満 トークン')).toBeVisible()
++    expect(screen.queryByText(/円残高|約2分/u)).toBeNull()
+     resolveQuota({ ok: false, code: 'server_unavailable' })
+     vi.useRealTimers()
+   })
+@@ -669,16 +703,7 @@ describe('S54 Commercial未認証readiness', () => {
+       commercialRefreshAccount: vi.fn().mockResolvedValue({ ok: true, value: signedIn }),
+       commercialQuota: vi.fn().mockResolvedValue({
+         ok: true,
+-        value: {
+-          entitledNow: false,
+-          blocked: true,
+-          balanceJpy: 1_000,
+-          estimatedSecondsByMode: { listen: 120, consecutive: 60, simul: 40 },
+-          warnLevelByMode: { listen: null, consecutive: 20, simul: 10 },
+-          warnLevel: null,
+-          computedAt: '2026-08-31T10:00:00Z',
+-          expiryFacts: []
+-        }
++        value: { ...billingBalanceFixture(), monthly: { ...billingBalanceFixture().monthly, status: 'payment_issue' } }
+       }),
+       commercialConsents: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+       on: vi.fn(() => () => undefined)
+diff --git a/tests/commercialRuntimeConfig.test.ts b/tests/commercialRuntimeConfig.test.ts
+index 86fe17c..2c3f2d9 100644
+--- a/tests/commercialRuntimeConfig.test.ts
++++ b/tests/commercialRuntimeConfig.test.ts
+@@ -21,7 +21,7 @@ function writeJson(path: string, value: unknown): string {
+ 
+ function authorityFixture(
+   directory: string,
+-  options: { status?: 'configured' | 'unconfigured'; apiOrigin?: string; key?: string; relayOrigins?: unknown } = {}
++  options: { status?: 'configured' | 'unconfigured'; apiOrigin?: string; supabaseOrigin?: string; key?: string; relayOrigins?: unknown } = {}
+ ): NodeJS.ProcessEnv {
+   const apiOrigin = options.apiOrigin ?? 'https://api.example.invalid'
+   const key = options.key ?? publishableKey
+@@ -29,7 +29,7 @@ function authorityFixture(
+   const serverPath = join(directory, `server-${Buffer.from(apiOrigin).toString('hex')}.json`)
+   const common = {
+     releaseTargetId: 'commercial-live-initial', endpointClass: 'live', apiOrigin,
+-    supabaseOrigin: 'https://project.supabase.invalid', credentialIssuerId: 'issuer-fixture',
++    supabaseOrigin: options.supabaseOrigin ?? 'https://project.supabase.invalid', credentialIssuerId: 'issuer-fixture',
+     stripeAccountRef: 'account-fixture', providerCredentialRef: 'provider-ref',
+     operatorCredentialRef: 'operator-ref', stripeCredentialRef: 'stripe-ref'
+   }
+@@ -67,6 +67,24 @@ describe('S37-7 packaged Commercial runtime config', () => {
+     for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
+   })
+ 
++  it('S38-U2 packages the public test token, binds Auth project, and rejects invalid env overrides', () => {
++    const dir = freshDirectory(), origin = 'https://abcdefghijklmnopqrst.supabase.co'
++    const env = authorityFixture(dir, { supabaseOrigin: origin })
++    const token = (mode = 'test', authUrl = origin) => 'billing_pk_test_' + Buffer.from(JSON.stringify({
++      version: 1, mode, appId: 'jido', authUrl, apiUrl: authUrl + '/functions/v1/billing', authKey: 'public'
++    })).toString('base64url')
++    env.JIDO_COMMERCIAL_BILLING_APP_TOKEN = token()
++    const resource = createCommercialRuntimeConfigResource(env)
++    expect(resource).not.toBeNull()
++    const path = join(dir, 'runtime.json')
++    writeFileSync(path, resource!)
++    expect(resolveCommercialRuntimeConfigWithPackagedFallback({}, path)?.billing?.apiUrl).toBe(origin + '/functions/v1/billing')
++    for (const bad of [token('live'), token('test', 'https://zyxwvutsrqponmlkjihg.supabase.co'), 'not-a-token']) {
++      expect(resolveCommercialRuntimeConfigWithPackagedFallback({ JIDO_COMMERCIAL_BILLING_APP_TOKEN: bad }, path)).toBeNull()
++      expect(createCommercialRuntimeConfigResource({ ...env, JIDO_COMMERCIAL_BILLING_APP_TOKEN: bad })).toBeNull()
++    }
++  })
++
+   it('envが全て無いFinder起動ではhash検証済みpackaged resourceを読む', () => {
+     const directory = freshDirectory()
+     const authority = authorityFixture(directory)
+diff --git a/tests/electronTrustBoundary.test.ts b/tests/electronTrustBoundary.test.ts
+index 40fd75c..425fedf 100644
+--- a/tests/electronTrustBoundary.test.ts
++++ b/tests/electronTrustBoundary.test.ts
+@@ -78,7 +78,9 @@ describe('commercial privileged Electron trust boundary', () => {
+     expect(preload).toContain('if (!valid.includes(channel)) throw new Error')
+     const commercial = readFileSync(resolve('src/main/commercial/edition.ts'), 'utf8')
+     expect(commercial).toContain("trustedIpcMain as ipcMain")
+-    expect(commercial).toContain('SafeStoragePurchaseStore')
++    expect(commercial).toContain('new TokenBilling(')
++    expect(commercial).toContain("new Set(['checkout.stripe.com', 'billing.stripe.com'])")
++    expect(commercial).not.toContain('createPackPurchase')
+   })
+ 
+   it('one pinned Node/npm toolchain owns install, test and packaging', () => {
+diff --git a/tests/headerPerformanceMode.test.tsx b/tests/headerPerformanceMode.test.tsx
+index 1de4bc1..ceac029 100644
+--- a/tests/headerPerformanceMode.test.tsx
++++ b/tests/headerPerformanceMode.test.tsx
+@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event'
+ import { describe, expect, it, vi } from 'vitest'
+ import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
+ import type { AppStatus } from '@shared/types'
++import { startFailureGuard } from '@shared/translationGuard'
++import { readFileSync } from 'node:fs'
++import { resolve } from 'node:path'
+ import {
+   localProcessing,
+   meetingScope,
+@@ -258,3 +261,72 @@ describe('S72-6: ノートの再開と「新しいノート」', () => {
+     expect(screen.queryByRole('button', { name: '新しいノート' })).toBeNull()
+   })
+ })
++
++describe('AP-107: 可変長の理由文は固定操作の並びに入らず、ポップオーバーに出る', () => {
++  const note = { stamp: 'meeting-20260915-130613', meetingId: 'note-1', startedAtMs: 0, runs: 1 }
++  const follows = (later: Element, earlier: Element): boolean =>
++    (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
++
++  it('クラウド不可理由は開始/再開・クラウド・言語の後ろのスロットに入り、固定操作の間に割り込まない', () => {
++    const { container } = render(<HeaderBar
++      {...props}
++      status={{ ...status(localProcessing({ kind: 'action_required', action: 'configure_provider' })), note }}
++      onTogglePerformance={vi.fn()}
++    />)
++    const slot = container.querySelector('[data-header-notices]')!
++    expect(slot).not.toBeNull()
++    expect(within(slot as HTMLElement).getByRole('status', { name: 'クラウドを使えない理由' })).toBeInTheDocument()
++    for (const fixed of [
++      screen.getByRole('button', { name: '● 再開' }),
++      screen.getByRole('button', { name: '新しいノート' }),
++      screen.getByRole('button', { name: 'クラウド' }),
++      screen.getByText('languages')
++    ]) expect(follows(slot, fixed)).toBe(true)
++  })
++
++  it('同時通訳の開始失敗の注釈も同じスロットに入り、同時通訳スイッチより後ろにある', () => {
++    const { container } = render(<HeaderBar
++      {...props}
++      status={{ ...status(boostActiveState()), listening: true, simultaneousGuard: startFailureGuard(null) }}
++      onTogglePerformance={vi.fn()}
++    />)
++    const slot = container.querySelector('[data-header-notices]')!
++    expect(slot.querySelector('.simultaneous-guard')).toHaveTextContent('同時通訳を開始できませんでした')
++    expect(follows(slot, screen.getByRole('switch', { name: '同時通訳' }))).toBe(true)
++    expect(follows(slot, screen.getByRole('button', { name: '■ 停止' }))).toBe(true)
++  })
++
++  it('理由が無いときはスロット自体を描かない', () => {
++    const { container } = render(<HeaderBar {...props} status={status(boostActiveState())} onTogglePerformance={vi.fn()} />)
++    expect(container.querySelector('[data-header-notices]')).toBeNull()
++  })
++
++  it('ポップオーバーは閉じられ、同じ理由の間は閉じたまま、理由が変われば再び出る', async () => {
++    const user = userEvent.setup()
++    const blockedStatus = (action: 'configure_provider' | 'login') =>
++      status(localProcessing({ kind: 'action_required', action }))
++    const { container, rerender } = render(<HeaderBar {...props} status={blockedStatus('configure_provider')} onTogglePerformance={vi.fn()} />)
++    await user.click(screen.getByRole('button', { name: '理由の表示を閉じる' }))
++    expect(container.querySelector('[data-header-notices]')).toBeNull()
++    rerender(<HeaderBar {...props} status={blockedStatus('configure_provider')} onTogglePerformance={vi.fn()} />)
++    expect(container.querySelector('[data-header-notices]')).toBeNull()
++    rerender(<HeaderBar {...props} status={blockedStatus('login')} onTogglePerformance={vi.fn()} />)
++    expect(container.querySelector('[data-header-notices]')).not.toBeNull()
++    // 理由が消えてから同じ理由が再発したら、閉じた記憶は持ち越さない
++    await user.click(screen.getByRole('button', { name: '理由の表示を閉じる' }))
++    rerender(<HeaderBar {...props} status={status(boostActiveState())} onTogglePerformance={vi.fn()} />)
++    rerender(<HeaderBar {...props} status={blockedStatus('login')} onTogglePerformance={vi.fn()} />)
++    expect(container.querySelector('[data-header-notices]')).not.toBeNull()
++  })
++
++  it('理由はレイアウトに参加しないポップオーバーで、compact grid の子は全て配置先を持つ', () => {
++    const css = readFileSync(resolve(__dirname, '../src/renderer/src/style.css'), 'utf8')
++    const base = css.slice(css.indexOf('.header-notices {'), css.indexOf('}', css.indexOf('.header-notices {')))
++    expect(base).toMatch(/position: absolute;/)
++    expect(css).toMatch(/\.headerbar \{\n[^}]*position: relative;/)
++    const compact = css.slice(css.indexOf('@container main-region (max-width: 1120px)'), css.indexOf('@container main-region (max-width: 800px)'))
++    expect(compact).toMatch(/\.ticket-chip \{ grid-area: ticket; \}/)
++    expect(compact).toMatch(/\.new-note-button \{ grid-area: newnote; \}/)
++    for (const row of css.matchAll(/'leading start ([a-z. ]+)'/g)) expect(row[1]).toMatch(/^newnote /)
++  })
++})
+diff --git a/tests/quotaContract.test.ts b/tests/quotaContract.test.ts
+index 8cb4462..e543d56 100644
+--- a/tests/quotaContract.test.ts
++++ b/tests/quotaContract.test.ts
+@@ -1,54 +1,36 @@
+ import { readFileSync } from 'node:fs'
+ import { resolve } from 'node:path'
+ import { describe, expect, it } from 'vitest'
+-import { COMMERCIAL_QUOTA_WIRE_FIELDS, type CommercialQuota } from '../src/main/commercial/types'
++import { parseBillingBalance } from '../src/shared/billing/tokenBilling'
++import { billingBalanceFixture } from './helpers/tokenBillingFixture'
++const schemas = JSON.parse(readFileSync(resolve('../billing/openapi.json'), 'utf8')).components.schemas
+ 
+-/**
+- * S38-10: the engine's quota DTO must track the server OpenAPI `Quota` schema (canon:
+- * server/docs/contracts/openapi.yaml). Every required wire field is either consumed by
+- * the parser or explicitly listed as not-consumed; `held_sen` in particular is consumed.
+- */
+-function quotaSchemaBlock(): string {
+-  const openapi = readFileSync(resolve(__dirname, '../../server/docs/contracts/openapi.yaml'), 'utf8')
+-  const block = openapi.match(/\n    Quota:\n([\s\S]*?)(?=\n    [A-Z][A-Za-z0-9]+:\n)/u)?.[1]
+-  if (!block) throw new Error('Quota schema not found')
+-  return block
+-}
+-
+-function requiredFields(block: string): string[] {
+-  const required = block.match(/required:\n((?:\s+- [a-z_]+\n)+)/u)?.[1]
+-  if (!required) throw new Error('Quota.required not found')
+-  return [...required.matchAll(/- ([a-z_]+)/gu)].map((match) => match[1]!)
+-}
+-
+-describe('S38-10 engine quota DTO ⇔ OpenAPI Quota schema parity', () => {
+-  it('held_senはserver契約でrequired・additive・nonnegativeであり、engineはそれを別fieldとして消費する', () => {
+-    const block = quotaSchemaBlock()
+-    expect(requiredFields(block)).toContain('held_sen')
+-    const held = block.match(/held_sen:\n([\s\S]*?)\n        [a-z_]+:/u)?.[1] ?? ''
+-    expect(held).toContain('minimum: 0')
+-    expect(held).toMatch(/Additive/u)
+-    expect(COMMERCIAL_QUOTA_WIRE_FIELDS.consumed.held_sen).toBe('heldSen')
+-  })
+-
+-  it('required wire fieldはすべてconsumed/ignoredのどちらかに明示され、両方に載る/未知のfieldが無い', () => {
+-    const required = requiredFields(quotaSchemaBlock())
+-    const consumed = Object.keys(COMMERCIAL_QUOTA_WIRE_FIELDS.consumed)
+-    const ignored = [...COMMERCIAL_QUOTA_WIRE_FIELDS.ignored]
+-    for (const field of required) {
+-      expect(consumed.includes(field) || ignored.includes(field), `unmapped Quota field ${field}`).toBe(true)
+-    }
+-    expect(consumed.filter((field) => ignored.includes(field))).toEqual([])
+-    for (const field of [...consumed, ...ignored]) {
+-      expect(required, `engine references a field the contract no longer requires: ${field}`).toContain(field)
+-    }
+-    // Every consumed wire field lands on a typed DTO key (compile-time fixture).
+-    const dtoKeys: Record<keyof CommercialQuota, true> = {
+-      entitledNow: true, blocked: true, balanceJpy: true, remainingSen: true, heldSen: true,
+-      estimatedSecondsByMode: true, warnLevelByMode: true, warnLevel: true, computedAt: true, expiryFacts: true
+-    }
+-    for (const key of Object.values(COMMERCIAL_QUOTA_WIRE_FIELDS.consumed)) {
+-      expect(dtoKeys[key]).toBe(true)
++describe('S38-U2 engine balance DTO ⇔ dedicated billing OpenAPI', () => {
++  it('monthly and prepaid holds are required nonnegative safe micro integers, without a legacy zero default', () => {
++    expect(schemas.Monthly.required).toContain('tokens_held_micro')
++    expect(schemas.Prepaid.required).toContain('held_micro')
++    expect(schemas.Micro).toMatchObject({ type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
++    const good = billingBalanceFixture()
++    expect(parseBillingBalance(good)?.prepaid.held_micro).toBe(0)
++    for (const value of [undefined, -1, null, '0', Number.MAX_SAFE_INTEGER + 1]) {
++      expect(parseBillingBalance({ ...good, prepaid: { ...good.prepaid, held_micro: value } })).toBeNull()
+     }
+   })
++  it('preserves every required top-level and monthly/prepaid field without yen or estimated-time projection', () => {
++    const parsed = parseBillingBalance(billingBalanceFixture())!
++    for (const key of schemas.Balance.required) expect(parsed).toHaveProperty(key)
++    for (const key of schemas.Monthly.required) expect(parsed.monthly).toHaveProperty(key)
++    for (const key of schemas.Prepaid.required) expect(parsed.prepaid).toHaveProperty(key)
++    expect(parsed).not.toHaveProperty('balanceJpy')
++    expect(parsed).not.toHaveProperty('estimatedSecondsByMode')
++  })
++  it('the production auth consumer no longer invokes legacy billing paths', () => {
++    const source = readFileSync(resolve('src/main/commercial/auth.ts'), 'utf8')
++    for (const path of ['/api/quota', '/api/catalog', '/api/purchases/']) expect(source).not.toContain(path)
++    expect(source).toContain("this.billingRequest('/v1/balance')")
++    expect(source).toContain("this.billingRequest('/v1/catalog')")
++    // The explicitly excluded nonbilling API remains separately routed.
++    expect(source).toContain("'/api/consents/current'")
++    expect(source).toContain("'/api/me'")
++  })
+ })
+diff --git a/tests/simultaneousGuardWiring.test.ts b/tests/simultaneousGuardWiring.test.ts
+index b8f979d..0dd417c 100644
+--- a/tests/simultaneousGuardWiring.test.ts
++++ b/tests/simultaneousGuardWiring.test.ts
+@@ -44,7 +44,7 @@ describe('AP-103 同時通訳スイッチの有効表示と開始ゲートの配
+ })
+ 
+ describe('AP-103 押せない理由は常時表示し、言語ペア由来なら相手言語の選択へ導く', () => {
+-  it('HeaderBar は理由をスイッチの隣に描画し、select_other_language のときだけ導線ボタンを出す', () => {
++  it('HeaderBar は理由を理由専用行に描画し、select_other_language のときだけ導線ボタンを出す', () => {
+     const header = code(src('renderer/src/components/HeaderBar.tsx'))
+     expect(header).toMatch(/className="simultaneous-guard"/)
+     expect(header).toMatch(/processing\.simultaneousReason/)

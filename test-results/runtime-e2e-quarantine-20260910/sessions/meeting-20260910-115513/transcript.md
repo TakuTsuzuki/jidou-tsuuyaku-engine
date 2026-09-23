@@ -1,0 +1,10 @@
+- **[00:17] S?**: The quarterly budget review is scheduled for next Friday.
+  - 日本語: 四半期ごとの予算見直しは来週の金曜日に予定されています。
+- **[00:20] me**: 来週の金曜日に予算のレビューを行います。明日の午前中に契約の条件を確認します。
+  - English: We will review the budget next Friday. We will check the terms of the contract tomorrow morning.
+- **[00:53] S?**: The quarterly budget review is scheduled for next Friday.
+  - 日本語: 四半期ごとの予算見直しは来週の金曜日に予定されています。
+- **[01:00] S?**: The contract terms will be confirmed tomorrow morning.
+  - 日本語: 契約条件は明日の朝に確認されます。
+- **[01:07] S?**: The annual sales conference will take place this autumn.
+  - 日本語: 毎年恒例の販売会議は今秋に開催されます。

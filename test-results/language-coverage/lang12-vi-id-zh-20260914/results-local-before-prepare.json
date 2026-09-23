@@ -1,0 +1,134 @@
+{
+  "generatedAt": "2026-09-14T05:51:33.798Z",
+  "route": "local",
+  "results": [
+    {
+      "lang": "vi",
+      "route": "local",
+      "sttEngine": "local whisper.cpp (large-v3-turbo, Metal)",
+      "appleSttReadiness": "unsupported",
+      "appleMtReadiness": "supported",
+      "cloudSttPolicy": "cloud",
+      "scriptText": "Chào anh, cảm ơn anh đã dành thời gian hôm nay. Chúng tôi muốn đặt hàng ba trăm bộ sản phẩm này cho quý sau. Anh có thể giao hàng trước ngày mười lăm tháng mười một không?",
+      "sessionStartMs": 1039,
+      "audioDurationMs": 11232,
+      "partials": 13,
+      "finals": [
+        {
+          "utteranceId": "u0",
+          "text": "Chào anh, cảm ơn anh đã dành thời gian hôm nay.",
+          "lang": "vi",
+          "audioEndMs": 3500,
+          "finalAfterAudioEndMs": -7521,
+          "translation": {
+            "text": "",
+            "ms": 18,
+            "error": "Apple translation failed: not-installed (prepare)"
+          }
+        },
+        {
+          "utteranceId": "u1",
+          "text": "Chúng tôi muốn đặt hàng 300 bộ sản phẩm này cho quý sao.",
+          "lang": "vi",
+          "audioEndMs": 7500,
+          "finalAfterAudioEndMs": -3374,
+          "translation": {
+            "text": "",
+            "ms": 7,
+            "error": "Apple translation failed: not-installed (prepare)"
+          }
+        },
+        {
+          "utteranceId": "u2",
+          "text": "Anh có thể giao hàng trước ngày 15 tháng 11 không?",
+          "lang": "vi",
+          "audioEndMs": 11100,
+          "finalAfterAudioEndMs": -17,
+          "translation": {
+            "text": "",
+            "ms": 6,
+            "error": "Apple translation failed: not-installed (prepare)"
+          }
+        }
+      ],
+      "errors": []
+    },
+    {
+      "lang": "id",
+      "route": "local",
+      "sttEngine": "local whisper.cpp (large-v3-turbo, Metal)",
+      "appleSttReadiness": "unsupported",
+      "appleMtReadiness": "supported",
+      "cloudSttPolicy": "cloud",
+      "scriptText": "Selamat pagi, terima kasih atas waktunya hari ini. Kami ingin memesan tiga ratus unit produk ini untuk kuartal berikutnya. Apakah pengiriman bisa dilakukan sebelum tanggal lima belas November?",
+      "sessionStartMs": 1,
+      "audioDurationMs": 15720,
+      "partials": 19,
+      "finals": [
+        {
+          "utteranceId": "u0",
+          "text": "Selamat pagi. Terima kasih atas waktunya hari ini.",
+          "lang": "id",
+          "audioEndMs": 4700,
+          "finalAfterAudioEndMs": -10478,
+          "translation": {
+            "text": "",
+            "ms": 10,
+            "error": "Apple translation failed: not-installed (prepare)"
+          }
+        },
+        {
+          "utteranceId": "u1",
+          "text": "Kami ingin memesan 300 uni produk ini untuk kuartal berikut\nnya.",
+          "lang": "id",
+          "audioEndMs": 10300,
+          "finalAfterAudioEndMs": -5135,
+          "translation": {
+            "text": "",
+            "ms": 6,
+            "error": "Apple translation failed: not-installed (prepare)"
+          }
+        },
+        {
+          "utteranceId": "u2",
+          "text": "Apakah penyiriman bisa dilakukan sebelum tanggal 15\n November?",
+          "lang": "id",
+          "audioEndMs": 15500,
+          "finalAfterAudioEndMs": 17,
+          "translation": {
+            "text": "",
+            "ms": 6,
+            "error": "Apple translation failed: not-installed (prepare)"
+          }
+        }
+      ],
+      "errors": []
+    },
+    {
+      "lang": "zh",
+      "route": "local",
+      "sttEngine": "apple-speech",
+      "appleSttReadiness": "installed",
+      "appleMtReadiness": "installed",
+      "cloudSttPolicy": "local",
+      "scriptText": "您好，感谢您今天抽时间。我们希望下个季度订购三百套这款产品。请问能在十一月十五日之前交货吗？",
+      "sessionStartMs": 225,
+      "audioDurationMs": 10152,
+      "partials": 48,
+      "finals": [
+        {
+          "utteranceId": "apple-0",
+          "text": "您好 ，感谢您今天抽时间。我们希望下个季度订购 300套这款产品 ，请问能在 11月 15日之前交货吗 ？",
+          "lang": "zh",
+          "audioEndMs": 10860,
+          "finalAfterAudioEndMs": 1584,
+          "translation": {
+            "text": "こんにちは、本日はお時間を割いていただき、ありがとうございます。 来四半期にこの製品を300セット注文したいと考えておりますが、11月15日までに納品していただくことは可能でしょうか？",
+            "ms": 1096
+          }
+        }
+      ],
+      "errors": []
+    }
+  ]
+}

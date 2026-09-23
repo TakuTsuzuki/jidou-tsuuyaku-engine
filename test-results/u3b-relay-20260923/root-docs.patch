@@ -1,0 +1,34 @@
+--- a/docs/contracts/COMPATIBILITY.md
++++ b/docs/contracts/COMPATIBILITY.md
+@@ -13,13 +13,16 @@
+ 
+ ## 専用課金への移行(2026-09-23)
+ 
+-DEC-45により、初回発売はroot `billing/`の[専用API 0.1.0](../../billing/openapi.json)へ切り替える。
++DEC-45により、初回発売はroot `billing/`の[専用API](../../billing/openapi.json)へ切り替える。
+ 公開Developer Platformの完成は発売依存から外した。
+-**COMPAT-DEDICATED-BILLING**: 現行engineは旧`/api/*`・relay契約を使っており、新`/v1/*`とメーター内部APIへ未接続。
++**COMPAT-DEDICATED-BILLING**: engineの専用購入・残量・Portal consumer(U2)と専用relay consumer(U3b)は実装済み。
++契約は[専用relay README/src](../../billing/relay/README.md)、engine挙動は[S39-U3b](../../engine/docs/SPECS.md)を正とする。
++[U3b証跡](../../engine/test-results/u3b-relay-20260923/REPORT.md)では実engine HTTP/WS clientと実relayをloopback mock Auth/billing/providerへ接続し、同一key再送・同一session再接続・明示再開・quota停止を確認した。
++既存authorityは引き続き必要で、専用relay originもbyte-fixed authorityの許可originへ登録する。旧認証/同意・議事録LLM等のplatform依存は残る。
+ DEC-46の公開SDKは`Billing(token)`で同APIへ接続し、利用者JWTで購入・残量・Portalを呼ぶ。
+ 管理画面の配備はアプリ別Function/schemaを作成する。公開tokenにサーバー専用secretを含めない。
+ バックエンド・SDKの実接続合格を、現行Electronアプリ・同時通訳の合格へ読み替えない。
+-旧APIの互換adapterであるとは表示しない。consumer切替と実アプリの購入→消費→補充再開まで`blocked`。
++旧APIの互換adapterであるとは表示しない。consumerのローカル検証を実アプリの購入→消費→明示補充再開の証拠へ読み替えず、製品E2Eは引き続き`blocked`。
+ 以下のCommercial100等の記述とmanifestは移行元候補の契約であり、新構成の完成条件には使わない。
+ 
+ ## 現在の判定
+--- a/docs/testing/TRACEABILITY.md
++++ b/docs/testing/TRACEABILITY.md
+@@ -26,7 +26,8 @@
+ | P-05 Personal導入 | [リリース計画 Track A](../operations/RELEASE-PLAN.md) | Personal β候補build(2026-09-04) | clean Mac導入/再起動/Gatekeeper | blocked | Developer ID証明書は取得済み(2026-09-05確認)。署名・公証・staple・clean install実走が未 |
+ | P-06 認証/同意 | server 00/01 + OpenAPI 0.5.0 | server T94/T101a/T101b | FI-41/FI-53、staging同意slice | verified | server v1。製品E2E(Commercialアプリ込み)はblocked |
+ | P-07 sandbox pack購入 | server 00〜04 + OpenAPI | server T95/T101b | webhook再送、test-mode実払い、単回付与 | verified | 旧pack fixture。販売商品ではない(DEC-31) |
+-| P-07b subscription+prepaid販売 | [料金policy](../business/pricing-policy.json) + [専用課金](../../billing/README.md) | root `billing/` | 実PostgreSQLの付与・メーター分離・並行予約・再送・refund/権限テスト。Stripe sandboxの定額入金、Hosted前払い購入と実署名通知を確認 | implemented | staging配備・実Auth・公開SDK・直接署名通知・補充再開を確認。Electron/relay結合・実金は未検証。COMPAT-DEDICATED-BILLING |
++| P-07b subscription+prepaid販売 | [料金policy](../business/pricing-policy.json) + [専用課金](../../billing/README.md) | root `billing/` | 実PostgreSQLの付与・メーター分離・並行予約・再送・refund/権限テスト。Stripe sandboxの定額入金、Hosted前払い購入と実署名通知を確認 | implemented | staging配備・実Auth・公開SDK・直接署名通知・補充再開を確認。engine consumerのローカルrelay結合はP-08b参照。実アプリ・実金は未検証。COMPAT-DEDICATED-BILLING |
++| P-08b 専用relay consumer(U3b) | [専用relay契約](../../billing/relay/README.md) + engine [S39-U3b](../../engine/docs/SPECS.md) | engine Commercial config/relay/TokenBilling | [U3b検証記録](../../engine/test-results/u3b-relay-20260923/REPORT.md): 実HTTP/WS clientとrelay、loopback Auth/billing/providerで応答喪失・再接続・原資選択・停止理由 | implemented | 専用originは既存authorityの許可originに束縛。実アプリ・実provider・実課金・独立レビューは未確認。製品E2Eはblocked |
+ | P-08 v1従量制御/relay | server 01 + AsyncAPI 0.4.0 | server T96/T96b + engine T99 | 保存則、実OpenAI relay、枯渇停止、WS断/server停止、delivery_ack | verified | server slice。QP-01は旧経路でn=50合格(08-20)、専用Translate移行後の再測定と製品E2Eはblocked |
+ | P-09/P-10 edition分離・UI parity | PRODUCT-SPEC + [Account・料金UX](../product/COMMERCIAL-UX-SPEC.md) | engine T97/T98、shared billing surface(T103/T123)、edition parity CI | 両build禁止物検査、DOM/a11y/screenshot parity、Personal課金call 0件 | implemented | parity testはCI(engine-ci.yml)で稼働。署名済みartifactの検証は未 |
+ | P-11/J-00 Language Settings V2・Core 12 | [Language Settings V2](../product/LANGUAGE-SETTINGS-V2.md) + [J-00](../product/USER-JOURNEYS.md#j-00-language-settings-v2の初回起動と日常変更) + DEC-20 | engine Core-12(`779ef24`)〜Phase 8 cleanup、server relay Core12(0.5.0) | Phase 8 exact-20: 16 PASS、06/07b/08=`blocked_external`、09=fail([ledger](../runlogs/RUNLOG-LANGUAGE-V2.md#2026-08-23-phase-8-evidence-reconciliationrelease判定)) | blocked | 残4件は外部環境・owner操作・owner裁定待ち。pair qualificationは別gate |

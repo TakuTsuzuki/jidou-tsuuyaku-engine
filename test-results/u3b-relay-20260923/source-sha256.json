@@ -1,0 +1,39 @@
+{
+  "engine": {
+    "docs/ANTIPATTERNS.md": "9686d355aa8e3ea8a3ae4f95afbd1db8458e4c4d9b86c4a711bf1345d1678e78",
+    "docs/SPECS.md": "aa9277554676c625466f285a7d65a771776efb05d8a7f662e29b0b97f0289fb6",
+    "src/main/commercial/billing/tokenBilling.ts": "4ac62578036a06dadf8ad57521828eb9eb39d3c3790802937ac84d26248087a6",
+    "src/main/commercial/config.ts": "36228f1f573c01669331a65b3f8cd24d544e9720ee9419f9443638380550203d",
+    "src/main/commercial/edition.ts": "cbe039dc89a43d547b5886149df6cf508a8c90e1cdca88491c685c0fbd45a2b5",
+    "src/main/commercial/relay/coordinator.ts": "4cf588a8a1f3db59d2cc9292bbc7226dd76cfcd9ba4f26f51bbc961399f6ca04",
+    "src/main/commercial/relay/http.ts": "084b4036a3cce1c15ef0a791a3e0d034e3156854da2ff0b61623292316c72664",
+    "src/main/commercial/relay/protocol.ts": "b0f6a49b9bb8892c55ce31141c74f48fca8cee9d8f097b90fdf6a83469372991",
+    "src/main/editionBridge.ts": "bde3040c2ea54cb4dc76af1d75215e6034f9d5db2c93abb35e920591d1796a16",
+    "src/main/runtime/BillingRuntime.ts": "d280a85df072a4ffac9d71f3790574cde22b26162484af8094b051e617a851b9",
+    "src/renderer/src/billing/AccountBillingSurface.tsx": "76a5547d9d3d02d48d82e18f09aabb4f54f9fb9f010d59c64139bf882295296a",
+    "src/renderer/src/billing/TokenBillingSurface.tsx": "d5dbfd5319221ff7ee3934fd47e2ba7a52c3c51f69d000c57a07ad052efd46b6",
+    "src/shared/billing/tokenBilling.ts": "55cf99dc072eaab0a61a0846e7e17b0c1af61ca072183ee5422e07627a97b99b",
+    "src/shared/commercialLaunchProfile.ts": "9409be934869d3196c6a715efa7424d04a50512cee635b5f3a4ef080f7b97c17",
+    "tests/billingSecurity.test.ts": "755744dfbfc033a53e0155c6e129e78d1b78e9adb4ef6b11e24322c15629bf2b",
+    "tests/commercialRuntimeConfig.test.ts": "71ca22a7bc9a4671e41781895be1647651e03a6f1e226ab67d289ecc1c885ea3",
+    "tests/helpers/relayDedicatedFixture.ts": "3d22c2da70e0d67a807dca38be6cee4e94c7320219cde0d04e26bf437d392a76",
+    "tests/helpers/relayDedicatedHarness.mjs": "7fde003029ce007d5283b26ddb39d93ab9dedc180bb4d9f2d3a81de57fc79b3e",
+    "tests/relay.test.ts": "7d2ba9d018cc706f709ff129a6fd120841ecb92618b7ec267ae83d3f35501201",
+    "tests/relayDedicated.test.ts": "14067aedd46a21a4b10116651c03b79c23d64cbebd921cadb091b1276daad704",
+    "tests/relayDedicatedIntegration.test.ts": "bd5140ccde844b865ddbc3878a716edfdbefb52bcd06f889b4ce829359dc1f20",
+    "tests/tokenBilling.test.ts": "677d6db70560d570d6c82e25835d1884f314caab664e039b06b42c50e0aa5a1e",
+    "tests/tokenBillingSurface.test.tsx": "bcf784534d8dcbda02b6a40afdec9fbceeab5914d449c742dbe926d63f992f38"
+  },
+  "readOnlyRelay": {
+    "README.md": "f1a84938507ad57c1e8fc3e0c7e66575f3d94110e5b30d2f8eb4042a6ef951f1",
+    "src/relay.js": "5fa20e5811d27a27a249a4271701783ef28caff909884c16b29e0eb9609fe387",
+    "src/meter.js": "0e6478854fe4f2c982a8fad18009e27e19985719c9948cc7e8508649ab37f807",
+    "src/protocol.js": "952edd15d1e9cab60efa8bca2260853c6d2aa4cdf21ee24119b7c2f6fed1cdda",
+    "src/config.js": "b4fce96b036d380557058283d96889e68b469188f2ff58259e4d189519a943e3",
+    "src/provider.js": "12a53550605dbee9f867208904b3a3a0686eeaba6cf9f4650c61f8da791bdb6e"
+  },
+  "rootDocs": {
+    "docs/contracts/COMPATIBILITY.md": "31c314d3a095bd6c06030315c7dd644d1e64085e4e4cf23ba278551498a89792",
+    "docs/testing/TRACEABILITY.md": "c957488a7279f1d1896f6f0f87b02092ff5458baa2f1c10735ac3b2c613ad551"
+  }
+}

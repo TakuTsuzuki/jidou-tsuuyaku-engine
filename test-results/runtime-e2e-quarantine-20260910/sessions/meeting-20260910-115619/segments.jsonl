@@ -1,0 +1,4 @@
+{"v":1,"seq":1,"at":1184,"kind":"upsert","segment":{"id":"remote:g5:u0","speaker":"S?","lang":"zh","text":"我们下周五进行预算审查","isFinal":true,"startMs":1194,"endMs":4452.0625}}
+{"v":1,"seq":2,"at":2610,"kind":"upsert","segment":{"id":"remote:g5:u0","speaker":"S?","lang":"zh","text":"我们下周五进行预算审查","isFinal":true,"startMs":1194,"endMs":4452.0625,"translationStates":{"ja":"done"},"translationOutcomes":{"ja":{"kind":"translated","provider":"Apple Translation (on-device)[listen]","textBytes":63}}}}
+{"v":1,"seq":3,"at":2610,"kind":"upsert","segment":{"id":"remote:g5:u0","speaker":"S?","lang":"zh","text":"我们下周五进行预算审查","isFinal":true,"startMs":1194,"endMs":4452.0625,"translationStates":{"ja":"done"},"translationOutcomes":{"ja":{"kind":"translated","provider":"Apple Translation (on-device)[listen]","textBytes":63}},"translations":{"ja":"私たちは来週の金曜日に予算審査を行います。"}}}
+{"v":1,"seq":4,"at":2612,"kind":"meta","meta":{"meetingFinalization":{"kind":"complete","issues":[]}}}

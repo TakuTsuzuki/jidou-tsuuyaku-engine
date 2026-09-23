@@ -1,0 +1,642 @@
+--- a/src/main/commercial/config.ts
++++ b/src/main/commercial/config.ts
+@@ -19,15 +19,15 @@
+ 
+ export interface CommercialRuntimeConfig {
+   releaseTargetId: 'commercial-100'
+-  dependencyReleaseTargetId: 'commercial-live-initial'
++  dependencyReleaseTargetId: 'commercial-live-initial' | 'commercial-staging-initial'
+   contractId: 'Commercial100'
+-  environmentAuthorityPointer: 'docs/planning/RELEASE-ENVIRONMENT-0.3.json#/commercial100'
++  environmentAuthorityPointer: 'docs/planning/RELEASE-ENVIRONMENT-0.3.json#/commercial100' | 'local-staging-authority#/commercialStaging'
+   apiUrl: string
+   /** Dedicated relay, selected only from the fixed authority origins. Main-only. */
+   relayUrl?: string
+   supabaseUrl: string
+   supabaseAnonKey: string
+-  environment: 'live'
++  environment: 'live' | 'staging'
+   credentialIssuerId: string
+   accountRef: string
+   credentialMetadataSha256: string
+@@ -64,24 +64,26 @@
+   return { ok: true, environment: 'live' }
+ }
+ 
+-interface RootLiveAuthority {
+-  releaseTargetId: 'commercial-live-initial'
+-  dependencyProfileSemanticLabel: 'commercial-sandbox-initial'
++interface RootAuthority {
++  releaseTargetId: 'commercial-live-initial' | 'commercial-staging-initial'
++  dependencyProfileSemanticLabel: 'commercial-sandbox-initial' | 'commercial-staging-initial'
+   apiOrigin: string
+   supabaseOrigin: string
+-  endpointClass: 'live'
++  endpointClass: 'live' | 'staging'
+   credentialIssuerId: string
+   providerCredentialRef: string
+   operatorCredentialRef: string
+-  stripeMode: 'live'
++  stripeMode: 'live' | 'test'
+   stripeAccountRef: string
+   stripeCredentialRef: string
+ }
+ 
+-interface ServerLiveAuthority {
++interface ServerAuthority {
+   schemaVersion: '1.0.0'
+-  releaseTargetId: 'commercial-live-initial'
+-  endpointClass: 'live'
++  /** Required only by the new staging projection; legacy live format is unchanged. */
++  stripeMode?: 'live' | 'test'
++  releaseTargetId: 'commercial-live-initial' | 'commercial-staging-initial'
++  endpointClass: 'live' | 'staging'
+   apiOrigin: string
+   supabaseOrigin: string
+   credentialIssuerId: string
+@@ -161,27 +163,31 @@
+     env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH,
+     env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256,
+     readBytes
+-  ) as { status?: unknown; commercialLive?: Partial<RootLiveAuthority> } | null
++  ) as { status?: unknown; commercialLive?: Partial<RootAuthority>; commercialStaging?: Partial<RootAuthority> } | null
+   const server = readFixedJson(
+     env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH,
+     env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256,
+     readBytes
+-  ) as Partial<ServerLiveAuthority> | null
++  ) as Partial<ServerAuthority> | null
+   const anonKey = env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY?.trim()
+-  if (!root || root.status !== 'configured' || !root.commercialLive || !server || !anonKey) return null
+-
+-  const live = root.commercialLive
++  if (!root || root.status !== 'configured' || !server || !anonKey) return null
++  if (root.commercialLive && root.commercialStaging) return null
++  const staging = !!root.commercialStaging
++  const live = staging ? root.commercialStaging : root.commercialLive
++  if (!live) return null
+   const apiOrigin = exactHttpsOrigin(live.apiOrigin)
+   const supabaseOrigin = exactHttpsOrigin(live.supabaseOrigin)
+   if (!apiOrigin || !supabaseOrigin ||
+-    live.releaseTargetId !== 'commercial-live-initial' ||
+-    live.dependencyProfileSemanticLabel !== 'commercial-sandbox-initial' ||
+-    live.endpointClass !== 'live' || live.stripeMode !== 'live' ||
++    live.releaseTargetId !== (staging ? 'commercial-staging-initial' : 'commercial-live-initial') ||
++    live.dependencyProfileSemanticLabel !== (staging ? 'commercial-staging-initial' : 'commercial-sandbox-initial') ||
++    live.endpointClass !== (staging ? 'staging' : 'live') || live.stripeMode !== (staging ? 'test' : 'live') ||
++    (staging && (server.stripeMode !== 'test' || apiOrigin !== supabaseOrigin)) ||
+     !nonempty(live.credentialIssuerId) || !nonempty(live.stripeAccountRef) ||
+     !nonempty(live.providerCredentialRef) || !nonempty(live.operatorCredentialRef) ||
+     !nonempty(live.stripeCredentialRef)) return null
+ 
+   if (server.schemaVersion !== '1.0.0' ||
++    (server.stripeMode !== undefined && server.stripeMode !== live.stripeMode) ||
+     server.releaseTargetId !== live.releaseTargetId || server.endpointClass !== live.endpointClass ||
+     server.apiOrigin !== apiOrigin || server.supabaseOrigin !== supabaseOrigin ||
+     server.credentialIssuerId !== live.credentialIssuerId || server.stripeAccountRef !== live.stripeAccountRef ||
+@@ -201,17 +207,19 @@
+   const billingToken = env.JIDO_COMMERCIAL_BILLING_APP_TOKEN
+   const billing = billingToken === undefined ? undefined : parseBillingAppToken(billingToken, supabaseOrigin)
+   if (billing === null) return null
++  // Staging cannot fall back to an API-origin relay or the legacy platform billing.
++  if (staging && (!billing || billing.appId !== 'jido' || !relayUrl || !relayOrigins.includes(relayUrl))) return null
+   return {
+     ...(billing ? { billing } : {}),
+     ...(relayUrl ? { relayUrl } : {}),
+     releaseTargetId: COMMERCIAL_RELEASE_TARGET_ID,
+-    dependencyReleaseTargetId: COMMERCIAL_DEPENDENCY_RELEASE_TARGET_ID,
++    dependencyReleaseTargetId: staging ? 'commercial-staging-initial' : COMMERCIAL_DEPENDENCY_RELEASE_TARGET_ID,
+     contractId: COMMERCIAL_CONTRACT_ID,
+-    environmentAuthorityPointer: COMMERCIAL_ENVIRONMENT_AUTHORITY_POINTER,
++    environmentAuthorityPointer: staging ? 'local-staging-authority#/commercialStaging' : COMMERCIAL_ENVIRONMENT_AUTHORITY_POINTER,
+     apiUrl: apiOrigin,
+     supabaseUrl: supabaseOrigin,
+     supabaseAnonKey: anonKey,
+-    environment: 'live',
++    environment: staging ? 'staging' : 'live',
+     credentialIssuerId: live.credentialIssuerId,
+     accountRef: live.stripeAccountRef,
+     credentialMetadataSha256: env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256!,
+@@ -259,11 +267,11 @@
+   const rootPath = env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH!
+   const serverPath = env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH!
+   const exactBytes = new Map([[rootPath, rootBytes], [serverPath, serverBytes]])
+-  if (!resolveCommercialRuntimeConfig(env, (path) => {
++  if (resolveCommercialRuntimeConfig(env, (path) => {
+     const bytes = exactBytes.get(path)
+     if (!bytes) throw new Error('authority path escaped the fixed build-time pair')
+     return bytes
+-  })) return null
++  })?.environment !== 'live') return null
+ 
+   const resource: CommercialRuntimeConfigResource = {
+     schemaVersion: '1.0.0',
+@@ -347,6 +355,7 @@
+     return resolveCommercialRuntimeConfig(env, readBytes)
+   }
+   let config = resolvePackagedCommercialRuntimeConfig(resourcePath, readBytes)
++  if (config?.environment === 'staging') return null
+   if (config && env.JIDO_COMMERCIAL_RELAY_URL !== undefined) {
+     const relayUrl = authorizedRelayOrigin(env.JIDO_COMMERCIAL_RELAY_URL, config.apiUrl, config.relayOrigins)
+     if (!relayUrl) return null
+--- a/src/main/commercial/auth.ts
++++ b/src/main/commercial/auth.ts
+@@ -271,6 +271,7 @@
+     return {
+       // Sealing means "effects are revoked", not "cleanup is complete". Keep
+       // the account signed in until the tombstone clears the credential.
++      environment: commercialRuntimeConfig()?.environment,
+       signedIn: credentials !== null,
+       profile: this.profile,
+       credentialStatus,
+@@ -482,6 +483,12 @@
+   }
+ 
+   async refreshAccount(): Promise<CommercialResult<CommercialAuthState>> {
++    // Dedicated staging has Supabase Auth, not a platform /api/me profile.
++    if (commercialRuntimeConfig()?.environment === 'staging') {
++      if (this.admissionSealed || !this.tokens.read()) return { ok: false, code: 'stale_token' }
++      this.profile = null
++      return { ok: true, value: this.authState() }
++    }
+     const generation = this.authGeneration
+     try {
+       const me = await this.apiJson<Record<string, unknown>>('/api/me')
+@@ -501,6 +508,7 @@
+ 
+   /** Best-effort experiment funnel marker. The fixed body cannot carry meeting content or secrets. */
+   async recordAppBootMeasurement(): Promise<boolean> {
++    if (commercialRuntimeConfig()?.environment === 'staging') return false
+     if (this.appBootMeasurementRecorded) return true
+     try {
+       const body = await this.apiJson<Record<string, unknown>>('/api/initial-market/measurements', {
+@@ -565,6 +573,11 @@
+   }
+ 
+   async consents(): Promise<CommercialResult<CommercialConsentRequirement[]>> {
++    // No legacy platform consent authority exists in dedicated Stripe-test staging.
++    if (commercialRuntimeConfig()?.environment === 'staging') {
++      return this.admissionSealed || !this.tokens.read()
++        ? { ok: false, code: 'stale_token' } : { ok: true, value: [] }
++    }
+     try {
+       const body = await this.apiJson<{ requirements?: unknown }>('/api/consents/current')
+       const requirements = Array.isArray(body.requirements)
+@@ -778,6 +791,8 @@
+     const config = commercialRuntimeConfig()
+     const tokens = this.tokens.read()
+     if (!config || !tokens) throw new CommercialApiError('stale_token')
++    // Keep unsupported platform features explicit; never send their JWTs to a placeholder API.
++    if (config.environment === 'staging') throw new CommercialApiError('server_unavailable')
+     const response = await this.boundFetch(`${config.apiUrl}${path}`, {
+       ...init,
+       headers: {
+--- a/src/main/commercial/types.ts
++++ b/src/main/commercial/types.ts
+@@ -13,6 +13,7 @@
+ }
+ 
+ export interface CommercialAuthState {
++  environment?: 'live' | 'staging'
+   signedIn: boolean
+   profile: CommercialProfile | null
+   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
+--- a/src/renderer/src/commercial/account.tsx
++++ b/src/renderer/src/commercial/account.tsx
+@@ -15,6 +15,7 @@
+   featureEntitlements?: readonly { featureCode: string; sourceKind: string }[]
+ }
+ interface AuthState {
++  environment?: 'live' | 'staging'
+   signedIn: boolean
+   profile: Profile | null
+   credentialStatus?: 'loading' | 'available' | 'missing' | 'unavailable'
+@@ -60,11 +61,19 @@
+   }
+ }
+ 
+-export function CommercialHeaderStatus(_: EditionHeaderStatusProps = {}): null {
+-  // The shared Header owns the processing sentence, Boost action, and current
+-  // allowance projection. Re-reading auth or quota here would create a second
+-  // truth source and can contradict an in-flight login/logout transition.
+-  return null
++export function CommercialHeaderStatus(_: EditionHeaderStatusProps = {}): React.JSX.Element | null {
++  const [staging, setStaging] = useState(false)
++  const { text: t } = useUiLanguage()
++  useEffect(() => {
++    let active = true
++    // Read only the main-owned environment; auth/quota projections stay with the shared Header.
++    void boundedRead(api()?.commercialAuth()).then((value) => {
++      const result = asResult<AuthState>(value)
++      if (active && result?.ok) setStaging(result.value.environment === 'staging')
++    }).catch(() => undefined)
++    return () => { active = false }
++  }, [])
++  return staging ? <span role="note">{t('テスト環境（実際の請求は発生しません）', 'Test environment (no real charges)')}</span> : null
+ }
+ 
+ export function CommercialAccountSettings({
+--- a/docs/SPECS.md
++++ b/docs/SPECS.md
+@@ -1055,3 +1055,11 @@
+ | S38-U2-2 | 月額トークン/回数・JSTリセット・支払済期限・停止理由、追加分と期限を新DTOから表示。正の1未満をゼロ表示しない。残量はcacheで実行許可はサーバー所有 | `tokenBilling.test.ts` + `tokenBillingSurface.test.tsx` |
+ | S38-U2-3 | 購入開始から応答喪失を含め最大4分・8回の残量再確認。focus/returnは同じ予算を消費し再開しない。戻り到達を購入完了とみなさない。logoutは遅延checkout/portal応答と残量更新を失効させる | `tokenBilling.test.ts` |
+ | S38-U2-4 | main所有のsourceはmonthly既定。prepaidは明示選択のみ、logoutで解除。次のrelay開始引数にsnapshotとして渡す。wireへの接続はU3が所有 | `tokenBilling.test.ts` |
++
++## S37-U5 — ローカル専用staging authority（2026-09-23）
++
++byte固定rootの`commercialStaging`とserver projectionは両方`endpointClass: staging`、`stripeMode: test`、`releaseTargetId: commercial-staging-initial`を要求する。live区分との混在は拒否。専用公開test tokenと`relayOrigins`内の専用relay URLは必須で、Auth/Supabase originは一致させる。`apiOrigin`は同じSupabase originを保持し、旧platform APIの接続先としては使わない。既存live条件とlive販売gateは維持し、stagingはdev用explicit envだけで起動、配布resource生成には使わない。
++
++stagingでは旧`/api/me`プロフィールの代わりにAuth状態（profileなし）を返し、旧consent要件は空、boot計測は未送信とする。未認証・失効中は入場不可。残高と購入は専用billing、音声開始は専用relayの認可を通す。その他の旧platform APIは成功を偽装せず利用不可とし、議事録LLM失敗は既存のlane単位縮退に従う。Headerに「テスト環境（実際の請求は発生しません）」をログアウト中も表示する。
++
++検証: `stagingAuthority.test.ts`、`commercial.test.ts`、`stagingHeader.test.tsx`。起動手順・証拠は[U5報告](../test-results/u5-staging-authority-20260923/REPORT.md)。
+--- a/docs/ANTIPATTERNS.md
++++ b/docs/ANTIPATTERNS.md
+@@ -2849,6 +2849,8 @@
+ **同性質の箇所**: 「検証スクリプトが存在する」ことと「その前提が現行 code で満たせる」ことは別。前提が env/構成に依存する verification は、前提の**構築可能性**を静的テストで縫い止める(smoke が要求する authority class が repo 内に実在するか、など)。同じ理由で RELEASE-PLAN の `[x]` は固定版・成果物 hash 付きの証跡だけを指す(DOC-STANDARDS §6)。
+ **検証**: `commercial100PackagedJourney.test.ts`(smoke が live authority を拒否する文言を含む)。sandbox pair 実装後に smoke 本体を再走する。
+ 
++**U5追補(2026-09-23)**: 専用Stripe test用の`commercialStaging`区分を追加した(S37-U5)。liveを装うauthorityは不要。旧`/api/me`をPKCEの成功条件にすると専用Authでログインだけ成功してもアプリの入口が失敗し、旧consent取得はBoost開始を塞ぐ。staging区分だけAuth snapshotと空の旧consent要件を返し、旧API本体は利用不可に保つ。公開test token、専用relay、相互originとbyte hashの検査は必須。実コードの入場経路は`stagingRuntime.test.ts`、実アプリは[U5手順](../test-results/u5-staging-authority-20260923/REPORT.md)で別途確認する。
++
+ ## AP-97 Personal の cloud session 確立を「provider 適用直後の一回きりの判定」にしたため、STT 再起動中や probe の一時失敗で「利用できません・サポートへ」に固定された
+ 
+ **症状**: 会議中に「クラウド」を押すと、ヘッダーが「クラウド処理を利用できません」+「サポートへ」、状態行が「クラウド一時停止・クラウド処理停止」になり、そのまま戻らない(OWNER 2026-09-17 09:2x、ja/ja 会議、Personal)。
+--- a/.gitignore
++++ b/.gitignore
+@@ -45,3 +45,6 @@
+ test-results/visual-contrast/
+ test-results/.last-run.json
+ test-results/local-corpus/
++
++# Local-only public staging authority and launch environment
++.local/
+--- a/tests/commercial.test.ts
++++ b/tests/commercial.test.ts
+@@ -1,3 +1,4 @@
++import { stagingAuthorityFixture } from './helpers/stagingAuthorityFixture'
+ import { billingBalanceFixture } from './helpers/tokenBillingFixture'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+@@ -194,6 +195,48 @@
+       electronMock.encryptionAvailable = false
+       electronMock.userDataDir = '/dev/null/jido-test'
+       process.env = { ...savedEnv }
++    })
++
++    it('S37-U5 staging PKCE → balance → checkout/portal keeps legacy API unavailable and auth enforced', async () => {
++      const fixture = stagingAuthorityFixture()
++      const fixed = fixture.fixed()
++      Object.assign(process.env, fixed.env, {
++        JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: rootAuthorityPath,
++        JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: serverAuthorityPath
++      })
++      writeFileSync(rootAuthorityPath, fixed.read(fixed.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH))
++      writeFileSync(serverAuthorityPath, fixed.read(fixed.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH))
++      const requests: string[] = []
++      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
++        const url = String(input); requests.push(url)
++        if (url.includes('/auth/v1/token?')) return Response.json({ access_token: 'staging-jwt', refresh_token: 'staging-refresh' })
++        if (url.endsWith('/functions/v1/billing/v1/balance')) return Response.json(billingBalanceFixture())
++        if (url.endsWith('/functions/v1/billing/v1/checkout')) return Response.json({ id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/cs_test' })
++        if (url.endsWith('/functions/v1/billing/v1/portal')) return Response.json({ url: 'https://billing.stripe.com/p/session/test' })
++        throw new Error('Unexpected legacy/network call')
++      })
++      const controller = new CommercialController({ credentialReader: async () => null })
++      await controller.hydrateCredential()
++      expect(controller.authState()).toMatchObject({ environment: 'staging', signedIn: false })
++      expect(await controller.refreshAccount()).toMatchObject({ ok: false, code: 'stale_token' })
++      expect(await controller.consents()).toMatchObject({ ok: false, code: 'stale_token' })
++      expect((await controller.beginLogin()).ok).toBe(true)
++      const state = new URL(electronMock.opened[0]).searchParams.get('state')
++      expect(await controller.handleDeepLink(`jidotsuyaku://auth/callback?code=staging-code&state=${state}`)).toEqual({ ok: true, value: undefined })
++      expect(controller.authState()).toMatchObject({ environment: 'staging', signedIn: true, profile: null })
++      expect(await controller.consents()).toEqual({ ok: true, value: [] })
++      expect((await controller.quota()).ok).toBe(true)
++      expect(await controller.billingRequest('/v1/checkout', { body: { sku: 'test' }, key: 'test-key' })).toHaveProperty('id', 'cs_test')
++      expect(await controller.billingRequest('/v1/portal', { body: {} })).toHaveProperty('url')
++      expect(await controller.recordAppBootMeasurement()).toBe(false)
++      expect(await controller.acquireLlmUsageToken()).toEqual({ ok: false, code: 'server_unavailable' })
++      expect(await controller.requestAccountExport()).toEqual({ ok: false, code: 'server_unavailable' })
++      expect(requests).toHaveLength(4)
++      expect(await controller.relayAccessToken()).toBe('staging-jwt')
++      controller.sealAdmission()
++      expect(await controller.consents()).toMatchObject({ ok: false, code: 'stale_token' })
++      expect(await controller.refreshAccount()).toMatchObject({ ok: false, code: 'stale_token' })
++      expect(await controller.relayAccessToken()).toBeNull()
+     })
+ 
+     it('owner裁定のprovider(Google)をconfig定数から付与する', async () => {
+--- a/docs/HANDOVER.md
++++ b/docs/HANDOVER.md
+@@ -25,7 +25,7 @@
+ | gate | 現在地 | 誰が閉じるか |
+ |---|---|---|
+ | Personal β配布の署名・公証・staple・clean Mac導入 | 判定は[root Release Plan](../../docs/operations/RELEASE-PLAN.md)を参照する | 製品リリースowner |
+-| Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | **構造的に実行不能**: byte-fixed authority pair が live(本番)1 組しか無く、sandbox class は検証器が null に閉じる。smoke は本番 authority を拒否する(AP-96)。設計提案=[COMMERCIAL-SANDBOX-BINDING](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) | **owner 裁定+公開値 3 点**(staging Supabase origin/publishable key、issuer ref)→ engine/server/root |
++| Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | U5で専用Stripe test向けの正規staging区分とローカル生成CLIを実装。mockによる入場経路を検証し、実アプリは未確認。[起動手順と検証範囲](../test-results/u5-staging-authority-20260923/REPORT.md)。旧platform向けsandbox提案とは別経路 | PM / owner(実アプリ確認) |
+ | NinjaMic署名済みpkg | 配布・導入・資格ABIの確認状態は[driver正本](../../drivers/README.md)と[root互換性表](../../docs/contracts/COMPATIBILITY.md)を参照する | drivers / 製品リリースowner |
+ | Live議事録の有用性 | **2026-09-20 minutes-incomplete を根治**(AP-105: 端末内 MT の言語誤判定と言い直し。replay before 4/4 incomplete → after 4/4 complete、[runlog](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md))。残=実 app での長時間試験 | engine(長時間) |
+ | S63 OWNER端末での実コーパスgate | **2026-09-20 Apple 経路で GREEN**(`apple-corpus-replay.ts`。認識器の非決定性により transcript digest は record-only、入力 SHA・件数帯・leak・drops・latency を gating。[runlog](runlogs/RUNLOG-LOCAL-CORPUS-APPLE-2026-09-20.md)。配布 build は gate 込みの正規手順で作成) | 完了(owner の目視確認事項は runlog §3) |
+--- /dev/null
++++ b/scripts/materialize-staging-authority.ts
+@@ -0,0 +1,69 @@
++import { createHash } from 'node:crypto'
++import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
++import { resolve, join } from 'node:path'
++import { parseArgs } from 'node:util'
++import { resolveCommercialRuntimeConfig } from '../src/main/commercial/config'
++
++// Public configuration only. No network, Keychain, dotenv, or credential discovery.
++const { values } = parseArgs({ options: {
++  'supabase-url': { type: 'string' }, 'supabase-key': { type: 'string' },
++  'relay-url': { type: 'string' }, 'billing-token': { type: 'string' }
++} })
++const supabaseUrl = values['supabase-url'] ?? process.env.JIDO_COMMERCIAL_SUPABASE_URL
++const key = values['supabase-key'] ?? process.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY
++const relayUrl = values['relay-url'] ?? process.env.JIDO_COMMERCIAL_RELAY_URL
++const token = values['billing-token'] ?? process.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN
++const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
++const publicKey = (value: unknown): value is string => {
++  if (typeof value !== 'string' || value.length > 2048) return false
++  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(value)) return true
++  try {
++    const parts = value.split('.')
++    return parts.length === 3 && parts.every(p => /^[A-Za-z0-9_-]+$/.test(p)) &&
++      JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')).role === 'anon'
++  } catch { return false }
++}
++if (!publicKey(key)) throw new Error('Require a public Supabase anon/publishable key')
++const common = {
++  releaseTargetId: 'commercial-staging-initial', endpointClass: 'staging', stripeMode: 'test',
++  apiOrigin: supabaseUrl, supabaseOrigin: supabaseUrl, credentialIssuerId: 'local-staging',
++  // Metadata references describe server-side ownership, not credentials or a live approval.
++  stripeAccountRef: 'stripe-test', providerCredentialRef: 'staging-relay-managed',
++  operatorCredentialRef: 'local-staging', stripeCredentialRef: 'stripe-test-server-only'
++}
++const rootBytes = JSON.stringify({ status: 'configured', commercialStaging: {
++  ...common, dependencyProfileSemanticLabel: 'commercial-staging-initial'
++} }, null, 2) + '\n'
++const serverBytes = JSON.stringify({ schemaVersion: '1.0.0', ...common,
++  supabaseAnonKeySha256: sha256(key), relayOrigins: [relayUrl]
++}, null, 2) + '\n'
++const env = {
++  JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: 'root.json', JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: sha256(rootBytes),
++  JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: 'server.json', JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: sha256(serverBytes),
++  JIDO_COMMERCIAL_SUPABASE_ANON_KEY: key, JIDO_COMMERCIAL_RELAY_URL: relayUrl,
++  JIDO_COMMERCIAL_BILLING_APP_TOKEN: token
++}
++const config = resolveCommercialRuntimeConfig(env, path => Buffer.from(path === 'root.json' ? rootBytes : serverBytes))
++if (config?.environment !== 'staging' || !publicKey(config.billing?.authKey)) {
++  throw new Error('Staging rejected: require matching dedicated test billing/Auth, HTTPS relay allowlist and public keys')
++}
++// Fixed git-ignored location, fresh directory per run; never overwrite an existing authority.
++const parent = resolve(__dirname, '../.local/staging-authority')
++mkdirSync(parent, { recursive: true, mode: 0o700 })
++const output = mkdtempSync(join(parent, 'run-'))
++env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH = join(output, 'root.json')
++env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH = join(output, 'server.json')
++const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'"
++const launchEnv = { JIDO_EDITION: 'commercial', ...env }
++const files = {
++  'root.json': rootBytes, 'server.json': serverBytes,
++  'dev.env': Object.entries(launchEnv).map(([name, value]) => `export ${name}=${quote(value!)}`).join('\n') + '\n'
++}
++for (const [name, value] of Object.entries(files)) writeFileSync(join(output, name), value, { flag: 'wx', mode: 0o600 })
++writeFileSync(join(output, 'sha256.json'), JSON.stringify(Object.fromEntries(
++  Object.entries(files).map(([name, value]) => [name, sha256(value)])
++), null, 2) + '\n', { flag: 'wx', mode: 0o600 })
++console.log(`Local staging authority: ${output}`)
++console.log(`Env names: ${Object.keys(launchEnv).join(', ')}`)
++console.log(`From engine/: source ${quote(join(output, 'dev.env'))} && npm run dev -- -- --user-data-dir=${quote(join(output, 'user-data'))}`)
++console.log('Public values are in dev.env only; hashes are in sha256.json. Live sale remains closed.')
+--- /dev/null
++++ b/tests/helpers/stagingAuthorityFixture.ts
+@@ -0,0 +1,26 @@
++import { createHash } from 'node:crypto'
++
++export const stagingOrigin = 'https://abcdefghijklmnopqrst.supabase.co'
++export const stagingRelay = 'https://relay.example.invalid'
++export const stagingKey = 'sb_publishable_fixture_public_key'
++export const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
++export function stagingAuthorityFixture() {
++  const common = {
++    releaseTargetId: 'commercial-staging-initial', endpointClass: 'staging', stripeMode: 'test',
++    apiOrigin: stagingOrigin, supabaseOrigin: stagingOrigin, credentialIssuerId: 'local-staging',
++    stripeAccountRef: 'stripe-test', providerCredentialRef: 'staging-relay-managed',
++    operatorCredentialRef: 'local-staging', stripeCredentialRef: 'stripe-test-server-only'
++  }
++  const root = { status: 'configured', commercialStaging: { ...common, dependencyProfileSemanticLabel: 'commercial-staging-initial' } }
++  const server = { schemaVersion: '1.0.0', ...common, supabaseAnonKeySha256: sha256(stagingKey), relayOrigins: [stagingRelay] }
++  const token = 'billing_pk_test_' + Buffer.from(JSON.stringify({ version: 1, mode: 'test', appId: 'jido',
++    apiUrl: stagingOrigin + '/functions/v1/billing', authUrl: stagingOrigin, authKey: stagingKey })).toString('base64url')
++  const env = { JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: '/fixture/root.json', JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: '/fixture/server.json',
++    JIDO_COMMERCIAL_SUPABASE_ANON_KEY: stagingKey, JIDO_COMMERCIAL_RELAY_URL: stagingRelay, JIDO_COMMERCIAL_BILLING_APP_TOKEN: token }
++  const fixed = () => {
++    const rootBytes = Buffer.from(JSON.stringify(root)), serverBytes = Buffer.from(JSON.stringify(server))
++    return { env: { ...env, JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: sha256(rootBytes), JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: sha256(serverBytes) },
++      read: (path: string) => path === env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH ? rootBytes : serverBytes }
++  }
++  return { root, server, env, fixed }
++}
+--- /dev/null
++++ b/tests/stagingAuthority.test.ts
+@@ -0,0 +1,90 @@
++import { describe, expect, it } from 'vitest'
++import { resolveCommercialRuntimeConfig, createCommercialRuntimeConfigResource, resolveCommercialRuntimeConfigWithPackagedFallback } from '../src/main/commercial/config'
++import { stagingAuthorityFixture, stagingOrigin, stagingRelay } from './helpers/stagingAuthorityFixture'
++
++const resolveFixture = (fixture: ReturnType<typeof stagingAuthorityFixture>) => {
++  const { env, read } = fixture.fixed()
++  return resolveCommercialRuntimeConfig(env, read)
++}
++describe('S37-U5 dedicated staging authority', () => {
++  it('requires independent byte hashes and returns honest staging identity', () => {
++    const fixture = stagingAuthorityFixture()
++    expect(resolveFixture(fixture)).toMatchObject({ environment: 'staging', dependencyReleaseTargetId: 'commercial-staging-initial',
++      apiUrl: stagingOrigin, relayUrl: stagingRelay, billing: { mode: 'test' } })
++    const { env, read } = fixture.fixed()
++    expect(resolveCommercialRuntimeConfig({ ...env, JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: '0'.repeat(64) }, read)).toBeNull()
++    // Local staging must not silently become a distributable live resource.
++    expect(createCommercialRuntimeConfigResource(env, read)).toBeNull()
++    const forgedResource = Buffer.from(JSON.stringify({ schemaVersion: '1.0.0', releaseTargetId: 'commercial-100',
++      rootAuthoritySha256: env.JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256,
++      rootAuthorityBase64: read(env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH).toString('base64'),
++      serverAuthoritySha256: env.JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256,
++      serverAuthorityBase64: read(env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH).toString('base64'),
++      supabasePublishableKey: env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY,
++      billingAppToken: env.JIDO_COMMERCIAL_BILLING_APP_TOKEN, relayUrl: env.JIDO_COMMERCIAL_RELAY_URL }))
++    expect(resolveCommercialRuntimeConfigWithPackagedFallback({}, '/resource.json', () => forgedResource)).toBeNull()
++
++  })
++  it.each([
++    ['missing token', f => { delete f.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN }],
++    ['live token', f => { f.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN = f.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN.replace('pk_test_', 'pk_live_') }],
++    ['missing relay', f => { delete f.env.JIDO_COMMERCIAL_RELAY_URL }],
++    ['relay not listed even when api origin matches', f => { f.env.JIDO_COMMERCIAL_RELAY_URL = stagingOrigin }],
++    ['relay port', f => { f.env.JIDO_COMMERCIAL_RELAY_URL += ':444' }],
++    ['auth origin mismatch', f => { f.root.commercialStaging.supabaseOrigin = f.server.supabaseOrigin = 'https://zyxwvutsrqponmlkjihgfe.supabase.co' }],
++    ['server live', f => { f.server.endpointClass = 'live' }],
++    ['root live', f => { f.root.commercialStaging.endpointClass = 'live' }],
++    ['live root section with staging server', f => {
++      f.root.commercialLive = { ...f.root.commercialStaging, endpointClass: 'live', stripeMode: 'live',
++        releaseTargetId: 'commercial-live-initial', dependencyProfileSemanticLabel: 'commercial-sandbox-initial' }
++      delete f.root.commercialStaging
++    }],
++    ['key hash mismatch', f => { f.env.JIDO_COMMERCIAL_SUPABASE_ANON_KEY += '_drift' }],
++    ['token payload stripe live', f => {
++      const token = JSON.parse(Buffer.from(f.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN.slice(16), 'base64url').toString())
++      token.mode = 'live'
++      f.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN = 'billing_pk_test_' + Buffer.from(JSON.stringify(token)).toString('base64url')
++    }],
++    ['root stripe live', f => { f.root.commercialStaging.stripeMode = 'live' }],
++    ['server stripe live', f => { f.server.stripeMode = 'live' }],
++    ['server stripe absent', f => { delete f.server.stripeMode }],
++    ['live release id', f => { f.root.commercialStaging.releaseTargetId = f.server.releaseTargetId = 'commercial-live-initial' }],
++    ['both root authorities', f => { f.root.commercialLive = { ...f.root.commercialStaging, endpointClass: 'live' } }],
++    ['old platform api', f => { f.root.commercialStaging.apiOrigin = f.server.apiOrigin = 'https://old-api.example.invalid' }]
++  ] as Array<[string, (fixture: any) => void]>)('rejects %s', (_name, mutate) => {
++    const fixture = stagingAuthorityFixture(); mutate(fixture)
++    expect(resolveFixture(fixture)).toBeNull()
++  })
++})
++
++// Run the actual CLI with synthetic public values; it must never print the keys/token.
++import { spawnSync } from 'node:child_process'
++import { readFileSync, rmSync } from 'node:fs'
++import { resolve, join } from 'node:path'
++import { sha256, stagingKey } from './helpers/stagingAuthorityFixture'
++it('S37-U5 materializes fresh git-ignored files and a sourceable launch environment without exposing values', () => {
++  const fixture = stagingAuthorityFixture()
++  const run = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/materialize-staging-authority.ts',
++    `--supabase-url=${stagingOrigin}`, `--supabase-key=${stagingKey}`, `--relay-url=${stagingRelay}`,
++    `--billing-token=${fixture.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN}`], { cwd: resolve(__dirname, '..'), encoding: 'utf8' })
++  expect(run.status, run.stderr).toBe(0)
++  expect(run.stdout).not.toContain(stagingKey)
++  expect(run.stdout).not.toContain(fixture.env.JIDO_COMMERCIAL_BILLING_APP_TOKEN)
++  const output = run.stdout.match(/^Local staging authority: (.+)$/m)![1]
++  expect(output.startsWith(resolve(__dirname, '../.local/staging-authority/run-'))).toBe(true)
++  try {
++    const hashes = JSON.parse(readFileSync(join(output, 'sha256.json'), 'utf8'))
++    for (const name of ['root.json', 'server.json', 'dev.env']) expect(sha256(readFileSync(join(output, name)))).toBe(hashes[name])
++    const env = { ...fixture.env, JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: join(output, 'root.json'),
++      JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: join(output, 'server.json'),
++      JIDO_COMMERCIAL_ROOT_AUTHORITY_SHA256: hashes['root.json'], JIDO_COMMERCIAL_SERVER_AUTHORITY_SHA256: hashes['server.json'] }
++    expect(resolveCommercialRuntimeConfig(env)?.environment).toBe('staging')
++    const loaded = spawnSync('/bin/zsh', ['-c', 'source "$1"; node -e \'process.stdout.write(process.env.JIDO_EDITION)\'', 'u5', join(output, 'dev.env')], { encoding: 'utf8' })
++    expect(loaded.stdout).toBe('commercial')
++    expect(readFileSync(resolve(__dirname, '../.gitignore'), 'utf8')).toContain('.local/')
++  } finally { rmSync(output, { recursive: true, force: true }) }
++  const invalid = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/materialize-staging-authority.ts',
++    '--supabase-key=sb_secret_do_not_print'], { cwd: resolve(__dirname, '..'), encoding: 'utf8' })
++  expect(invalid.status).not.toBe(0)
++  expect(invalid.stdout + invalid.stderr).not.toContain('sb_secret_do_not_print')
++})
+--- /dev/null
++++ b/tests/stagingRuntime.test.ts
+@@ -0,0 +1,81 @@
++import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { stagingAuthorityFixture, stagingOrigin, stagingRelay } from './helpers/stagingAuthorityFixture'
++import { billingBalanceFixture } from './helpers/tokenBillingFixture'
++import { dedicatedResponse, attempt } from './helpers/relayDedicatedFixture'
++
++const harness = vi.hoisted(() => ({ directory: '', opened: [] as string[],
++  handlers: new Map<string, (...args: any[]) => any>(), clients: [] as any[] }))
++vi.mock('electron', () => ({ app: { getPath: () => harness.directory, setAsDefaultProtocolClient: () => true, on() {}, once() {} },
++  safeStorage: { isEncryptionAvailable: () => true, encryptString: (v: string) => Buffer.from(v), decryptString: (v: Buffer) => v.toString() },
++  shell: { openExternal: async (url: string) => { harness.opened.push(url) } } }))
++vi.mock('../src/main/commercial/credentialReader', () => ({ commercialCredentialReader: async () => null }))
++vi.mock('../src/main/ipcTrust', async importOriginal => ({ ...await importOriginal<object>(),
++  trustedIpcMain: { handle: (name: string, fn: (...args: any[]) => any) => harness.handlers.set(name, fn) } }))
++// HTTP, authority, Auth, admission and billing are real; only the WS transport is effect-zero.
++vi.mock('../src/main/commercial/relay/client', () => ({ RelayClient: class {
++  constructor(private options: any) { harness.clients.push(options) }
++  async start() { this.options.onReady() }
++  stop() {}
++  sendAudio() {}
++  flush() {}
++} }))
++import { createCommercialEdition, COMMERCIAL_LIVE_SALE_ALLOWED } from '../src/main/commercial/edition'
++import { IPC } from '../src/shared/ipc'
++const savedEnv = { ...process.env }
++afterEach(() => { vi.restoreAllMocks(); process.env = { ...savedEnv }; rmSync(harness.directory, { recursive: true, force: true }) })
++
++describe('S37-U5 staging edition journey (no external effects)', () => {
++  it('logs in, buys only in test, enters Boost without old consents, starts dedicated simul and logs out', async () => {
++    harness.directory = mkdtempSync(join(tmpdir(), 'u5-runtime-'))
++    const fixture = stagingAuthorityFixture(), fixed = fixture.fixed()
++    Object.assign(process.env, fixed.env, {
++      JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH: join(harness.directory, 'root.json'),
++      JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH: join(harness.directory, 'server.json')
++    })
++    writeFileSync(process.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH!, fixed.read(fixed.env.JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH))
++    writeFileSync(process.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH!, fixed.read(fixed.env.JIDO_COMMERCIAL_SERVER_AUTHORITY_PATH))
++    const jwt = 'header.' + Buffer.from(JSON.stringify({ sub: 'staging-account' })).toString('base64url') + '.signature'
++    const requests: string[] = []
++    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
++      const url = String(input); requests.push(url)
++      if (url === stagingOrigin + '/auth/v1/token?grant_type=pkce') return Response.json({ access_token: jwt, refresh_token: 'staging-refresh' })
++      expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${jwt}`)
++      if (url === stagingOrigin + '/functions/v1/billing/v1/balance') return Response.json(billingBalanceFixture())
++      if (url === stagingOrigin + '/functions/v1/billing/v1/checkout') return Response.json({ id: 'cs_test', url: 'https://checkout.stripe.com/c/pay/cs_test' })
++      if (url === stagingOrigin + '/functions/v1/billing/v1/portal') return Response.json({ url: 'https://billing.stripe.com/p/session/test' })
++      if (url === stagingRelay + '/api/sessions' && init?.method === 'POST') {
++        expect(JSON.parse(String(init.body))).toMatchObject({ mode: 'simul', billing_source: 'monthly' })
++        return Response.json({ ...dedicatedResponse(), ws_url: stagingRelay.replace('https:', 'wss:') + '/ws/relay' })
++      }
++      if (url === stagingRelay + '/api/sessions/active') return Response.json(null)
++      if (url.startsWith(stagingRelay + '/api/sessions/') && init?.method === 'DELETE') return new Response(null, { status: 204 })
++      throw new Error('Unexpected old platform or external request')
++    })
++    const runtime = createCommercialEdition({ currentLanguageCloudAttempt: attempt })
++    const invoke = (name: string, ...args: unknown[]) => harness.handlers.get(name)!({}, ...args)
++    runtime.install()
++    await runtime.hydrateCredential?.()
++    expect(COMMERCIAL_LIVE_SALE_ALLOWED).toBe(false)
++    expect(await runtime.resolveBoostEntry?.()).toMatchObject({ kind: 'action_required', action: 'login' })
++    expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'test')).toMatchObject({ ok: false })
++    await invoke(IPC.R2M.COMMERCIAL_LOGIN)
++    const state = new URL(harness.opened[0]).searchParams.get('state')
++    await runtime.handleDeepLink?.(`jidotsuyaku://auth/callback?code=staging-code&state=${state}`)
++    await runtime.recoverPurchase?.()
++    expect(await invoke(IPC.R2M.COMMERCIAL_AUTH_GET)).toMatchObject({ ok: true, value: { signedIn: true, environment: 'staging' } })
++    expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_CONFIRM, 'test')).toMatchObject({ ok: true })
++    expect(await invoke(IPC.R2M.COMMERCIAL_BILLING_PORTAL)).toMatchObject({ ok: true })
++    expect(await runtime.resolveBoostEntry?.()).toMatchObject({ kind: 'ready' })
++    expect(COMMERCIAL_LIVE_SALE_ALLOWED).toBe(false)
++    expect(await runtime.relay!.startMeeting('meeting-u3b', attempt())).toBe(true)
++    expect(harness.clients[0]).toMatchObject({ apiUrl: stagingRelay })
++    expect(await invoke(IPC.R2M.COMMERCIAL_LOGOUT)).toMatchObject({ ok: true })
++    expect(await runtime.resolveBoostEntry?.()).toMatchObject({ kind: 'action_required', action: 'login' })
++    expect(requests.some(url => url.includes('/api/me') || url.includes('/consents') || url.includes('/initial-market'))).toBe(false)
++    expect(harness.opened).toContain('https://checkout.stripe.com/c/pay/cs_test')
++    expect(harness.opened).toContain('https://billing.stripe.com/p/session/test')
++  })
++})
+--- /dev/null
++++ b/tests/stagingHeader.test.tsx
+@@ -0,0 +1,22 @@
++import { render, screen, waitFor, cleanup } from '@testing-library/react'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { CommercialHeaderStatus } from '../src/renderer/src/commercial/account'
++
++vi.mock('../src/renderer/src/language/UiLanguageProvider', () => ({
++  useUiLanguage: () => ({ text: (ja: string) => ja, language: 'ja' })
++}))
++afterEach(cleanup)
++describe('S37-U5 persistent staging notice', () => {
++  it.each([true, false])('is visible when signedIn=%s without fetching quota', async signedIn => {
++    window.cockpit = { commercialAuth: vi.fn(async () => ({ ok: true, value: { environment: 'staging', signedIn, profile: null } })) } as never
++    render(<CommercialHeaderStatus />)
++    expect(await screen.findByRole('note')).toHaveTextContent('テスト環境（実際の請求は発生しません）')
++  })
++  it.each(['live', undefined])('does not label %s as staging', async environment => {
++    const auth = vi.fn(async () => ({ ok: true, value: { environment } }))
++    window.cockpit = { commercialAuth: auth } as never
++    render(<CommercialHeaderStatus />)
++    await waitFor(() => expect(auth).toHaveBeenCalledOnce())
++    expect(screen.queryByRole('note')).toBeNull()
++  })
++})

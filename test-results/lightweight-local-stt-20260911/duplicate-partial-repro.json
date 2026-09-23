@@ -1,0 +1,23 @@
+{
+  "fixtureOnly": true,
+  "realAudio": false,
+  "gpuInference": false,
+  "sourceCommit": "0bfda60",
+  "frozenInput": {
+    "virtualElapsedMs": 4000,
+    "audioDurationMs": 500,
+    "calls": 10,
+    "distinctWavs": 1
+  },
+  "silenceControl": {
+    "finalCalls": 1,
+    "additionalTimerCalls": 0
+  },
+  "scheduler": {
+    "starts": [
+      "initial",
+      "latest"
+    ],
+    "startsNextWithoutTimerOrCooldown": true
+  }
+}
