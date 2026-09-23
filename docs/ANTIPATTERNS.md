@@ -24,6 +24,7 @@
 | 録音アプリや全二重の会議アプリが仮想マイクを開いた瞬間から通訳音声が 100% 届かなくなる(自己診断と同一プロセスの閉ループは緑) | [AP-102](#ap-102) |
 | Boost 中の同時通訳スイッチが押せる表示なのに、押しても切り替わらない(エラー表示も出ない) | [AP-103](#ap-103) |
 | 通訳を ON にして数分後、観測の期限切れで送出が落ちる / 外部切替後や開始失敗後に NinjaMic の資格(保持者)が残る / quit で戻せなかったマイクが次回起動まで仮想マイクのまま | [AP-104](#ap-104) |
+| 同時通訳ONで訳は出ているのに、自分の生声(日本語)がそのまま相手に届く(既定入力が実マイクへ戻っている) | [AP-108](#ap-108) |
 | 会議を停止したあとの議事録に「未要約の発言」と「最終整理は一部未完了です」が出る(字幕・文字起こしは正常、38確定中12しか参照されない) | [AP-105](#ap-105) |
 | 配布 build でカレンダー連携を ON にしても許可ダイアログが出ず「許可されていません」になる(開発起動では出る。helper は notDetermined のまま granted=false) | [AP-106](#ap-106) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
@@ -3091,4 +3092,14 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **原因**: electron-builder が Resources 内の helper を `--options runtime`(Hardened Runtime)で再署名する。Hardened Runtime のプロセスが EventKit にアクセスするには `com.apple.security.personal-information.calendars` が要り、無いと tccd は prompting policy でプロンプトを出さずに拒否する。AP-26(`audio-input`)と同じ機構で、資源が違うだけ。開発の helper は `codesign --sign -`(非 hardened)なので潜伏する。
 - **対処**: `build/entitlements.mac.plist` に `com.apple.security.personal-information.calendars` を追加し、`scripts/verify-entitlements.sh` の必須 entitlement 一覧にも足す(S40-1 の検査で現物を見る)。
 - **クラス(CORE-0)**: 「TCC で守られる資源を Hardened Runtime から使う」箇所すべて。現在は audio-input(AP-26)と calendars(本項)。将来 contacts/reminders/photos を触るなら同じ entitlement が要る。開発起動で通っても配布 build の S4(Finder 起動)で必ず再確認する。
+
+## AP-108
+
+### 通訳成立後に既定入力を奪われても live を ON のまま残し、生声を相手へ届け続けた
+
+- **症状**(2026-09-23 OWNER実地報告): 同時通訳ONで、字幕・AI訳は正常に出ているのに、自分の日本語の生声がブロックされずに相手へ届く。調査時点で既定入力は実マイク(Bluetooth ヘッドセット OpenComm2)だった。
+- **原因**: (1) S6-8 v7〜v9 (e) は「成立後(active)に奪われたら自動で戦わず `external_drift` を公開する」だった。Bluetooth ヘッドセットの入力再割当て等で既定入力が実マイクへ戻ると、周期観測は奪取に気づくが再適用しない。(2) Speak の経路購読は fault を**通知文 1 行にするだけ**で、live を止めなかった。結果、会議アプリは実マイク(生声)を読み、アプリは「同時通訳中」のまま AI 訳を作り続けた(`audio_route_lease_lost` の文言は「通訳を停止しました」だったが実際には停止していなかった)。開始時の `startLive` は「経路を確認できない状態で live を公開しない」と守っていたが、成立後に同じ条件が崩れる経路が無防備だった。
+- **対処**: (1) 成立後の物理入力への奪取は、同じ ON 区間で有限回(`maxDriftSets`=5)だけ仮想マイクへ再適用する(`Budget.reached`/`driftSets`。区間をまたいで持ち越さない=旧 v5 の無限戦争を再発させない)。再適用の前に奪取先を journal の復元先へ書き直す。(2) live 中に経路が fault になったら、runtime が意図 OFF → `stopLive` → スイッチ OFF+理由注釈、通知は「同時通訳を停止しました(いまは生声が相手に届いています)」。回帰: `audioRouteGhost.test.ts` T55〜T58、`liveRouteFault.test.ts`。
+- **残る限界**: 奪取から次の周期観測(2 秒)+再適用までの間は生声が届きうる(設計 §保証の限界 2)。会議アプリが実マイクを明示選択している場合は既定入力の切替が効かない(S6-8 前提。`checkVirtualMicHealth` の警告のみ)。
+- **クラス(CORE-3/CORE-0)**: 「開始時に確認した安全境界が、成立後に崩れる」経路すべて。開始ゲートで守った条件は、成立後の監視でも同じ強さで守る(通知だけで済ませない)。
 

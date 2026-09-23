@@ -17,6 +17,9 @@ export function resetRouteMock(): void {
 }
 resetRouteMock()
 
+/** 最後に作ったフェイク経路へ、Speak の外で起きた経路の変化(外部奪取の fault 等)を流す */
+export let publishRouteView: (view: View) => void = () => undefined
+
 export function fakeRoute(): RouteBoundary {
   const listeners = new Set<(view: View) => void>()
   let view: View = { kind: 'idle', inputUID: 'built-in' }
@@ -25,6 +28,7 @@ export function fakeRoute(): RouteBoundary {
     view = next
     for (const listener of listeners) listener(next)
   }
+  publishRouteView = publish
   return {
     request(input) {
       const requestId = input.requestId

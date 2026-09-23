@@ -42,7 +42,7 @@ let requestSeq = 0
 
 const OP_WINDOW_MS = 300
 
-const newRoute = (): RouteBoundary =>
+const newRoute = (maxDriftSets?: number): RouteBoundary =>
   createRoute({
     port: createRoutePort({
       helperPath: '/ghost-app/vendor/bin/audio-setup',
@@ -51,6 +51,7 @@ const newRoute = (): RouteBoundary =>
     }),
     policy: {
       maxEnterSets: 3,
+      maxDriftSets,
       preferredPhysicalUID: null,
       findNinja: (status) => findVirtualMic(status),
       isPhysical: (device) => isPhysicalCaptureDevice(device, VIRTUAL_MIC_CANDIDATES)
@@ -643,5 +644,72 @@ describe('4 入力資格リース / 保持者', () => {
     expect(toldReady()).toBe(true)
     expect(ghost.holders.some((holder) => holder.held)).toBe(true)
     expect(ghost.eligibilityInput()).toBe(true)
+  })
+})
+
+/**
+ * 周期観測 1 周 + 再適用の helper 応答。ghost の予定が無い区間を一度に進めると ghost の時計だけが
+ * 先に飛び、周期観測の後に出した操作が main の timer 上で期限切れになるため、細かく刻む。
+ */
+const driftCycle = async (): Promise<void> => {
+  for (let i = 0; i < 60; i++) await ghost.advance(50)
+}
+
+describe('AP-108 同時通訳の成立後に奪われた既定入力を、有限回だけ仮想マイクへ戻す', () => {
+  beforeEach(() => {
+    route.dispose()
+    route = newRoute(2)
+  })
+
+  it('T55 成立後の Bluetooth 奪取を次の周期観測で戻し、fault にしない', async () => {
+    await enter()
+    expect(toldReady()).toBe(true)
+    await ghost.advance(OP_WINDOW_MS) // 開始区間の予算を過ぎてから奪われる
+    ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+    await driftCycle()
+    expect(ghost.onVirtualMic()).toBe(true)
+    expect(route.snapshot()).toMatchObject({ kind: 'active' })
+    expect(ghost.operations.filter((op) => op.target === NINJA.uid)).toHaveLength(2)
+  })
+
+  it('T56 奪取先の物理マイクを復元先として覚え、OFF でそこへ戻す', async () => {
+    ghost.devices = [SPEAKER, PHYSICAL, OTHER_PHYSICAL, NINJA]
+    await enter()
+    await ghost.advance(OP_WINDOW_MS)
+    ghost.externalWrite(OTHER_PHYSICAL.uid, 'user-system-settings')
+    await driftCycle()
+    expect(ghost.onVirtualMic()).toBe(true)
+    await exit()
+    await ghost.advance(20)
+    expect(toldRestored()).toBe(true)
+    expect(ghost.defaultInput).toBe(OTHER_PHYSICAL.uid)
+  })
+
+  it('T57 予算を使い切ったら戦い続けず external_drift を公開する', async () => {
+    await enter()
+    await ghost.advance(OP_WINDOW_MS)
+    for (let i = 0; i < 6; i++) {
+      ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+      await driftCycle()
+    }
+    expect(route.snapshot()).toEqual({ kind: 'fault', reason: 'audio_route_external_drift' })
+    expect(ghost.operations.filter((op) => op.target === NINJA.uid)).toHaveLength(1 + 2)
+  })
+
+  it('T58 新しい ON 区間では予算を作り直す', async () => {
+    await enter()
+    await ghost.advance(OP_WINDOW_MS)
+    for (let i = 0; i < 2; i++) {
+      ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+      await driftCycle()
+    }
+    await exit()
+    await ghost.advance(20)
+    await enter()
+    await ghost.advance(OP_WINDOW_MS)
+    ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+    await driftCycle()
+    expect(route.snapshot()).toMatchObject({ kind: 'active' })
+    expect(ghost.onVirtualMic()).toBe(true)
   })
 })

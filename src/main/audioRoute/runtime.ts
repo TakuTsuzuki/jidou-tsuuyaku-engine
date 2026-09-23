@@ -58,6 +58,9 @@ export function audioRoute(): RouteBoundary {
     }),
     policy: {
       maxEnterSets: 3,
+      // AP-108: 通訳成立後の外部奪取(Bluetooth の入力再割当て等)を同じ ON 区間で戻してよい回数。
+      // 使い切ったら external_drift を公開し、同時通訳を止める(戦い続けない)
+      maxDriftSets: 5,
       preferredPhysicalUID: null,
       findNinja: (status) => findVirtualMic(status),
       isPhysical: (device) => isPhysicalCaptureDevice(device, config.virtualMic.candidates)

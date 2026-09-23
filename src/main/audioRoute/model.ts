@@ -55,7 +55,8 @@ export type Effect =
   | { kind: 'recover' }
   | { kind: 'observe' }
   | { kind: 'save-journal'; record: JournalRecord }
-  | { kind: 'set-input'; target: UID; purpose: 'enter'; restoreUID: UID }
+  /** `drift`: 成立後に外部へ奪われた既定入力を戻す再適用(開始予算ではなく drift 予算で数える) */
+  | { kind: 'set-input'; target: UID; purpose: 'enter'; restoreUID: UID; drift?: true }
   | { kind: 'set-input'; target: UID; purpose: 'restore' }
   | { kind: 'clear-journal'; journalId: string }
 
@@ -75,6 +76,10 @@ export interface Budget {
   deadline: number
   attempts: number
   failure: Failure | null
+  /** この ON 区間で一度でも active に到達したか(成立後の奪取と開始失敗を区別する) */
+  reached?: boolean
+  /** この ON 区間で成立後の奪取を戻した回数 */
+  driftSets?: number
 }
 
 export interface RouteState {
@@ -100,6 +105,8 @@ export type Event =
   | { kind: 'tick'; now: number }
   | { kind: 'issued'; pending: Pending }
   | { kind: 'terminal'; operationId: OperationId; outcome: Outcome }
+  /** 調停器が active を導出した。ON 区間の成立を budget に記録する */
+  | { kind: 'reached' }
 
 export type View =
   | { kind: 'recovering' }
@@ -118,6 +125,11 @@ export interface Decision {
 export interface Policy {
   /** 開始区間で許す set-default-input の回数。奪い返しへの有限な再適用 */
   maxEnterSets: number
+  /**
+   * 成立後(active)に外部へ奪われた既定入力を、同じ ON 区間で仮想マイクへ戻してよい回数。
+   * 省略・0 は戻さず `external_drift` を公開する。区間をまたいで予算を持ち越さない。
+   */
+  maxDriftSets?: number
   /** 製品設定の優先実マイク(あれば復元先の第 2 候補) */
   preferredPhysicalUID: UID | null
   findNinja(status: AudioStatus): AudioDeviceInfo | undefined
@@ -158,7 +170,7 @@ export function reduce(s: RouteState, e: Event): RouteState {
         intent: e.intent,
         budget: sameOnInterval
           ? { ...s.budget, now: e.now }
-          : { now: e.now, deadline: e.deadline, attempts: 0, failure: null }
+          : { now: e.now, deadline: e.deadline, attempts: 0, failure: null, reached: false, driftSets: 0 }
       })
     }
 
@@ -178,13 +190,22 @@ export function reduce(s: RouteState, e: Event): RouteState {
 
     case 'issued': {
       if (s.pending) throw new Error('audio_route_effect_overlap')
-      const isEnterSet = e.pending.effect.kind === 'set-input' && e.pending.effect.purpose === 'enter'
+      const effect = e.pending.effect
+      const isEnterSet = effect.kind === 'set-input' && effect.purpose === 'enter'
+      const isDriftSet = isEnterSet && effect.drift === true
       return {
         ...s,
         pending: e.pending,
-        budget: { ...s.budget, attempts: isEnterSet ? s.budget.attempts + 1 : s.budget.attempts }
+        budget: {
+          ...s.budget,
+          attempts: isEnterSet && !isDriftSet ? s.budget.attempts + 1 : s.budget.attempts,
+          driftSets: isDriftSet ? (s.budget.driftSets ?? 0) + 1 : s.budget.driftSets
+        }
       }
     }
+
+    case 'reached':
+      return s.budget.reached ? s : { ...s, budget: { ...s.budget, reached: true } }
 
     case 'terminal': {
       const p = s.pending
@@ -318,13 +339,24 @@ export function derive(s: RouteState, p: Policy): Decision {
   }
 
   // 10. 収束していない操作に期限を適用する。
-  //     成立後に奪われた場合は自動で戦い続けず、未成立として公開する(C6)
+  //     成立後に物理入力へ奪われた場合は、ON 区間ごとの有限な drift 予算の内だけ仮想マイクへ戻す
+  //     (通訳中に生声を相手へ届けない)。予算を使い切ったら戦い続けず未成立として公開する(C6)
   if (s.budget.now >= s.budget.deadline) {
-    return fault(
-      wantsOn && s.journal.kind === 'open' && !onNinja
-        ? 'audio_route_external_drift'
-        : 'audio_route_deadline_exceeded'
-    )
+    const drifted = wantsOn && s.journal.kind === 'open' && !onNinja
+    if (drifted && s.budget.reached && onPhysical && ninja && s.journal.kind === 'open' &&
+      (s.budget.driftSets ?? 0) < (p.maxDriftSets ?? 0)) {
+      // 奪取先の物理マイクを復元先として覚え直してから戻す(利用者が選び直した先を OFF で尊重する)
+      if (s.journal.record.restoreUID !== current!.uid) {
+        return result(moving, {
+          kind: 'save-journal',
+          record: { ...s.journal.record, restoreUID: current!.uid, restoreName: current!.name }
+        })
+      }
+      return result(moving, {
+        kind: 'set-input', target: ninja.uid, purpose: 'enter', restoreUID: s.journal.record.restoreUID, drift: true
+      })
+    }
+    return fault(drifted ? 'audio_route_external_drift' : 'audio_route_deadline_exceeded')
   }
 
   // 11. 変更の前に責務を永続化する。既に仮想マイクでも欠損を補う(C2/D2)
