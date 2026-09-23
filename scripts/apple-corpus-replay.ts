@@ -249,6 +249,8 @@ function observeSession(input: {
       input.observation.maxVolatileEndMs = Math.max(input.observation.maxVolatileEndMs, endMs)
       return
     }
+    // S62-5: 空の確定は速報の行の取り消し(Listenは行を消すだけ)で、書き起こしの確定文ではない
+    if (!event.text.trim()) return
     input.observation.maxFinalEndMs = Math.max(input.observation.maxFinalEndMs, endMs)
     input.observation.finals.push({
       track: input.track,
@@ -292,6 +294,9 @@ async function runScenario(input: {
     const [remoteSession, meSession] = await Promise.all([
       input.stt.start({
         language: input.baseline.languages.remote,
+        // S62-5: 製品のListenと同じく、各レーンは相手側の言語を並走認識する
+        secondaryLanguage: input.baseline.languages.me,
+        showSecondaryDrafts: true,
         sampleRate: 16_000,
         channel: 'remote',
         onEvent: observeSession({ track: 'remote', observation: remote, startedAt }),
@@ -299,6 +304,7 @@ async function runScenario(input: {
       }),
       input.stt.start({
         language: input.baseline.languages.me,
+        secondaryLanguage: input.baseline.languages.remote,
         sampleRate: 16_000,
         channel: 'my',
         onEvent: observeSession({ track: 'me', observation: me, startedAt }),

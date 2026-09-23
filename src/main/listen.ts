@@ -300,6 +300,12 @@ export class ListenPipeline {
   private translationSequence = 0
   private sessionSegments = new Map<string, TranscriptSegment>()
   private visibleDraftIds = new Set<string>()
+  /**
+   * S1-13(v3): 未確定の行の表示開始時刻は、初めて出たときの値で固定する。速報は更新のたびに
+   * 開始時刻が動き(使い終わった部分を外す・遅れた更新はアンカーの取り直しで「いま」へ寄る)、
+   * 未確定の2行が入れ替わって見えた。確定・取り消しで外す。
+   */
+  private draftDisplayStartMs = new Map<string, number>()
   private sessionStamp: string | null = null
   private initialCapabilitySelection: EpochPair | null = null
   /** S35: 会議フォルダのsegments.jsonlライター(null=永続化なしで続行) */
@@ -972,6 +978,7 @@ export class ListenPipeline {
     this.cloudSttNoEventStreak = 0
     this.provisional.reset()
     this.visibleDraftIds.clear()
+    this.draftDisplayStartMs.clear()
     this.lastFinalByTrack.clear()
     this.remoteAudioFinals = []
     this.meAudioFinals = []
@@ -1464,14 +1471,17 @@ export class ListenPipeline {
 
     // Last-write-wins: invalidate callbacks synchronously, then serialize the
     // close/start transition. Rapid ja→auto→zh changes cannot revive an old WS.
-    if (meetingLangChanged) {
+    // S62-5: 各レーンは相手側の言語も並走認識するので、どちらの言語が変わっても両レーンを張り直す。
+    const restartRemote = meetingLangChanged || myLangChanged
+    const restartMy = meetingLangChanged || myLangChanged
+    if (restartRemote) {
       this.remoteAssembler.flush()
       this.lastFinalByTrack.delete('remote')
     }
-    if (myLangChanged) { this.myAssembler.flush(); this.lastFinalByTrack.delete('me') }
-    const previousRemote = meetingLangChanged ? this.session : null
-    const previousMy = myLangChanged ? this.mySession : null
-    if (meetingLangChanged) {
+    if (restartMy) { this.myAssembler.flush(); this.lastFinalByTrack.delete('me') }
+    const previousRemote = restartRemote ? this.session : null
+    const previousMy = restartMy ? this.mySession : null
+    if (restartRemote) {
       this.session = null
       this.resetRemoteSessionAudioClock()
       this.remotePendingAudioStartMs = null
@@ -1479,7 +1489,7 @@ export class ListenPipeline {
       this.remoteAllowsProvisionalTranslation = true
       this.remoteGeneration++
     }
-    if (myLangChanged) {
+    if (restartMy) {
       this.mySession = null
       this.resetMySessionAudioClock()
       this.myPendingAudioStartMs = null
@@ -1498,10 +1508,13 @@ export class ListenPipeline {
         ])
         if (!this.status.listening || revision !== this.languageRevision) return
         await Promise.all([
-          meetingLangChanged
-            ? this.restartRemoteSession('会議言語を切り替えました', runtime?.forceLocal)
+          restartRemote
+            ? this.restartRemoteSession(
+                meetingLangChanged ? '会議言語を切り替えました' : '自分の言語を切り替えました',
+                runtime?.forceLocal
+              )
             : undefined,
-          myLangChanged ? this.restartMySession(null, runtime?.forceLocal) : undefined
+          restartMy ? this.restartMySession(null, runtime?.forceLocal) : undefined
         ])
       })
     return this.languageTransition
@@ -1835,6 +1848,9 @@ export class ListenPipeline {
     const session = await provider.start({
       // S1-1/S1-6: 短い窓のauto誤判定を防ぐため、明示された会議言語をwhisperへ渡す。
       language: this.langs.meetingLang !== 'auto' ? this.langs.meetingLang : 'auto',
+      // S62-5: 相手が自分の言語で話しても書き起こす(設定言語を優先し、聞き取れない区間だけ置換)
+      secondaryLanguage: this.langs.myLang,
+      showSecondaryDrafts: true,
       sampleRate: config.listen.stt.sampleRate,
       channel: 'remote', // S1-9: 相手ch専用プロセス(自分ch/Speakにブロックされない)
       onEvent: (e) => {
@@ -1884,6 +1900,8 @@ export class ListenPipeline {
       // selfLanguageをme STTの唯一のhintとする。初回・言語切替・障害復帰・
       // provider切替の全経路がこの値からsessionを作り、別のsttHintを保持しない。
       language: this.langs.myLang,
+      // S62-5: 自分が相手の言語で話しても書き起こす。providerは同一・auto・未導入を無視する
+      ...(this.langs.meetingLang !== 'auto' ? { secondaryLanguage: this.langs.meetingLang } : {}),
       sampleRate: config.listen.stt.sampleRate,
       channel: 'my', // S1-9
 
@@ -2211,7 +2229,10 @@ export class ListenPipeline {
     // S1-13(v2)/S19-3/S43-4: 表示時刻は Listen 開始起点の壁時計経過。provider の音声クロックが
     // 発話の前後関係を持つので、それを壁時計へ写すアンカーを使う(下の updateClockAnchor が維持)。
     const clockAnchorMs = speaker === 'me' ? this.myClockAnchorMs : this.remoteClockAnchorMs
-    const displayStartMs = e.startMs + (clockAnchorMs ?? 0) - this.startedWallMs
+    const computedStartMs = e.startMs + (clockAnchorMs ?? 0) - this.startedWallMs
+    const displayStartMs = e.isFinal ? computedStartMs : this.draftDisplayStartMs.get(id) ?? computedStartMs
+    if (e.isFinal) this.draftDisplayStartMs.delete(id)
+    else this.draftDisplayStartMs.set(id, displayStartMs)
     const displayEndMs =
       e.endMs === undefined ? undefined : e.endMs + (clockAnchorMs ?? 0) - this.startedWallMs
     const incoming: TranscriptSegment = {
@@ -2528,6 +2549,7 @@ export class ListenPipeline {
 
   private removeTranscriptSegment(id: string): void {
     this.visibleDraftIds.delete(id)
+    this.draftDisplayStartMs.delete(id)
     this.provisional.settle(id)
     for (const lane of Object.values(this.translationLanes)) {
       lane.pending = lane.pending.filter(work => work.segment.id !== id)

@@ -127,3 +127,4 @@
 - [Boost 状態機械の網羅探索(ハイブリッド検出器)](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md): AP-97 を機械で残さないための明示状態モデル検査+書き手カタログ+AI 読解。初回の結果と所見。
 - [2026-09-15 実機3件の修正記録](runlogs/RUNLOG-NOTE-LIFECYCLE-2026-09-15.md): APIキー保存(AP-87)・Dock消失(AP-88)・ノート再開(S72)の原因・修正・配布build検証、NinjaMic multi-reader所見。
 - [停止後の議事録が毎回未完了になる経路](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md): AP-105 の原因2件(全対応言語での端末内言語判定・言い直しの未要約扱い)、実コーパスreplayの前後比較と残件。
+- [設定と違う言語の発話と並走言語の実測](runlogs/RUNLOG-DUAL-LOCALE-STT-2026-09-23.md): AP-109 の経緯(Whisper迂回→Apple固定)、Apple認識の確信度・途中確定で語が落ちる実測、S62-5の結果と残件。

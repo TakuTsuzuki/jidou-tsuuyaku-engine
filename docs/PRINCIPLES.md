@@ -130,8 +130,8 @@ code・文書・UIはそれを投影する。edition別の分岐を表やコー�
 
 | レーン | ローカルモード | クラウドモード | 分離 |
 |---|---|---|---|
-| 聞く・相手ch | `stt-apple` session=`remote`、保存相手言語（未選択は自分言語） | 同じApple認識。Whisper/cloud STTへの切替なし | ✅ 専用session |
-| 聞く・自分ch | `stt-apple` session=`my`、保存自分言語 | 同じApple認識 | ✅ 専用session |
+| 聞く・相手ch | `stt-apple` session=`remote`、保存相手言語（未選択は自分言語）。自分言語を並走言語として同じsession内で認識し、その速報も即時表示して、聞き取れない区間だけ置き換える(S62-5) | 同じApple認識。Whisper/cloud STTへの切替なし | ✅ 専用session |
+| 聞く・自分ch | `stt-apple` session=`my`、保存自分言語。相手言語を並走言語とする(S62-5) | 同じApple認識 | ✅ 専用session |
 | 逐次通訳・STT | 共通factoryのApple、保存自分言語。auto/Whisper共用を撤去 | 音声→音声通訳の既存Boost輸送は維持。段階pipelineのSTTはApple | ✅ Apple session。録音とidle-meは排他 |
 | 字幕翻訳 | `translate-apple` lane=`listen` | 端末内Apple MT(相手/自分別lane)。非対応言語のCommercial relay STTは付随`translation_result`を使う(S69-2) | ✅ S30-3 / S30-9 / S39 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
