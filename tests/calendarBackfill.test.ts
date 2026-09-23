@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../src/main/settings', () => ({ saveSettings: vi.fn(), loadSettings: vi.fn() }))
 import {
   listCalendarBackfill,
+  readNoteCalendarContext,
   runCalendarBackfill,
   syncNoteToCalendarNow,
   type CalendarBackfillDeps,
@@ -136,5 +137,35 @@ describe('S73-8 詳細議事録を開いているノートの予定へ書く', (
     expect(d.synced[0]).toMatchObject({ minutes: '## 決定\n- 来週リリース', confirmed: true })
     const none = deps({ readSession: async () => ({ meetingJson: null, segmentsJsonl: '', minutesMd: '' }) })
     await expect(syncNoteToCalendarNow('meeting-20260922-100000', null, none)).resolves.toBe('no_note')
+  })
+})
+
+describe('S74-6 議事録生成時にノートの予定を読む', () => {
+  const event = (eventId: string, startMs: number, endMs: number, extra: Record<string, unknown> = {}) =>
+    ({ eventId, title: eventId, startMs, endMs, calendar: 'Work', allDay: false, attendees: [], ...extra })
+  const T = NOW - 4 * 3_600_000
+
+  it('開始時の候補を優先し、無ければ重なり最大の非終日予定。自分の予定は除く', async () => {
+    const calls: unknown[] = []
+    const run = async (command: string, input?: unknown) => {
+      if (command === 'status') return { authorization: 'fullAccess' }
+      calls.push(input)
+      return { events: [
+        event('allday', T - 3_600_000, T + 86_400_000, { allDay: true }),
+        event('short', T, T + 5 * 60_000),
+        event('long', T, T + 30 * 60_000, { notes: '議題: 予算', attendees: [{ name: 'Alice', email: 'a@example.com', isCurrentUser: false }] })
+      ] }
+    }
+    const d = deps({ run, calendarEventOf: () => ({ eventId: 'mine', calendarId: 'cal' }) })
+    await expect(readNoteCalendarContext('meeting-20260923-100000', d)).resolves.toMatchObject({ eventId: 'long', notes: '議題: 予算' })
+    expect(calls[0]).toMatchObject({ excludeEventIds: ['mine'] })
+    await expect(readNoteCalendarContext('meeting-20260923-100000', { ...d, candidateEventIdOf: () => 'short' }))
+      .resolves.toMatchObject({ eventId: 'short' })
+  })
+
+  it('許可が無ければダイアログを出さず null', async () => {
+    const run = vi.fn(async () => ({ authorization: 'notDetermined' }))
+    await expect(readNoteCalendarContext('meeting-20260923-100000', deps({ run }))).resolves.toBeNull()
+    expect(run).toHaveBeenCalledTimes(1)
   })
 })

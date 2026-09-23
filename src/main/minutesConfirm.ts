@@ -164,6 +164,23 @@ export async function confirmMinutes(request: MinutesConfirmRequest, deps: Minut
 export const defaultMinutesSync = syncMeetingNoteToCalendar
 
 /**
+ * S74-6: 議事録生成時に、そのノートの時間帯の予定(題名・メモ欄・出席者)を読むだけで取り出す。
+ * 開始時の候補(candidateEventId)を優先し、無ければ時間帯の重なりが最大の非終日予定。自分が書いた予定は除く。
+ * 連携を ON にする前に録った会議でも、許可(fullAccess)さえあれば読める。許可が無ければ null(ダイアログは出さない)。
+ */
+export async function readNoteCalendarContext(stamp: string, deps: MinutesConfirmDeps): Promise<OverlappingCalendarEvent | null> {
+  if (!validStamp(stamp)) return null
+  const session = meetingWindow(await deps.readSession(stamp))
+  if (!session) return null
+  const status = await deps.run('status')
+  if (status.authorization !== 'fullAccess') return null
+  const ownId = deps.calendarEventOf(stamp)?.eventId
+  const found = (await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])).filter(event => !event.allDay)
+  const preferredId = deps.candidateEventIdOf(stamp)
+  return found.find(event => preferredId && event.eventId === preferredId) ?? matchingOrder(session.window, found)[0] ?? null
+}
+
+/**
  * S73-8: 「詳細議事録」を押したら、そのノートの予定(暫定/確定)を詳細議事録の本文で upsert する。
  * 停止時の書き込み(S73-1)と同じ予定 ID を使い、既存の予定は変更しない。連携 OFF なら 'off' を返して画面で聞く。
  */

@@ -107,7 +107,7 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
   it('確定シートの候補(listOverlappingEvents)は他カレンダーの予定を返し、壊れた要素は捨てる', async () => {
     const { run, calls } = fakeRunner({
       overlapping: { events: [{
-        eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
+        eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', notes: '議題: 予算',
         attendees: [
           { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
           { name: 'Me', email: 'me@example.net', isCurrentUser: true },
@@ -118,7 +118,7 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     const events = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
     expect(events).toEqual([{
       eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN,
-      calendar: 'Work', allDay: false,
+      calendar: 'Work', allDay: false, notes: '議題: 予算',
       attendees: [
         { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
         { name: 'Me', email: 'me@example.net', isCurrentUser: true }

@@ -238,6 +238,7 @@ function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
       endMs: record.endMs,
       calendar: typeof record.calendar === 'string' ? record.calendar : '',
       allDay: record.allDay === true,
+      ...(typeof record.notes === 'string' && record.notes.trim() ? { notes: record.notes } : {}),
       attendees: parseAttendees(record.attendees)
     })
   }

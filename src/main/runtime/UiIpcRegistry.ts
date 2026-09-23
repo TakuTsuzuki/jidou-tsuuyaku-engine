@@ -759,7 +759,9 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   })
   // S73-8: 詳細議事録は開いているノートの予定にも書く。本文は直近の書き出しを 1 件だけ覚える(連携 ON 直後の再書き込み用)
   let exportedMinutes: { stamp: string; minutes: string } | null = null
-  const syncOpenNote = async (stamp: string): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> => {
+  /** S73-8: 詳細議事録(校正後の保存版を含む)をこのノートの予定へ書く。minutes を渡すと連携 ON 直後の再書き込み用に覚える */
+  const syncOpenNote = async (stamp: string, minutesToKeep?: string): Promise<Pick<MinutesExportResult, 'calendar' | 'calendarError'>> => {
+    if (minutesToKeep?.trim()) exportedMinutes = { stamp, minutes: minutesToKeep }
     try {
       const minutes = exportedMinutes?.stamp === stamp ? exportedMinutes.minutes : null
       const calendar = await syncNoteToCalendarNow(stamp, minutes, minutesConfirmDeps())
@@ -774,8 +776,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     const { minutes, ...result } = await listen.exportMinutes()
     const stamp = listen.currentSessionStamp()
     if (!result.ok || !stamp) return result
-    if (minutes) exportedMinutes = { stamp, minutes }
-    return { ...result, ...(await syncOpenNote(stamp)) }
+    return { ...result, ...(await syncOpenNote(stamp, minutes)) }
   })
   ipcMain.handle(IPC.R2M.CALENDAR_SYNC_NOTE, async () => {
     const stamp = listen.currentSessionStamp()

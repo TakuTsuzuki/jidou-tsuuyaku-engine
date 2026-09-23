@@ -18,7 +18,7 @@
 //   calendar-apple create-calendar stdin {"title":"自動通訳くん","colorHex":"#2AA7A0"} → {"calendarId":".."}
 //   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeEventIds":[".."]}
 //     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
-//                    "attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
+//                    "notes":"..","attendees":[{"name":"..","email":"..","isCurrentUser":false}]}]}
 //   calendar-apple upsert        stdin {"eventId":".."|null,"calendarId":"..","title":"..","startMs":..,
 //                                       "endMs":..,"notes":"..","url":".."|null}
 //     → {"eventId":"..","calendar":"..","created":true}
@@ -251,6 +251,7 @@ func runOverlapping() {
         "endMs": ms(event.endDate),
         "calendar": event.calendar.title,
         "allDay": event.isAllDay,
+        "notes": event.notes ?? "",
         "attendees": attendees
       ]
     }
