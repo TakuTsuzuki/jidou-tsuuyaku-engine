@@ -981,6 +981,8 @@ export function bootMicSession(): void {
         : 'unknown',
     onCaptureBlocked: () => openMicPrivacySettings()
   })
+  // D-9: 同時通訳の直接取り込みも、取り込み側の除外デバイス・通訳用実マイクと同じ入力でマイクを解決する
+  speak.setCaptureHints(() => mic?.captureHints() ?? { deadNames: [], realMicLabel: null })
   // S40-1: 相手ch長時間無音のタップ張り替え(発火条件はListen側)
   listen.setRemoteRepair(restartListenTap)
   // E2EのdebugServer(/listen-start=listen.start直呼び)でも取込区間が追従するよう、

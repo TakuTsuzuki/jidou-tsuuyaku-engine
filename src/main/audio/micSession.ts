@@ -127,6 +127,11 @@ export class MicSessionController {
   }
 
   /** 通訳モード区間の実マイク名(S4-3。切替前にmainが保存した名前。null=区間終了) */
+  /** D-9: 同時通訳の直接取り込みが同じ入力でマイクを解決するための写し */
+  captureHints(): { deadNames: readonly string[]; realMicLabel: string | null } {
+    return { deadNames: [...this.deadNames], realMicLabel: this.realMicLabel }
+  }
+
   setRealMicLabel(label: string | null): void {
     this.realMicLabel = label
   }

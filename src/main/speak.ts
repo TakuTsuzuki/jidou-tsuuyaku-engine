@@ -564,6 +564,16 @@ export class SpeakController {
   private onRouteFailure: ((reason: string) => void) | null = null
   private onLiveLost: ((reason: string) => void) | null = null
   /**
+   * D-9/S7-18: 取り込み側(MicSessionController)が持つ除外デバイスと通訳用の実マイク名。同時通訳の直接取り込みも
+   * 同じ入力でマイクを解決する(除外済みのデジタル無音マイクを選んで取り込みが失敗し続けない)
+   */
+  private captureHints: () => { deadNames: readonly string[]; realMicLabel: string | null } =
+    () => ({ deadNames: [], realMicLabel: null })
+
+  setCaptureHints(hints: () => { deadNames: readonly string[]; realMicLabel: string | null }): void {
+    this.captureHints = hints
+  }
+  /**
    * AP-114 / S-A3: 同時通訳の成立後に続けられなくなったとき(経路喪失・マイク取り込みの枯渇・再接続の枯渇)の停止を、
    * 意図・スイッチ表示の所有者へ渡す購読口
    */
@@ -718,11 +728,12 @@ export class SpeakController {
       if (!deviceName) {
         try {
           const status = await audioDeviceStatus()
+          const hints = this.captureHints()
           const resolved = resolveCaptureDeviceName(
             status.devices,
             status.defaultInput,
             config.virtualMic.candidates,
-            { deadNames: [] }
+            { deadNames: [...hints.deadNames], realMicLabel: hints.realMicLabel }
           )
           if (!resolved) {
             this.onMessage?.('同時通訳の実マイクを解決できません(実マイクが見つかりません)')

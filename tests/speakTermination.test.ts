@@ -21,14 +21,14 @@ vi.mock('../src/main/pipeline/tts', () => import('./helpers/ttsMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/speak/voiceAgent', () => import('./helpers/voiceAgentMock'))
 
-import { resetAudioSetupMock } from './helpers/audioSetupMock'
+import { audioStatus, resetAudioSetupMock } from './helpers/audioSetupMock'
 import { routeOff, routeOn, resetRouteMock } from './helpers/routeMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock, sessions } from './helpers/realtimeMock'
 import { resetTranslatorMock } from './helpers/translatorMock'
 import { resetTtsMock } from './helpers/ttsMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { lastVoiceAgentOptions, resetVoiceAgentMock } from './helpers/voiceAgentMock'
+import { lastVoiceAgentOptions, resetVoiceAgentMock, voiceAgentStarts } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
 import { SpeakPlayback } from '../src/main/speak/playback'
 import type { NinjaMicWriterDiagnosticsV1 } from '../src/main/audio/NinjaMicWriterDiagnostics'
@@ -229,5 +229,26 @@ describe('G-2: 1発話・1異常ごとに戻すべき状態を持ち越さない
     publishRouteView({ kind: 'idle', inputUID: 'built-in' })
     publishRouteView({ kind: 'fault', reason: 'external_drift' })
     expect(onMessage.mock.calls.filter(([m]) => String(m).includes('通訳の音声経路'))).toHaveLength(2)
+  })
+})
+
+describe('D-9/S7-18: 同時通訳のマイク解決は、取り込み側が除外したデバイスを選ばない', () => {
+  it('既定入力がデジタル無音で除外済みのマイクなら、同時通訳は別の実マイクを直接取り込む', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    audioStatus.mockImplementation(async () => ({
+      defaultInput: 'dead',
+      defaultOutput: 'speaker',
+      devices: [
+        { uid: 'dead', name: 'USB Headset', inputs: 1, outputs: 0 },
+        { uid: 'mic', name: 'Built-in Mic', inputs: 1, outputs: 0 },
+        { uid: 'vmic', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
+      ]
+    }))
+    const { controller } = makeSpeakController()
+    controller.setCaptureHints(() => ({ deadNames: ['USB Headset'], realMicLabel: null }))
+
+    expect(await controller.startLive()).toBe(true)
+    expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', expect.anything())
   })
 })
