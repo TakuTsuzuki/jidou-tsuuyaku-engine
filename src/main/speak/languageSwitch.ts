@@ -7,6 +7,11 @@ export interface ControlledLiveResumeToken {
   readonly generation: number
 }
 
+/** 境界で live を止めた時点の同時通訳の意図。OFF・障害停止で世代が進むと stillOn は偽になる */
+export interface LiveResumeIntent {
+  stillOn(): boolean
+}
+
 export interface SpeakLanguageSwitchDependencies {
   phaseNow(): SpeakState['phase']
   waitUntilIdle(): Promise<void>
@@ -14,6 +19,8 @@ export interface SpeakLanguageSwitchDependencies {
   cancelUnsentLive(): void
   drainCommittedLive(): Promise<void>
   applySelection(activeEpoch: number): Promise<void>
+  /** S3: live を止める直前に呼ぶ。意図が OFF なら null */
+  liveIntent(): LiveResumeIntent | null
   resumeLive(): Promise<void>
 }
 
@@ -25,6 +32,8 @@ export class SpeakLanguageSwitchBoundary {
   private generation = 0
   private boundary: Promise<{ readonly wasLive: boolean }> | null = null
   private resumeToken: ControlledLiveResumeToken | null = null
+  /** 境界で控えた意図。revokeResume で捨て、resume はこれがまだ有効なときだけ live を立て直す */
+  private resumeIntent: LiveResumeIntent | null = null
 
   constructor(private readonly deps: SpeakLanguageSwitchDependencies) {}
 
@@ -63,11 +72,24 @@ export class SpeakLanguageSwitchBoundary {
   degrade(_reason: LanguageSwapDegradeReason): void {
     this.generation += 1
     this.resumeToken = null
+    this.resumeIntent = null
+  }
+
+  /**
+   * S3(監査 2026-09-24): 利用者の OFF・障害停止の後に、言語切替の完了で live を立て直さない。
+   * 選択の適用は止めない(言語は切り替える)
+   */
+  revokeResume(): void {
+    this.resumeToken = null
+    this.resumeIntent = null
   }
 
   async resume(token: ControlledLiveResumeToken | null): Promise<boolean> {
     if (!token || token !== this.resumeToken || token.generation !== this.generation) return false
     this.resumeToken = null
+    const intent = this.resumeIntent
+    this.resumeIntent = null
+    if (!intent?.stillOn()) return false
     await this.deps.resumeLive()
     return true
   }
@@ -75,6 +97,7 @@ export class SpeakLanguageSwitchBoundary {
   private async waitForBoundary(): Promise<{ readonly wasLive: boolean }> {
     const phase = this.deps.phaseNow()
     if (phase === 'live') {
+      this.resumeIntent = this.deps.liveIntent()
       this.deps.stopLiveInput()
       this.deps.cancelUnsentLive()
       await this.deps.drainCommittedLive()

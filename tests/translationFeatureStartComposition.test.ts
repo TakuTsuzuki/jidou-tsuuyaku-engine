@@ -135,7 +135,7 @@ describe('LF-16 initial feature selection', () => {
       cancelUnsentLive: vi.fn(),
       drainCommittedLive: vi.fn(async () => undefined),
       applySelection: vi.fn(async () => undefined),
-      resumeLive: vi.fn(async () => undefined)
+      liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
     })
     const runtime = new LanguageRuntimeCoordinator(owner, {
       select: (pair, mode) => createApplicationSelection(
@@ -168,13 +168,15 @@ describe('LF-16 initial feature selection', () => {
     const start = source.slice(source.indexOf('const startListening'), source.indexOf('export async function setRecording'))
     const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('void audioDeviceStatus().then(publishDeviceStatus)'))
     const simultaneous = source.slice(
-      source.indexOf('const simultaneousIntentHandler'),
+      source.indexOf('const meetingSimultaneousDependencies'),
       source.indexOf('export const runAudioSetup')
     )
     expect(start).not.toContain('prepareTranslationFeatureStart')
     expect(start).toContain('listen.setInitialCapabilitySelection(null)')
     expect(consecutive).toMatch(/prepareFeatureStart\(\s*'consecutive'/)
-    expect(simultaneous).toContain('createMeetingSimultaneousHandler({')
+    // S3: ON/OFF と障害停止は同じ effect port(会議世代・同時通訳世代の束縛)を共有する
+    expect(simultaneous).toContain('createMeetingSimultaneousHandler(meetingSimultaneousDependencies)')
+    expect(simultaneous).toContain('createMeetingSimultaneousFaultStop(meetingSimultaneousDependencies')
     expect(simultaneous).toContain('ensureMicAccess,')
     expect(simultaneous).toContain('currentMeetingGeneration: () => currentGeneration()')
     expect(simultaneous).toContain('boostSelected: boostCloudActive')

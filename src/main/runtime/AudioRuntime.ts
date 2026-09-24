@@ -40,7 +40,11 @@ import { gainListenSttAfterAec, splitListenMicFrame } from '../audio/listenMicSi
 import { resolveVirtualMicName } from '@shared/virtualMic'
 import { SpeakController } from '../speak'
 import { admitSpeechUtterance } from '../speak/utteranceAdmission'
-import { createMeetingSimultaneousHandler } from '../meetingProcessingMode'
+import {
+  createMeetingSimultaneousFaultStop,
+  createMeetingSimultaneousHandler,
+  type MeetingSimultaneousHandlerDependencies
+} from '../meetingProcessingMode'
 import { LanguageBootstrap } from '../language/LanguageBootstrap'
 import { LanguageRuntimeCoordinator } from '../language/LanguageRuntimeCoordinator'
 import { SpeakLanguageSwitchBoundary } from '../speak/languageSwitch'
@@ -302,13 +306,12 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
   // AP-114 / S-A3: 同時通訳の成立後に続けられなくなったら(経路喪失・マイク取り込み/再接続の枯渇)、
   // 意図を OFF にして live を止め、理由をスイッチの注釈に残す
   speak.setLiveLostListener((reason) => {
-    simultaneousIntent.requestOff()
-    speak.stopLive({ quiet: true }).catch((error: unknown) => {
+    // S3(監査 2026-09-24): 障害停止も利用者の OFF と同じ停止経路を通す(意図 OFF・再開許可の取消・
+    // 静かな停止・relay の Listen への格下げ)。スイッチの注釈は off の公開より前に残す(AP-103)
+    lastRouteFailureReason = reason
+    rememberSimultaneousStartFailure(new Error(reason))
+    void simultaneousFaultStop().catch((error: unknown) => {
       listen.announceMessage(`同時通訳の停止に失敗: ${(error as Error).message}`)
-    }).finally(() => {
-      lastRouteFailureReason = reason
-      rememberSimultaneousStartFailure(new Error(reason))
-      publishSimultaneousRuntime('off')
     })
   })
   // D-10: Listen の保険ウォッチドッグは speak 自身の期限(既知尺+余裕)を過ぎるまで発火しない
@@ -365,6 +368,8 @@ const preferencesToListenOptions = (): ListenOptions => {
   }
 }
 
+/** S3: 同時通訳 OFF の再開許可の取り消し先(bootLanguageRuntime で結線) */
+let languageSwitchBoundary: SpeakLanguageSwitchBoundary | null = null
 let featureLanguageBootstrap: LanguageBootstrap
 let featureLanguageRuntime: LanguageRuntimeCoordinator
 
@@ -389,8 +394,14 @@ export function bootLanguageRuntime(): void {
       await listen.setLangsLive(toListenOptions(pending))
       speak.onLangsChanged()
     },
+    // S3: 境界で live を止めた時点の意図(世代つき)。OFF・経路喪失・入力喪失は requestOff で世代を進める
+    liveIntent: () => {
+      const token = simultaneousIntent.currentToken()
+      return token ? { stillOn: () => simultaneousIntent.isCurrent(token) } : null
+    },
     resumeLive: async () => { await speak.startLive() }
   })
+  languageSwitchBoundary = switchBoundary
   const runtimeCoordinator = new LanguageRuntimeCoordinator(languageBootstrap.controller, {
     select: selectRuntimeCapability,
     prepareLocal: async (selection) => ({
@@ -1014,9 +1025,9 @@ export function bootMicSession(): void {
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})
 }
 
-const simultaneousIntentHandler = createMeetingSimultaneousHandler({
+const meetingSimultaneousDependencies: MeetingSimultaneousHandlerDependencies = {
   authority: simultaneousIntent,
-  clearResumeAuthorization: () => undefined,
+  clearResumeAuthorization: () => languageSwitchBoundary?.revokeResume(),
   ensureMicAccess,
   currentMeetingGeneration: () => currentGeneration(),
   boostSelected: boostCloudActive,
@@ -1051,7 +1062,9 @@ const simultaneousIntentHandler = createMeetingSimultaneousHandler({
   },
   publishState: publishSimultaneousRuntime,
   reportStartFailure: rememberSimultaneousStartFailure
-})
+}
+const simultaneousIntentHandler = createMeetingSimultaneousHandler(meetingSimultaneousDependencies)
+const simultaneousFaultStop = createMeetingSimultaneousFaultStop(meetingSimultaneousDependencies, () => speak.stopLive({ quiet: true }))
 
 /** IPC SPEAK_LIVE body. */
 export async function speakLive(on: unknown): Promise<void> {

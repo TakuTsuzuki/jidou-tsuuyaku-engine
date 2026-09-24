@@ -46,7 +46,7 @@ it.each([
           appliedPairs.push(activePair)
         }
       },
-      resumeLive: async () => {}
+      liveIntent: () => ({ stillOn: () => true }), resumeLive: async () => {}
     }),
     setCloudAttempt: async () => true,
     log: () => {},

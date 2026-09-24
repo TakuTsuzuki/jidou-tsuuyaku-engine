@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   coordinateMeetingModeSelection,
   coordinateSimultaneousIntent,
+  createMeetingSimultaneousFaultStop,
   createMeetingSimultaneousHandler,
   createSimultaneousIntentHandler,
   mayAutoResumeSimultaneous,
@@ -457,6 +458,59 @@ describe('高性能モードの停止境界', () => {
     expect(dependencies.startLive).toHaveBeenCalledTimes(1)
     expect(dependencies.stopLive).toHaveBeenCalledTimes(1)
     expect(dependencies.clearResumeAuthorization).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('S3(監査 2026-09-24): 障害で止まった同時通訳も、利用者の OFF と同じ経路で relay を Listen へ戻す', () => {
+  const faultFixture = (order: string[], overrides: { shouldDowngradeToListen?: () => boolean; prepareListenResult?: boolean } = {}) => {
+    const authority = new SimultaneousIntentAuthority()
+    authority.requestOn()
+    const stopLive = vi.fn(async () => { order.push('stop-loud') })
+    const deps = {
+      authority,
+      clearResumeAuthorization: vi.fn(() => order.push('clear-resume')),
+      ensureMicAccess: vi.fn().mockResolvedValue(true),
+      currentMeetingGeneration: () => 4,
+      boostSelected: () => true,
+      prepareFeature: vi.fn(async (feature: string) => { order.push(`prepare:${feature}`); return overrides.prepareListenResult ?? true }),
+      startLive: vi.fn().mockResolvedValue(true),
+      stopLive,
+      shouldDowngradeToListen: overrides.shouldDowngradeToListen ?? (() => true),
+      deactivateCloudForLocal: vi.fn(async () => { order.push('deactivate-cloud') }),
+      applyEffectiveLocal: vi.fn(async () => { order.push('apply-local') }),
+      publishState: vi.fn((state: string) => order.push(`publish:${state}`))
+    }
+    return { authority, deps, stopLive }
+  }
+
+  it('意図を同期に OFF にし、再開許可を取り消し、静かに止めてから Listen lane を張り直して off を公開する', async () => {
+    const order: string[] = []
+    const { authority, deps, stopLive } = faultFixture(order)
+    const faultStop = createMeetingSimultaneousFaultStop(deps, async () => { order.push('stop-quiet') })
+
+    const stopping = faultStop()
+    expect(authority.currentToken()).toBeNull() // 再接続・言語切替の再開より先に意図を落とす
+    await stopping
+
+    expect(order).toEqual(['clear-resume', 'publish:stopping', 'stop-quiet', 'prepare:listen', 'publish:off'])
+    expect(stopLive).not.toHaveBeenCalled()
+  })
+
+  it('Listen lane を張り直せなければ、OFF と同じく端末内へ縮退して失敗を返す', async () => {
+    const order: string[] = []
+    const { deps } = faultFixture(order, { prepareListenResult: false })
+    const faultStop = createMeetingSimultaneousFaultStop(deps, async () => { order.push('stop-quiet') })
+
+    await expect(faultStop()).rejects.toThrow('simultaneous_listen_downgrade_failed')
+    expect(order).toEqual(['clear-resume', 'publish:stopping', 'stop-quiet', 'prepare:listen', 'deactivate-cloud', 'apply-local'])
+  })
+
+  it('本番の結線: live 喪失の購読は障害停止の共通経路を通る(意図 OFF と停止だけの近道を持たない)', () => {
+    const source = readFileSync(join(process.cwd(), 'src/main/runtime/AudioRuntime.ts'), 'utf8')
+    const listener = source.slice(source.indexOf('speak.setLiveLostListener('), source.indexOf('speak.setLiveLostListener(') + 900)
+    expect(listener).toContain('simultaneousFaultStop()')
+    expect(listener).not.toContain('simultaneousIntent.requestOff()')
+    expect(source).toMatch(/createMeetingSimultaneousFaultStop\(meetingSimultaneousDependencies,\s*\(\)\s*=>\s*speak\.stopLive\(\{ quiet: true \}\)\)/)
   })
 })
 

@@ -310,33 +310,54 @@ export function createMeetingSimultaneousHandler(
   dependencies: MeetingSimultaneousHandlerDependencies
 ): (value: unknown) => Promise<void> {
   return async (value) => {
-    const meetingGeneration = dependencies.currentMeetingGeneration()
-    const requestStillAuthorized = (): boolean => (
-      meetingGeneration === dependencies.currentMeetingGeneration() &&
-      dependencies.boostSelected()
-    )
-    const scopedHandler = createSimultaneousIntentHandler({
-      authority: dependencies.authority,
-      requestStillAuthorized,
-      clearResumeAuthorization: dependencies.clearResumeAuthorization,
-      ensureMicAccess: dependencies.ensureMicAccess,
-      prepareSimultaneous: (stillAuthorized) =>
-        dependencies.prepareFeature('simultaneous', 'cloud', stillAuthorized),
-      startLive: dependencies.startLive,
-      stopLive: dependencies.stopLive,
-      shouldDowngradeToListen: dependencies.shouldDowngradeToListen,
-      prepareListen: (stillAuthorized) =>
-        dependencies.prepareFeature('listen', 'cloud', stillAuthorized),
-      degradeToLocal: async (stillAuthorized) => {
-        if (!stillAuthorized()) return
-        await dependencies.deactivateCloudForLocal(stillAuthorized)
-        if (!stillAuthorized()) return
-        await dependencies.applyEffectiveLocal()
-      },
-      publishState: dependencies.publishState,
-      reportStartFailure: dependencies.reportStartFailure
-    })
-    await scopedHandler(value)
+    await createSimultaneousIntentHandler(meetingScopedDependencies(dependencies))(value)
+  }
+}
+
+/**
+ * S3(監査 2026-09-24): 経路喪失・入力喪失・再接続の枯渇で live が止まったときも、利用者の OFF と同じ
+ * 停止経路を通す(意図 OFF・再開許可の取消・停止・relay の Listen への格下げ)。停止の文言だけ抑止する
+ * (理由は検知側が既に告げている)。旧経路は意図を OFF にして止めるだけで、relay を同時通訳の
+ * lane(課金)に固定したまま残していた
+ */
+export function createMeetingSimultaneousFaultStop(
+  dependencies: MeetingSimultaneousHandlerDependencies,
+  stopLiveQuietly: () => Promise<void>
+): () => Promise<void> {
+  return async () => {
+    await coordinateSimultaneousIntent(false, { ...meetingScopedDependencies(dependencies), stopLive: stopLiveQuietly })
+  }
+}
+
+/** 同時通訳世代と会議世代を全 cloud effect へ束縛した effect port(ON/OFF/障害停止で共有) */
+function meetingScopedDependencies(
+  dependencies: MeetingSimultaneousHandlerDependencies
+): SimultaneousIntentDependencies {
+  const meetingGeneration = dependencies.currentMeetingGeneration()
+  const requestStillAuthorized = (): boolean => (
+    meetingGeneration === dependencies.currentMeetingGeneration() &&
+    dependencies.boostSelected()
+  )
+  return {
+    authority: dependencies.authority,
+    requestStillAuthorized,
+    clearResumeAuthorization: dependencies.clearResumeAuthorization,
+    ensureMicAccess: dependencies.ensureMicAccess,
+    prepareSimultaneous: (stillAuthorized) =>
+      dependencies.prepareFeature('simultaneous', 'cloud', stillAuthorized),
+    startLive: dependencies.startLive,
+    stopLive: dependencies.stopLive,
+    shouldDowngradeToListen: dependencies.shouldDowngradeToListen,
+    prepareListen: (stillAuthorized) =>
+      dependencies.prepareFeature('listen', 'cloud', stillAuthorized),
+    degradeToLocal: async (stillAuthorized) => {
+      if (!stillAuthorized()) return
+      await dependencies.deactivateCloudForLocal(stillAuthorized)
+      if (!stillAuthorized()) return
+      await dependencies.applyEffectiveLocal()
+    },
+    publishState: dependencies.publishState,
+    reportStartFailure: dependencies.reportStartFailure
   }
 }
 

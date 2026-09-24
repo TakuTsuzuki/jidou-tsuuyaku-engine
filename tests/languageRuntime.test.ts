@@ -50,7 +50,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
         cancelUnsentLive: vi.fn(),
         drainCommittedLive: async () => undefined,
         applySelection: async () => { calls.push('audio-runtime') },
-        resumeLive: vi.fn(async () => undefined)
+        liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: async () => { calls.push('provider'); return true },
       log: vi.fn(),
@@ -76,7 +76,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       }),
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: async () => { calls.push('resume') }
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: async () => { calls.push('resume') }
       }),
       setCloudAttempt: async (attempt) => { calls.push(`cloud:${attempt?.activeEpoch ?? 'none'}`); return false },
       log: (change) => calls.push(`log:${change.stage}:${change.activeEpoch}`),
@@ -103,7 +103,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       },
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: async (attempt) => { if (attempt) attempts.push(attempt.activeEpoch); return false },
       log: vi.fn(), publish: vi.fn()
@@ -129,7 +129,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
     const resume = vi.fn(async () => undefined)
     const boundary = new SpeakLanguageSwitchBoundary({
       phaseNow: () => 'live', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-      drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: resume
+      drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: resume
     })
     const runtime = new LanguageRuntimeCoordinator(owner, {
       select: (pair, mode) => createApplicationSelection(pair, mode, 'relay', { local: true, cloud: 'relay' }, catalogFixture),
@@ -160,7 +160,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       prepareLocal: prepare,
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: cloud, log: vi.fn(), publish: vi.fn()
     })
@@ -181,7 +181,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       prepareLocal: vi.fn(),
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: cloud,
       log: vi.fn(),
@@ -212,7 +212,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       prepareLocal: vi.fn(),
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: cloud,
       log: vi.fn(),
@@ -240,7 +240,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
     const publish = vi.fn()
     const boundary = new SpeakLanguageSwitchBoundary({
       phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-      drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+      drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
     })
     const degrade = vi.spyOn(boundary, 'degrade')
     const cloud = vi.fn(() => closed.promise.then(() => false))
@@ -286,7 +286,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       prepareLocal: vi.fn(),
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: vi.fn(async () => undefined)
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: vi.fn(async () => false), log: vi.fn(), publish: vi.fn()
     })

@@ -56,7 +56,7 @@ it('LF-16 cancels first preparation without publishing its late resource and can
     boundary: new SpeakLanguageSwitchBoundary({
       phaseNow: () => 'idle', waitUntilIdle: async () => {},
       stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-      drainCommittedLive: async () => {}, applySelection: async () => {}, resumeLive: async () => {}
+      drainCommittedLive: async () => {}, applySelection: async () => {}, liveIntent: () => ({ stillOn: () => true }), resumeLive: async () => {}
     }),
     setCloudAttempt: async () => true, log: () => {}, publish: () => {}
   })

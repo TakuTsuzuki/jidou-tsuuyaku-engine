@@ -36,7 +36,7 @@ function listenOnlyRuntime(
       cancelUnsentLive: vi.fn(),
       drainCommittedLive: vi.fn(async () => undefined),
       applySelection: vi.fn(async () => undefined),
-      resumeLive: vi.fn(async () => undefined)
+      liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
     }),
     setCloudAttempt: vi.fn(async () => true),
     log: vi.fn(),
@@ -126,7 +126,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
         cancelUnsentLive: vi.fn(),
         drainCommittedLive: vi.fn(async () => undefined),
         applySelection: vi.fn(async () => undefined),
-        resumeLive: vi.fn(async () => undefined)
+        liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt,
       log: vi.fn(),
@@ -161,7 +161,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
         cancelUnsentLive: vi.fn(),
         drainCommittedLive: vi.fn(async () => undefined),
         applySelection: vi.fn(async () => undefined),
-        resumeLive: vi.fn(async () => undefined)
+        liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: vi.fn(async (attempt) => {
         cloud = attempt
@@ -207,7 +207,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
         cancelUnsentLive: vi.fn(),
         drainCommittedLive: vi.fn(async () => undefined),
         applySelection,
-        resumeLive: vi.fn(async () => undefined)
+        liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: vi.fn(async () => true),
       log: vi.fn(),
@@ -255,7 +255,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
           const pending = owner.snapshot.pending
           if (pending && pending.activeEpoch === epoch) listenPairs.push(pending.pair)
         }),
-        resumeLive: vi.fn(async () => { effects.push('live:resume') })
+        liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => { effects.push('live:resume') })
       }),
       setCloudAttempt: vi.fn(async (attempt) => {
         // Commercial relay owner publishes the logical attempt synchronously,
@@ -334,7 +334,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
         cancelUnsentLive: vi.fn(),
         drainCommittedLive: vi.fn(async () => undefined),
         applySelection: vi.fn(async () => undefined),
-        resumeLive: vi.fn(async () => undefined)
+        liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
       }),
       setCloudAttempt: vi.fn(async (attempt) => {
         cloudAttempts.push(attempt?.pair.meetingLanguage ?? null)
@@ -429,7 +429,7 @@ describe('Language Settings V2 Phase 6 / LF-16 runtime pair transition', () => {
       cancelUnsentLive: vi.fn(),
       drainCommittedLive: vi.fn(async () => undefined),
       applySelection: vi.fn(async () => undefined),
-      resumeLive: vi.fn(async () => undefined)
+      liveIntent: () => ({ stillOn: () => true }), resumeLive: vi.fn(async () => undefined)
     })
     const published: string[] = []
     const runtime = new LanguageRuntimeCoordinator(owner, {
