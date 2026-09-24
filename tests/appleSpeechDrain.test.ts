@@ -26,7 +26,7 @@ it.each(['exit-before-stdio', 'fast-error-before-accurate'])('review: drains acc
   const received: string[] = []
   const session = await new AppleSpeechStt({helperSrc:'source', helperBin:'helper', label:'Apple',
     locales:{en:'en-US'}, readyTimeoutMs:8000, probeTimeoutMs:5000, assetTimeoutMs:600000})
-    .start({language:'en', onEvent:event=>{ if(event.isFinal) received.push(event.text) },
+    .start({sampleRate:16000,language:'en', onEvent:event=>{ if(event.isFinal) received.push(event.text) },
       onError:()=>received.push('error')})
   child.stdout.write('{"type":"partial","stream":"fast","text":"Wrong.","startMs":0,"endMs":1000}\n')
   const closing = session.close()

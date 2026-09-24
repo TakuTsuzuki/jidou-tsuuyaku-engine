@@ -263,7 +263,7 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     h.controller.setListening(true)
     await flush()
     // 50msフレーム×200=10秒のデジタル無音
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming)
     await flush()
     expect(h.feed.start).toHaveBeenLastCalledWith('MacBook Proのマイク', false)
     expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('無音'))).toBe(true)
@@ -278,18 +278,18 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(1)
 
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame()) // 1窓: 別マイクへ
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming) // 1窓: 別マイクへ
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(2)
     expect(onCaptureBlocked).not.toHaveBeenCalled()
 
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame()) // 2窓: 全滅=アプリ側の疑い
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming) // 2窓: 全滅=アプリ側の疑い
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(3) // 固着せず張り替えは続く
     expect(onCaptureBlocked).toHaveBeenCalledWith({ status: 'granted', device: expect.any(String) })
     expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('マイク'))).toBe(true)
 
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame()) // 3窓目も再試行する
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming) // 3窓目も再試行する
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(4)
   })
@@ -299,9 +299,9 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     const h = makeHarness({ micAuthStatus: () => 'denied', onCaptureBlocked })
     h.controller.setListening(true)
     await flush()
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming)
     await flush() // 張り替え待ち(running=falseの間のフレームは捨てられる)
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming)
     await flush()
     expect(onCaptureBlocked).toHaveBeenCalledWith({ status: 'denied', device: expect.any(String) })
     expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('denied'))).toBe(true)
@@ -311,9 +311,9 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     const h = makeHarness({ micAuthStatus: () => 'granted' })
     h.controller.setListening(true)
     await flush()
-    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame())
+    for (let i = 0; i < 200; i++) h.handlers().onFrame(silentFrame(), firstTiming)
     await flush()
-    h.handlers().onFrame(voicedFrame())
+    h.handlers().onFrame(voicedFrame(), firstTiming)
     expect(h.onMessage.mock.calls.some(([m]) => String(m).includes('回復'))).toBe(true)
   })
 
@@ -321,9 +321,9 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     const h = makeHarness()
     h.controller.setListening(true)
     await flush()
-    for (let i = 0; i < 190; i++) h.handlers().onFrame(silentFrame())
-    h.handlers().onFrame(voicedFrame())
-    for (let i = 0; i < 190; i++) h.handlers().onFrame(silentFrame())
+    for (let i = 0; i < 190; i++) h.handlers().onFrame(silentFrame(), firstTiming)
+    h.handlers().onFrame(voicedFrame(), firstTiming)
+    for (let i = 0; i < 190; i++) h.handlers().onFrame(silentFrame(), firstTiming)
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(1)
   })
@@ -349,7 +349,7 @@ describe('S33-4a MicSessionController(取込区間の状態機械)', () => {
     h.controller.setListening(true)
     await flush()
     expect(h.feed.start).toHaveBeenCalledWith('NinjaMic 16ch', false)
-    for (let i = 0; i < 400; i++) h.handlers().onFrame(silentFrame())
+    for (let i = 0; i < 400; i++) h.handlers().onFrame(silentFrame(), firstTiming)
     await flush()
     expect(h.feed.start).toHaveBeenCalledTimes(1)
   })

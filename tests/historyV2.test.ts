@@ -36,12 +36,12 @@ const meetingMeta = (initialSelection?: EpochPair): MeetingMeta => ({
     : {})
 })
 
-const event = (seq: number, meta: Record<string, unknown>): SegmentEvent => ({
+const event = (seq: number, meta: object): SegmentEvent => ({
   v: 1,
   seq,
   at: seq * 10,
   kind: 'meta',
-  meta
+  meta: { ...meta }
 })
 
 describe('S11-8 capability history v2', () => {

@@ -71,12 +71,12 @@ describe('T104 Phase D main-owned runtime transaction', () => {
     const runtime = new LanguageRuntimeCoordinator(owner, {
       select: (pair, mode) => createApplicationSelection(pair, mode, 'relay', { local: true, cloud: 'relay' }, catalogFixture),
       prepareLocal: async (selection) => ({
-        publish: async () => calls.push(`local:${selection.activeEpoch}`),
-        close: async () => calls.push(`close:${selection.activeEpoch}`)
+        publish: async () => { calls.push(`local:${selection.activeEpoch}`) },
+        close: async () => { calls.push(`close:${selection.activeEpoch}`) }
       }),
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),
-        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: async () => calls.push('resume')
+        drainCommittedLive: async () => undefined, applySelection: async () => undefined, resumeLive: async () => { calls.push('resume') }
       }),
       setCloudAttempt: async (attempt) => { calls.push(`cloud:${attempt?.activeEpoch ?? 'none'}`); return false },
       log: (change) => calls.push(`log:${change.stage}:${change.activeEpoch}`),
@@ -99,7 +99,7 @@ describe('T104 Phase D main-owned runtime transaction', () => {
       select: (pair, mode) => createApplicationSelection(pair, mode, 'relay', { local: true, cloud: 'relay' }, catalogFixture),
       prepareLocal: async (selection) => {
         await new Promise<void>((resolve) => releases.set(selection.activeEpoch, resolve))
-        return { publish: async () => published.push(selection.activeEpoch), close: async () => undefined }
+        return { publish: async () => { published.push(selection.activeEpoch) }, close: async () => undefined }
       },
       boundary: new SpeakLanguageSwitchBoundary({
         phaseNow: () => 'idle', waitUntilIdle: async () => undefined, stopLiveInput: vi.fn(), cancelUnsentLive: vi.fn(),

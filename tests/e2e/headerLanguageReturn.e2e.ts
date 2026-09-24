@@ -94,7 +94,7 @@ async function captureEdition(edition: Edition): Promise<Map<string, Capture>> {
     for (const variant of variants) {
       await page.setViewportSize({ width: variant.width, height: variant.height })
       await page.emulateMedia({ colorScheme: variant.colorScheme, reducedMotion: 'reduce' })
-      await setWindowZoom(app, 'zoom' in variant ? variant.zoom : 1)
+      await setWindowZoom(app, variant.zoom ?? 1)
       await expect(header).toBeVisible()
       await expect(meeting).toBeVisible()
       await expect(mine).toBeVisible()

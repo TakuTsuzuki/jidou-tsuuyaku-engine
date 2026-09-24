@@ -86,8 +86,8 @@ import { getCloudHealth } from '../../src/main/cloudHealth'
 import { setOpenAiCredentialAccessBlocked, setStoredOpenAiApiKey } from '../../src/main/credentials'
 
 // ---- 構成(P1: 静的つまみは枝にしない) --------------------------------------------------
-interface Config { id: string; llm: LlmPlanKnob; stt: 'ok' | 'fail'; net: 'ok' | 'fail'; pair: { meetingLang: string; myLang: string } }
-const APPLE_PAIR = { meetingLang: 'en', myLang: 'ja' }
+interface Config { id: string; llm: LlmPlanKnob; stt: 'ok' | 'fail'; net: 'ok' | 'fail'; pair: import('../../src/shared/types').ListenOptions }
+const APPLE_PAIR = { meetingLang: 'en' as const, myLang: 'ja' as const }
 const CONFIGS: Config[] = [
   { id: 'base(llm=cloud,stt=ok,net=ok)', llm: 'cloud', stt: 'ok', net: 'ok', pair: APPLE_PAIR },
   { id: 'llm=delayed(AP-97 の型)', llm: 'delayed', stt: 'ok', net: 'ok', pair: APPLE_PAIR },

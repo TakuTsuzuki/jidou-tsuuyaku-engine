@@ -1,3 +1,4 @@
+import { localProcessing } from '../src/shared/processingState'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -75,7 +76,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     sttEngine: listening ? 'test-stt' : '-',
     sttReady: listening,
     translatorReady: false,
-    processingMode: 'local'
+    processingState: localProcessing({ kind: 'checking' })
   })
 
   it('production handlerと同じownerでpermission→meeting/journal+STT→tapの順を守る', async () => {

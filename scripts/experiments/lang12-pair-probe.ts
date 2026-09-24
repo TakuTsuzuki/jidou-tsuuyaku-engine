@@ -17,7 +17,8 @@ import {
   decideLocalSttEngine,
   probeAppleSpeechReadiness
 } from '../../src/main/pipeline/stt/appleSpeech'
-import { LocalWhisperStt, stopWhisperServer } from '../../src/main/pipeline/stt/localWhisper'
+import { LocalWhisperStt, stopWhisperServer } from '../../experimental/whisper/localWhisper'
+import { whisperConfig } from '../../experimental/whisper/config'
 import { OpenAiRealtimeStt } from '../../src/main/pipeline/stt/openaiSpeech'
 import type { SttEvent, SttProvider } from '../../src/main/pipeline/stt/SttProvider'
 import { AppleTranslator, probeApplePairReadiness } from '../../src/main/pipeline/translate/appleMt'
@@ -105,8 +106,8 @@ async function runPair(lang: Probe, route: Route, appleMt: AppleTranslator, clou
     const engine = decideLocalSttEngine({ engine: 'auto', language: wire, appleReadiness: appleStt })
     provider = engine === 'appleSpeech'
       ? new AppleSpeechStt(config.appleStt)
-      : new LocalWhisperStt(config.localWhisper)
-    sttEngine = engine === 'appleSpeech' ? 'apple-speech' : config.localWhisper.label
+      : new LocalWhisperStt(whisperConfig)
+    sttEngine = engine === 'appleSpeech' ? 'apple-speech' : whisperConfig.label
   }
   console.log(`\n=== ${lang}->ja route=${route} stt=${sttEngine} appleStt=${appleStt} appleMt=${appleMtReadiness}`)
 

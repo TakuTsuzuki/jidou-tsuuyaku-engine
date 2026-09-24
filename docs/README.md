@@ -138,3 +138,5 @@ updated: 2026-09-21
 - [設定と違う言語の発話と並走言語の実測](runlogs/RUNLOG-DUAL-LOCALE-STT-2026-09-23.md): AP-109 の経緯(Whisper迂回→Apple固定)、Apple認識の確信度・途中確定で語が落ちる実測、S62-5の結果と残件。
 
 - [T141 翻訳品質ベンチマーク](briefs/T141-translate-quality-benchmark.md) — 過去の作業指示。再開時は現行仕様・TASKSを確認する。
+
+- [テスト・スクリプトの型検査拡大](runlogs/RUNLOG-TYPECHECK-TESTS-2026-09-24.md): 型修正と残る意味・契約の不一致、変更前後の検証結果（未完了）。

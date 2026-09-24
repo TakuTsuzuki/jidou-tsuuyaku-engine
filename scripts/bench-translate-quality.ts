@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     const readiness = await probeApplePairReadiness(config.appleMt, PRODUCT_TO_LANG[src] as never, PRODUCT_TO_LANG[dst] as never)
     if (readiness !== 'installed') { skipped.push(`${direction} (apple pair ${readiness}; prepare it in Settings > 言語 first)`); continue }
     for (const [index, source] of SOURCES[src].entries()) {
-      for (const engine of (appleOnly ? ['apple'] : ['apple', 'openai']) as const) {
+      for (const engine of (appleOnly ? ['apple'] as const : ['apple', 'openai'] as const)) {
         const translator = engine === 'apple' ? apple : llm
         const started = Date.now(); let first: number | null = null; let output = ''
         try {

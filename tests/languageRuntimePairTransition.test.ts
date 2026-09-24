@@ -48,7 +48,7 @@ function listenOnlyRuntime(
 describe('S11-1/S11-2 listen-only saved pair transition', () => {
   it('applies a saved pair to an active Listen session without reserving an interpretation epoch', async () => {
     const owner = controller()
-    const applied: Array<{ readonly myLanguage: string; readonly meetingLanguage: string }> = []
+    const applied: Array<{ readonly myLanguage: string; readonly meetingLanguage: string | null }> = []
     const runtime = listenOnlyRuntime(owner, {
       isRunning: () => true,
       applyPair: async (pair) => { applied.push(pair) }
@@ -62,7 +62,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
 
   it('applies a pair containing zh-Hans to an active Listen-only session', async () => {
     const owner = controller()
-    let applied: { readonly myLanguage: string; readonly meetingLanguage: string } | null = null
+    let applied: { readonly myLanguage: string; readonly meetingLanguage: string | null } | null = null
     const runtime = listenOnlyRuntime(owner, {
       isRunning: () => true,
       applyPair: async (pair) => { applied = pair }
@@ -86,9 +86,9 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
 
   it('keeps the last saved pair when active Listen-only updates finish out of order', async () => {
     const owner = controller()
-    let releaseFirst: (() => void) | null = null
+    let releaseFirst: (() => void) | undefined
     const firstBlocked = new Promise<void>((resolve) => { releaseFirst = resolve })
-    let activePair = { myLanguage: 'ja', meetingLanguage: 'en' }
+    let activePair: { myLanguage: string; meetingLanguage: string | null } = { myLanguage: 'ja', meetingLanguage: 'en' }
     const runtime = listenOnlyRuntime(owner, {
       isRunning: () => true,
       applyPair: async (pair) => {
@@ -253,7 +253,7 @@ describe('S11-1/S11-2 listen-only saved pair transition', () => {
         applySelection: vi.fn(async (epoch) => {
           effects.push(`selection:${epoch}`)
           const pending = owner.snapshot.pending
-          if (pending?.activeEpoch === epoch) listenPairs.push(pending.pair)
+          if (pending && pending.activeEpoch === epoch) listenPairs.push(pending.pair)
         }),
         resumeLive: vi.fn(async () => { effects.push('live:resume') })
       }),
@@ -420,7 +420,7 @@ describe('Language Settings V2 Phase 6 / LF-16 runtime pair transition', () => {
   it('keeps the old pair through an active phrase boundary and applies only the newest saved pair', async () => {
     const owner = controller()
     owner.setCommittedForPhaseBoundary(selection('en'), 1)
-    let releaseBoundary: (() => void) | null = null
+    let releaseBoundary: (() => void) | undefined
     const boundaryWait = new Promise<void>((resolve) => { releaseBoundary = resolve })
     const boundary = new SpeakLanguageSwitchBoundary({
       phaseNow: () => 'recording',
@@ -435,7 +435,7 @@ describe('Language Settings V2 Phase 6 / LF-16 runtime pair transition', () => {
     const runtime = new LanguageRuntimeCoordinator(owner, {
       select: () => { throw new Error('legacy_select_must_not_drive_lf16') },
       prepareLocal: async (next) => ({
-        publish: async () => published.push(next.pair.meetingLanguage),
+        publish: async () => { published.push(next.pair.meetingLanguage) },
         close: async () => undefined
       }),
       boundary,

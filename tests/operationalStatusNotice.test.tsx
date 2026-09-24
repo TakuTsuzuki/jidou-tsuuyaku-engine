@@ -1,3 +1,4 @@
+import { localProcessing } from '../src/shared/processingState'
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppStatus } from '@shared/types'
@@ -10,7 +11,7 @@ const base: AppStatus = {
   sttEngine: 'test',
   sttReady: true,
   translatorReady: true,
-  processingMode: 'local'
+  processingState: localProcessing({ kind: 'checking' })
 }
 
 describe('operational status notice', () => {

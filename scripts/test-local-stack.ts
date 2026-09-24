@@ -34,7 +34,7 @@ async function main(): Promise<void> {
     }
 
     // S30-1: 議事録・整形レーン(Apple Foundation Models)
-    const llm = await getLlm(true)
+    const llm = await getLlm('minutes', true)
     if (!llm) throw new Error('Apple Intelligenceを利用できません(システム設定で有効化を確認)')
     console.log(`LLM: ${llm.label}`)
     const res = (await llm.client.chat.completions.create({

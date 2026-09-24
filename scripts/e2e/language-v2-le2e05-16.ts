@@ -26,8 +26,8 @@ function sha(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-function cleanRuntimeEnv(): NodeJS.ProcessEnv {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+function cleanRuntimeEnv(): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined).filter(([name]) =>
     !forbiddenFixtureNames.includes(name as typeof forbiddenFixtureNames[number]) &&
     !/(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/iu.test(name)))
   return { ...env, NODE_ENV: 'production', JIDO_PROCESSING_MODE: 'local', JIDO_STT_ENGINE: 'localWhisper' }

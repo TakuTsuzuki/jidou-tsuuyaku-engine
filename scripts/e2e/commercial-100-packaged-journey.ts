@@ -169,7 +169,7 @@ function assertPackagedBytes(): {
   if (!existsSync(testHostExecutable) || !existsSync(asarPath)) {
     throw new Error(`packaged Commercial app is missing: ${appPath}`)
   }
-  const entries = listPackage(asarPath)
+  const entries = listPackage(asarPath, { isPack: false })
   for (const required of [
     '/out/main/index.js',
     '/out/preload/index.js',

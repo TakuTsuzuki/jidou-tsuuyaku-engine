@@ -41,7 +41,7 @@ function installCockpit(initial: LanguagePreferencesSnapshot, execute = vi.fn())
   execute: typeof execute
   push(next: LanguagePreferencesSnapshot): void
 } {
-  let listener: ((value: unknown) => void) | null = null
+  let listener: ((value: unknown) => void) | undefined
   Object.defineProperty(window, 'cockpit', {
     configurable: true,
     value: {
@@ -59,7 +59,7 @@ function installCockpit(initial: LanguagePreferencesSnapshot, execute = vi.fn())
       }),
       on: vi.fn((channel: string, callback: (value: unknown) => void) => {
         if (channel === 'language:preferences:snapshot') listener = callback
-        return () => { listener = null }
+        return () => { listener = undefined }
       })
     }
   })
@@ -110,7 +110,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
 
   it('keeps a newer pushed revision when the initial snapshot resolves late', async () => {
     let resolveSnapshot!: (value: { ok: true; snapshot: LanguagePreferencesSnapshot }) => void
-    let listener: ((value: unknown) => void) | null = null
+    let listener: ((value: unknown) => void) | undefined
     Object.defineProperty(window, 'cockpit', {
       configurable: true,
       value: {
@@ -118,7 +118,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
         languagePreferencesCommand: vi.fn(),
         on: vi.fn((_channel: string, callback: (value: unknown) => void) => {
           listener = callback
-          return () => { listener = null }
+          return () => { listener = undefined }
         })
       }
     })

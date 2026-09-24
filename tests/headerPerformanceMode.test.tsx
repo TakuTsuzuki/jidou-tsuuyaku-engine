@@ -51,6 +51,7 @@ const status = (processingState: MeetingProcessingState): AppStatus => ({
 })
 
 const props = {
+  ticketLabel: null,
   speakPhase: 'idle' as const,
   sidebarVisible: true,
   rightVisible: true,

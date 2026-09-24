@@ -85,7 +85,7 @@ describe('再設計した設定画面', () => {
 
     await user.click(await screen.findByRole('checkbox', { name: /クラウド利用前に確認/u }))
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ confirmBeforeBoost: false }))
-    expect(screen.queryByRole('button', { name: '保存', exact: true })).toBeNull()
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
     expect(await screen.findByText('保存済み')).toBeVisible()
   })
 
@@ -104,7 +104,7 @@ describe('再設計した設定画面', () => {
     await screen.findByText('キーを押してください。Escで中止します。')
     fireEvent.keyDown(window, { code: 'KeyK', key: 'k', metaKey: true })
     fireEvent.keyUp(window, { code: 'KeyK', key: 'k' })
-    await user.click(await screen.findByRole('button', { name: '保存', exact: true }))
+    await user.click(await screen.findByRole('button', { name: '保存' }))
     await waitFor(() => expect(setShortcut).toHaveBeenCalledWith('meeting', { kind: 'key', code: 'KeyK', modifiers: ['command'] }))
     expect(inspect).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()

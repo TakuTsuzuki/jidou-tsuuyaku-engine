@@ -23,7 +23,7 @@ it('S62-3 shows volatile text immediately and finalizes only on native final or 
   const onEvent = vi.fn()
   const provider = new AppleSpeechStt({helperSrc:'source',helperBin:'helper',label:'Apple',locales:{ja:'ja-JP'},
     readyTimeoutMs:8000,probeTimeoutMs:5000,assetTimeoutMs:600000,stability:{stabilityMs:350,minimumTextLength:4,minimumRangeMs:400}} as never)
-  const session = await provider.start({language:'ja',onEvent,onError:vi.fn()})
+  const session = await provider.start({sampleRate:16000,language:'ja',onEvent,onError:vi.fn()})
   child.stdout.write('{"type":"partial","stream":"fast","text":"予算は十万円","startMs":0,"endMs":900}\n')
   expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({text:'予算は十万円',isFinal:false}))
   await vi.advanceTimersByTimeAsync(1000)
@@ -31,7 +31,7 @@ it('S62-3 shows volatile text immediately and finalizes only on native final or 
   child.stdout.write('{"type":"final","stream":"fast","text":"予算は十万円","startMs":0,"endMs":1500}\n')
   child.stdout.write('{"type":"final","stream":"accurate","text":"予算は百万円です。","startMs":0,"endMs":1500}\n')
   expect(onEvent).toHaveBeenLastCalledWith(expect.objectContaining({text:'予算は百万円です。',isFinal:true}))
-  session.flush()
+  session.flush!() // AppleSpeech sessions implement flush; the provider interface also permits non-flushable sessions.
   expect(Buffer.concat(controls).toString()).toBe('{"type":"finalize"}\n')
 })
 
@@ -51,7 +51,7 @@ it.each(['error', 'complete', 'exit', 'close-timeout'])('S62-3 retains accurate 
   const received: string[] = []
   const session = await new AppleSpeechStt({helperSrc:'source',helperBin:'helper',label:'Apple',
     locales:{en:'en-US'},readyTimeoutMs:8000,probeTimeoutMs:5000,assetTimeoutMs:600000})
-    .start({language:'en',onEvent:event=>{if(event.isFinal)received.push(event.text)},onError:()=>received.push('error')})
+    .start({sampleRate:16000,language:'en',onEvent:event=>{if(event.isFinal)received.push(event.text)},onError:()=>received.push('error')})
   child.stdout.write('{"type":"partial","stream":"fast","text":"Wrong. Next.","startMs":0,"endMs":2000}\n')
   child.stdout.write('{"type":"final","stream":"accurate","text":"Correct.","startMs":0,"endMs":1000,"contentEndMs":900}\n')
   expect(received).toEqual([])

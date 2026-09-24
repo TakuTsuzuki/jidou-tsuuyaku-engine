@@ -11,9 +11,10 @@ describe('Apple-only current release', () => {
   expect(SELECTABLE_LANGUAGE_IDS).toEqual(['en','ja','zh-Hans','ko','es','fr','de','pt-BR'])
   expect(CORE_LANGUAGE_IDS).toContain('vi')
  })
+ // Deliberately test rejection of runtime input outside the selectable language contract.
  it.each(['vi','id','hi','ar','auto'])('rejects %s before starting a recognizer', async language => {
   appleStart.mockClear()
-  await expect(createListenStt().start({language,sampleRate:16000,onEvent:vi.fn(),onError:vi.fn()})).rejects.toThrow()
+  await expect(createListenStt().start({language: language as import('../src/shared/types').ListenLang,sampleRate:16000,onEvent:vi.fn(),onError:vi.fn()})).rejects.toThrow()
   expect(appleStart).not.toHaveBeenCalled()
  })
  /**

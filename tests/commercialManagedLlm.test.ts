@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CommercialManagedLlmProvider } from '../src/main/commercial/managedLlm'
+import { catalogFixture } from './fixtures/languageCatalog'
 import type { CommercialController } from '../src/main/commercial/auth'
 
 function fixture(options: {
@@ -40,7 +41,8 @@ function fixture(options: {
     controller,
     runtimeConfig: () => ({ apiUrl: 'https://api.example.invalid' }),
     currentCloudAttempt: () => ({
-      path: 'relay', activeEpoch: attemptEpoch, selectionGeneration: 3,
+      application: 'cloud', path: 'relay', activeEpoch: attemptEpoch,
+      catalog: catalogFixture.identity, directionalCapabilityIds: ['ja:en:listen:relay', 'en:ja:listen:relay'],
       pair: { myLanguage: 'ja', meetingLanguage: 'en' }, mode: 'listen'
     }),
     captureEffect: () => ({

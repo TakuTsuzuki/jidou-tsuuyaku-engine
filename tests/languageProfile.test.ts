@@ -38,7 +38,7 @@ describe('T104 Phase A: catalog/profile/migration', () => {
     expect(new Set(catalogFixture.listed.map((l) => l.id)).size).toBe(12)
     expect(new Set(catalogFixture.listed.map((l) => l.labelJa)).size).toBe(12)
     expect(catalogFixture.listed.map((l) => l.id).slice(0, 4)).toEqual(['en', 'ja', 'zh-Hans', 'ko'])
-    expect(catalogFixture.listed.some((l) => l.id === 'xx-suspended')).toBe(false)
+    expect(catalogFixture.listed.some((l) => String(l.id) === 'xx-suspended')).toBe(false)
     expect(catalogFixture.tombstones).toEqual([])
     expect(new Set(catalogFixture.listed.map((language) => language.id)).size).toBe(12)
   })
@@ -48,14 +48,15 @@ describe('T104 Phase A: catalog/profile/migration', () => {
     const invalid = [
       profile({ enabledLanguages: [] }),
       profile({ enabledLanguages: ['ja', 'en', 'en'] }),
-      profile({ enabledLanguages: ['ja', 'unknown'] }),
-      profile({ enabledLanguages: ['ja', 'xx-suspended'] }),
+      { ...profile(), enabledLanguages: ['ja', 'unknown'] },
+      { ...profile(), enabledLanguages: ['ja', 'xx-suspended'] },
       profile({ primaryLanguage: 'fr', enabledLanguages: ['ja', 'en'] }),
       profile({ defaultMeetingLanguage: 'fr' }),
       profile({ defaultMeetingLanguage: 'ja' }),
       profile({ preferredMode: 'auto' as never })
     ]
-    for (const candidate of invalid) expect(validateLanguageProfile(candidate, catalogFixture).ok).toBe(false)
+    // Deliberately malformed persisted profiles exercise runtime validation beyond the static contract.
+    for (const candidate of invalid) expect(validateLanguageProfile(candidate as LanguageProfileV1, catalogFixture).ok).toBe(false)
   })
 
   it('canonicalizes enabled languages by catalog order without silently adding languages', () => {

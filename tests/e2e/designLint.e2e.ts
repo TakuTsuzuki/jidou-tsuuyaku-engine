@@ -156,7 +156,7 @@ for (const edition of ['commercial', 'personal'] as const) {
       for (const [index, language] of UI_LANGUAGES.entries()) {
         const tier = (['free', 'basic', 'pro'] as const)[index % 3]!
         await app.evaluate((_, value) => { process.env.JIDO_E2E_PRICING_TIER = value }, tier)
-        await page.evaluate(async (uiLanguage) => { await window.cockpit.saveSettings({ uiLanguage }) }, language)
+        await page.evaluate(async (uiLanguage) => { await window.cockpit!.saveSettings({ uiLanguage }) }, language)
         await page.reload()
         await page.setViewportSize({ width: 1280, height: 900 })
         await expect(page.locator('[data-sidebar-foot] button')).toHaveText(uiText(language, 'プラン', 'Plans'))

@@ -11,7 +11,7 @@ describe('長い会議でも速報だけを描画する', () => {
     }))
     const partial:TranscriptSegment={id:'live',speaker:'S1',lang:'ja',text:'速報',isFinal:false,startMs:201000}
     const props={meetingLang:'ja' as const,myLang:'ja' as const,listening:true,
-      display:{format:'original' as const,speakers:'both' as const},onDisplayChange:vi.fn(),onPaneMenu:vi.fn()}
+      display:{grouping:'utterance' as const,format:'original' as const,speakers:'both' as const},onDisplayChange:vi.fn(),onPaneMenu:vi.fn()}
     const lines=vi.spyOn(view,'transcriptLines')
     const mounted=render(<TranscriptPane {...props} segments={[...rows,partial]} />)
     lines.mockClear()
@@ -36,7 +36,7 @@ it('S1-13 partial updates do not rerender the application shell or minutes', asy
     const hasFinal = useSyncExternalStore(source.subscribe, source.hasFinal)
     shell()
     return <><span>{hasFinal ? '保存可能' : '認識中'}</span><LiveTranscriptPane source={source}
-      meetingLang="zh" myLang="ja" listening display={{format:'original',speakers:'both'}}
+      meetingLang="zh" myLang="ja" listening display={{grouping:'utterance',format:'original',speakers:'both'}}
       onDisplayChange={() => {}} onPaneMenu={() => {}} /></>
   }
   render(<Shell />)

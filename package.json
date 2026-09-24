@@ -78,7 +78,7 @@
     "artifact:commercial-100": "node scripts/artifact-factory.mjs --factory-profile commercial-100",
     "test:artifact-factory": "node scripts/run-artifact-factory-fixtures.mjs",
     "start": "electron-vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "explore:boost": "tsx scripts/boost-explore.ts --depth=6 --max-states=40000 && tsx scripts/boost-port-catalog.ts",
     "explore:audio": "tsx scripts/audio-effect-catalog.ts",
     "explore:ui": "tsx scripts/e2e/ui-explore.ts",

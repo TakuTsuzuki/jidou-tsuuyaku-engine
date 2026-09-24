@@ -245,7 +245,7 @@ for (const edition of ['personal', 'commercial'] as const) {
           }))
           expect(measure.content, `${edition}/${language}/${width}: cloud label must fit`).toBeLessThanOrEqual(measure.available + 1)
           expect(measure.pageWidth, `${edition}/${language}/${width}: page must fit`).toBeLessThanOrEqual(measure.viewport + 1)
-          sizes.push({ edition, language, width, ...measure })
+          sizes.push({ edition, language, ...measure })
           await page.screenshot({ path: join(output, `${edition}-${language}-header-${width}.png`), animations: 'disabled' })
         }
         await page.setViewportSize({ width: 1280, height: 900 })

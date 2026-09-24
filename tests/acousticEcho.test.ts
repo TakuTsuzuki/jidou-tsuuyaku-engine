@@ -359,7 +359,7 @@ describe('S64 Listen/me system-audio reference AEC', () => {
       const child = fakeChild()
       spawnMock.mockReturnValue(child)
       const delivered: Buffer[] = []
-      let request = Buffer.alloc(0)
+      let request: Buffer = Buffer.alloc(0)
       child.stdin.on('data', (chunk: Buffer) => { request = chunk })
       const session = new AcousticEchoSession({
         referenceWaitMs: 0, onFrame: (processed) => delivered.push(Buffer.from(processed))

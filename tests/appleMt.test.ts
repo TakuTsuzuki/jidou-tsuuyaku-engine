@@ -451,12 +451,12 @@ rl.on('line', (line) => {
     })
     translators.push(translator)
     await expect(
-      collect(translator, { text: 'HANG waiting for language assets', targetLang: 'ja', sourceLang: 'en' })
+      collect(translator, { text: 'HANG waiting for language assets', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' })
     ).rejects.toThrow('apple-mt request timeout')
     // タイムアウト時点でプロセスは破棄済み(pendingを消すだけでは足りない)
     expect(translator.isRunning()).toBe(false)
     // 後続要求は既存のensureChild再spawnで新プロセスが立ち、成功する
-    expect(await collect(translator, { text: 'after', targetLang: 'ja', sourceLang: 'en' })).toBe(
+    expect(await collect(translator, { text: 'after', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' })).toBe(
       'ok:after'
     )
     expect(translator.isRunning()).toBe(true)
@@ -505,9 +505,9 @@ rl.on('line', (line) => {
     })
     translators.push(translator)
     const results = await Promise.all([
-      collect(translator, { text: 'one', targetLang: 'ja', sourceLang: 'en' }),
-      collect(translator, { text: 'two', targetLang: 'ja', sourceLang: 'en' }),
-      collect(translator, { text: 'three', targetLang: 'ja', sourceLang: 'en' })
+      collect(translator, { text: 'one', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' }),
+      collect(translator, { text: 'two', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' }),
+      collect(translator, { text: 'three', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' })
     ])
     expect(results).toEqual(['ok:one', 'ok:two', 'ok:three'])
   })
@@ -551,9 +551,9 @@ rl.on('line', (line) => {
     })
     translators.push(translator)
     const results = await Promise.all([
-      collect(translator, { text: 'a', targetLang: 'ja', sourceLang: 'en' }),
-      collect(translator, { text: 'b', targetLang: 'ja', sourceLang: 'en' }),
-      collect(translator, { text: 'c', targetLang: 'ja', sourceLang: 'en' })
+      collect(translator, { text: 'a', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' }),
+      collect(translator, { text: 'b', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' }),
+      collect(translator, { text: 'c', targetLang: 'ja', sourceLang: 'en', mode: 'subtitle', context: '' })
     ])
     expect(results).toEqual(['slow:a', 'slow:b', 'slow:c'])
   })

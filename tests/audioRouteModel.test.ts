@@ -7,9 +7,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   derive, initialRouteState, reduce,
-  type Effect, type Event, type Outcome, type Policy, type RouteState
+  type Effect, type Outcome, type Policy, type RouteState
 } from '../src/main/audioRoute'
 import type { AudioStatus } from '../src/main/audioPlan'
+
+type Event = Parameters<typeof reduce>[1]
 
 const NINJA = { uid: 'ninja', name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
 const MIC = { uid: 'mic', name: 'MacBook Pro Microphone', inputs: 1, outputs: 0 }

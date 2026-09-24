@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { localProcessing } from '../src/shared/processingState'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { SELECTABLE_LANGUAGE_IDS } from '@shared/coreLanguages'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import type { AppStatus, ListenOptions, TranscriptSegment } from '../src/shared/types'
@@ -11,6 +12,7 @@ import {
 import { ContextStore } from '../src/main/pipeline/context/ContextStore'
 
 const initialStatus: AppStatus = {
+  processingState: localProcessing({ kind: 'checking' }),
   listening: false,
   sttEngine: '-',
   sttReady: false,
@@ -22,11 +24,11 @@ function fixtures(): {
     getStatus: () => AppStatus
     getLangs: () => ListenOptions
     getStore: () => ContextStore
-    start: ReturnType<typeof vi.fn>
-    stop: ReturnType<typeof vi.fn>
-    pushAudio: ReturnType<typeof vi.fn>
-    pushMyRawAudio: ReturnType<typeof vi.fn>
-    pushMyAudio: ReturnType<typeof vi.fn>
+    start: ReturnType<typeof vi.fn<() => Promise<AppStatus>>>
+    stop: ReturnType<typeof vi.fn<() => Promise<AppStatus>>>
+    pushAudio: Mock
+    pushMyRawAudio: Mock
+    pushMyAudio: Mock
     listenFlow: () => {
       remote: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
       me: { ingestFrames: number; journalDropped: number; sttConsumed: number; finalsEmitted: number }
@@ -43,13 +45,13 @@ function fixtures(): {
       playerChunksOut: number
       playedFrames: number
     }
-    pushAudio: ReturnType<typeof vi.fn>
-    onHotkeyTap: ReturnType<typeof vi.fn>
-    startLive: ReturnType<typeof vi.fn>
-    stopLive: ReturnType<typeof vi.fn>
+    pushAudio: Mock
+    onHotkeyTap: Mock
+    startLive: Mock
+    stopLive: Mock
     liveEngineNow: () => 'simul' | 'realtime'
     debugTexts: () => { source: string; spoken: string }
-    debugForcePhase: ReturnType<typeof vi.fn>
+    debugForcePhase: Mock
   }
 } {
   const segment: TranscriptSegment = {
@@ -156,7 +158,6 @@ describe('S9 E2Eセルフチェック境界', () => {
         playerChunksOut: 3,
         playedFrames: 3
       },
-      acousticEcho: null,
       segments: [expect.objectContaining({ id: 'u0' })]
     })
 

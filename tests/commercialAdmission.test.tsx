@@ -51,9 +51,9 @@ vi.mock('../src/main/commercial/config', () => ({
 
 vi.mock('../src/main/commercial/billing/tokenIntentStore', () => ({
   TokenIntentStore: class {
-    private intent = null
+    private intent: unknown = null
     read() { return this.intent }
-    write(_binding, value) { this.intent = value }
+    write(_binding: string, value: unknown) { this.intent = value }
   }
 }))
 

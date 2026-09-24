@@ -55,7 +55,7 @@ vi.mock('../src/main/audio/startRecordingCore', async importOriginal => {
         // Retain the real permission -> prepareMeeting -> Listen ordering;
         // provider selection and tap hardware are outside this boundary review.
         startListen: () => ports.listen!.start({ myLang: 'ja', meetingLang: 'en' }),
-        startTap: async () => ({ ok: true })
+        startTap: async () => ({ ok: true, changed: true })
       })
   }
 })

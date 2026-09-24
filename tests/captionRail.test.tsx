@@ -1,3 +1,4 @@
+import { localProcessing } from '../src/shared/processingState'
 import { act, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CaptionRail } from '../src/renderer/src/components/CaptionRail'
@@ -10,7 +11,7 @@ const active: AppStatus = {
   sttEngine: 'test',
   sttReady: true,
   translatorReady: true,
-  processingMode: 'local'
+  processingState: localProcessing({ kind: 'checking' })
 }
 
 const remote: TranscriptSegment = {

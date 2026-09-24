@@ -5,7 +5,6 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as manager from '../src/main/helperProcesses'
 import {
   HELPER_PROCESS_DECLARATIONS,
-  acquireDeviceOps,
   createAcousticEchoSession,
   createEmbedClient,
   createMicFeed,
@@ -14,7 +13,6 @@ import {
   getFmLane,
   getMtLane,
   getTtsLane,
-  restoreDefaultInput,
   startSystemTapSession,
   stopTrackedSessions,
   trackedSessionKeys

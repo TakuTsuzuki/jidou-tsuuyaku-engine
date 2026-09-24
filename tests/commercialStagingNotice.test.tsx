@@ -1,3 +1,4 @@
+import { initialBillingState } from '../src/renderer/src/billing/reducer'
 import { act, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CommercialAccountSettings, CommercialHeaderStatus } from '../src/renderer/src/commercial/account'
@@ -42,7 +43,12 @@ describe('S37-U5 / S55 staging notice belongs to Commercial settings and billing
     })
   it.each(['staging', 'live', undefined] as const)('billing shows only main-owned staging (%s)', async environment => {
     setup(environment)
-    await act(async () => { render(<CommercialBillingSheet onClose={() => {}} />) })
+    await act(async () => { render(<CommercialBillingSheet
+      pricingPresentation={null} state={initialBillingState()} money={null} price={null}
+      purchaseAction={null} locale="ja-JP" currentLaneLabel="" runway={null}
+      onPurchaseAction={() => ({ kind: 'temporarily_unavailable', retryable: true })}
+      onReopenCheckout={() => ({ kind: 'temporarily_unavailable', retryable: true })}
+      onRecheck={vi.fn()} onRetrySnapshot={vi.fn()} onClose={() => {}} />) })
     if (environment === 'staging') {
       const label = screen.getByText(notice)
       expect(screen.getByRole('dialog')).toContainElement(label)

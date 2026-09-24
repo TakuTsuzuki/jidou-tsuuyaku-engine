@@ -85,6 +85,8 @@ describe('OD-4 whisper model recovery presentation', () => {
             message: '翻訳エンジンを切替中…',
             whisperModelState: { kind: 'downloading', resumedBytes: 123 }
           }}
+          ticketLabel={null}
+          onNewNote={vi.fn()}
           speakPhase="idle"
           sidebarVisible
           rightVisible

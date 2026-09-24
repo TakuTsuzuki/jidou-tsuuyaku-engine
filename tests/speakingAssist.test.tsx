@@ -16,7 +16,7 @@ function setup(initial: unknown = { phase: 'idle' }) {
     getUiLanguage: async () => 'ja', getSpeakState: async () => initial,
     getStatus: async () => ({ virtualMicLabel: 'Test route' }), languagePreferencesSnapshot: async () => preferences,
     speakPtt: ptt, speakCancel: cancel, openMain: open, close: vi.fn(async () => {}),
-    on: (channel, listener) => { listeners.set(channel, listener); return () => listeners.delete(channel) }
+    on: (channel: string, listener: (value: unknown) => void) => { listeners.set(channel, listener); return () => listeners.delete(channel) }
   } as any
   const view = render(<SpeakingAssist />)
   return { ...view, ptt, cancel, open, push: (channel: string, value: unknown) => act(() => listeners.get(channel)?.(value)) }

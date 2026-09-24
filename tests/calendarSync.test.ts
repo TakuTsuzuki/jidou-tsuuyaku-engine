@@ -32,7 +32,7 @@ beforeEach(() => {
   electronMock.userDataDir = mkdtempSync(join(tmpdir(), 'calendar-sync-test-'))
 })
 
-function fakeRunner(responses: Record<string, Record<string, unknown> | Error>): { run: CalendarHelperRunner; calls: Array<[string, unknown]> } {
+function fakeRunner(responses: Partial<Record<string, Record<string, unknown> | Error>>): { run: CalendarHelperRunner; calls: Array<[string, unknown]> } {
   const calls: Array<[string, unknown]> = []
   const run: CalendarHelperRunner = async (command, input) => {
     calls.push([command, input])

@@ -202,7 +202,7 @@ async function runEdition(edition: Edition, locale: typeof locales[number]): Pro
     // light/dark. The strict fixture is main-owned and returns null outside the three-part gate.
     for (const state of billingStates) {
       const result = await page.evaluate(async (fixtureState) =>
-        await window.cockpit.billingParityFixture({ kind: 'set-state', state: fixtureState }), state)
+        await window.cockpit!.billingParityFixture({ kind: 'set-state', state: fixtureState }), state)
       expect(result).toEqual({ ok: true })
       await expect(billing).toHaveAttribute('data-billing-state', state)
       await captureVariants(app, page, edition, `billing-${locale}-${state}`, 'billing', captures, locale)
@@ -323,8 +323,8 @@ async function captureVariants(
   for (const variant of variants) {
     await page.setViewportSize({ width: variant.width, height: variant.height })
     await page.emulateMedia({ colorScheme: variant.colorScheme, reducedMotion: 'reduce' })
-    await setWindowZoom(app, 'zoom' in variant ? variant.zoom : 1)
-    const expectedViewport = 'zoom' in variant
+    await setWindowZoom(app, variant.zoom ?? 1)
+    const expectedViewport = variant.zoom !== undefined
       ? { width: variant.width / variant.zoom, height: variant.height / variant.zoom }
       : { width: variant.width, height: variant.height }
     await expect.poll(() => page.evaluate(() => ({ width: innerWidth, height: innerHeight })), {
