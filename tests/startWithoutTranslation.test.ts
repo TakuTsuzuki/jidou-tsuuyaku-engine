@@ -182,7 +182,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     const pipeline = new ListenPipeline(() => win)
     setListenSttStartError(new Error('whisper model missing'))
 
-    const status = await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    const status = await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(new Int16Array(800).buffer as ArrayBuffer)
 
     expect(status.listening).toBe(true)
@@ -197,7 +197,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     const pipeline = new ListenPipeline(() => win)
     setListenSttStartError(new Error('offline'))
 
-    await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     expect(remoteListenStartAttempts).toBe(1)
     await vi.advanceTimersByTimeAsync(999)
     expect(remoteListenStartAttempts).toBe(1)
@@ -225,7 +225,7 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
   it('STT停止区間をmeeting journalへgapとして残し、手動再試行で復帰できる', async () => {
     const pipeline = new ListenPipeline(() => null)
     setListenSttStartError(new Error('offline'))
-    await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     await vi.advanceTimersByTimeAsync(31_100)
 
     expect(pipeline.sttGapSnapshot()).toMatchObject({ open: true })

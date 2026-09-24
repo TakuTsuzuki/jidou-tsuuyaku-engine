@@ -4,6 +4,8 @@ import type {
   SttSessionOptions
 } from '../../src/main/pipeline/stt/SttProvider'
 import type { SttEvent } from '../../src/main/pipeline/stt/SttProvider'
+import { SELECTABLE_LANGUAGE_IDS } from '../../src/shared/coreLanguages'
+import { toWireV1 } from '../../src/shared/generated/languageCapabilities'
 
 /**
  * src/main/pipeline/stt(createListenStt)のモック。
@@ -41,9 +43,9 @@ export function setListenSttCapabilities(value?: Readonly<SttSessionCapabilities
   capabilities = value
 }
 
-export function isLocalSttProviderName(name: string): boolean {
-  return name === 'local-whisper' || name === 'apple-speech'
-}
+/** 本物の createListenStt と同じ入口(S62-5/CORE-4): 認識言語は8言語だけ。並走言語は外れたら落とす */
+const selectable = (language: string | undefined): boolean =>
+  SELECTABLE_LANGUAGE_IDS.some((id) => toWireV1(id) === language)
 
 export function createListenStt(_opts?: { diarize?: boolean }): {
   name: string
@@ -55,6 +57,12 @@ export function createListenStt(_opts?: { diarize?: boolean }): {
       listenStartAttempts++
       if ((opts.channel ?? 'remote') === 'remote') remoteListenStartAttempts++
       if (startError) throw startError
+      if (!selectable(opts.language)) {
+        throw new Error('Select one of the eight supported speech languages before starting recognition')
+      }
+      if (opts.secondaryLanguage !== undefined && !selectable(opts.secondaryLanguage)) {
+        opts = { ...opts, secondaryLanguage: undefined }
+      }
       const session: MockListenSession = {
         opts,
         capabilities,

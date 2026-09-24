@@ -645,12 +645,13 @@ describe('S11: 言語切替のセッション整合性', () => {
     vi.useFakeTimers()
     const pipeline = new ListenPipeline(() => null)
     await flush()
-    await pipeline.start({ meetingLang: 'en', myLang: 'vi' })
+    // CORE-5: ja/en 以外の組でも保つ(認識は8言語だけ=S62-5。旧 'vi' は選べない言語だった)
+    await pipeline.start({ meetingLang: 'en', myLang: 'ko' })
     await flush()
     const initialMy = listenSessions.find((session) => session.opts.channel === 'my')
     initialMy?.fail(new Error('injected my STT failure'))
     await vi.advanceTimersByTimeAsync(2_100)
-    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('vi')
+    expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
   })
 
   it('再接続後にprovider idが再利用されても別セグメントになり、旧イベントは無視する', async () => {
@@ -668,13 +669,13 @@ describe('S11: 言語切替のセッション整合性', () => {
       startMs: 0,
       endMs: 800
     })
-    await pipeline.setLangsLive({ meetingLang: 'auto', myLang: 'en' })
-    expect(listenSessions[2].opts.language).toBe('auto')
+    await pipeline.setLangsLive({ meetingLang: 'zh', myLang: 'en' })
+    expect(listenSessions[2].opts.language).toBe('zh')
     listenSessions[2].emit({
       utteranceId: 'u0',
-      text: 'After switching.',
+      text: '切换之后。',
       isFinal: true,
-      lang: 'en',
+      lang: 'zh',
       startMs: 0,
       endMs: 800
     })
@@ -688,7 +689,7 @@ describe('S11: 言語切替のセッション整合性', () => {
     })
 
     const finals = pipeline.getStore().finalSegments()
-    expect(finals.map((segment) => segment.text)).toEqual(['切替前です。', 'After switching.'])
+    expect(finals.map((segment) => segment.text)).toEqual(['切替前です。', '切换之后。'])
     expect(new Set(finals.map((segment) => segment.id)).size).toBe(2)
     expect(finals.some((segment) => segment.text.includes('旧セッション'))).toBe(false)
   })
@@ -706,10 +707,11 @@ describe('S11: 言語切替のセッション整合性', () => {
     expect(remote).toHaveLength(2)
   })
 
-  it('autoで言語メタデータがなくても日本語を日本語へ翻訳しない', async () => {
+  // CORE-5: 相手言語が未選択(otherLanguage=null)なら相手chも自分の言語で認識する。'auto' は使わない
+  it('相手言語が自分と同じ(未選択)なら、言語メタデータがなくても日本語を日本語へ翻訳しない', async () => {
     const pipeline = new ListenPipeline(() => null)
     await flush()
-    await pipeline.start({ meetingLang: 'auto', myLang: 'ja' })
+    await pipeline.start({ meetingLang: 'ja', myLang: 'ja' })
     listenSessions[0].emit({
       utteranceId: 'ja-auto',
       text: 'これは日本語の発話です。',
