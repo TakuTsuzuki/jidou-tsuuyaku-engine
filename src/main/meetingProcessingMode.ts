@@ -262,9 +262,9 @@ export async function coordinateSimultaneousIntent(
       downgradeFailure = terminalFailure
     }
   }
+  if (stillCurrentOff()) dependencies.publishState('off')
   if (stopFailure) throw stopFailure
   if (downgradeFailure) throw downgradeFailure
-  if (stillCurrentOff()) dependencies.publishState('off')
 }
 
 /**

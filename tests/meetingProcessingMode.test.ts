@@ -502,7 +502,36 @@ describe('S3(監査 2026-09-24): 障害で止まった同時通訳も、利用�
     const faultStop = createMeetingSimultaneousFaultStop(deps, async () => { order.push('stop-quiet') })
 
     await expect(faultStop()).rejects.toThrow('simultaneous_listen_downgrade_failed')
-    expect(order).toEqual(['clear-resume', 'publish:stopping', 'stop-quiet', 'prepare:listen', 'deactivate-cloud', 'apply-local'])
+    expect(order).toEqual(['clear-resume', 'publish:stopping', 'stop-quiet', 'prepare:listen', 'deactivate-cloud', 'apply-local', 'publish:off'])
+  })
+
+  it.each(['Personal', 'Commercial'] as const)('Astra V6: %sの静かな停止が失敗してもoffを公開してから失敗を返す', async (edition) => {
+    const order: string[] = []
+    const { authority, deps } = faultFixture(order, { shouldDowngradeToListen: () => edition === 'Commercial' })
+    const failure = new Error('restore failed')
+    const faultStop = createMeetingSimultaneousFaultStop(deps, async () => { throw failure })
+    await expect(faultStop()).rejects.toBe(failure)
+    expect(authority.currentToken()).toBeNull()
+    expect(deps.publishState).toHaveBeenLastCalledWith('off')
+    expect(deps.clearResumeAuthorization).toHaveBeenCalledOnce()
+    expect(deps.prepareFeature).toHaveBeenCalledTimes(edition === 'Commercial' ? 1 : 0)
+  })
+
+  it.each(['intent', 'meeting'] as const)('Astra V6: 停止待ちで%s世代を失ったら古いoffを公開しない', async (superseded) => {
+    const order: string[] = []
+    const { authority, deps } = faultFixture(order)
+    let generation = 4
+    deps.currentMeetingGeneration = () => generation
+    let reject!: (error: Error) => void
+    const failure = new Error('old restore failed')
+    const faultStop = createMeetingSimultaneousFaultStop(deps, () => new Promise<void>((_, no) => { reject = no }))
+    const stopped = expect(faultStop()).rejects.toBe(failure)
+    expect(deps.publishState).toHaveBeenLastCalledWith('stopping')
+    if (superseded === 'intent') authority.requestOn()
+    else generation++
+    reject(failure)
+    await stopped
+    expect(deps.publishState).not.toHaveBeenCalledWith('off')
   })
 
   it('本番の結線: live 喪失の購読は障害停止の共通経路を通る(意図 OFF と停止だけの近道を持たない)', () => {
