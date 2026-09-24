@@ -12,7 +12,7 @@ import type { RoutePort } from './port'
 
 export type { Budget, Effect, Intent, Journal, JournalRecord, Observation, Outcome, Pending, Policy, RouteState, View } from './model'
 export { createRoutePort, defaultJournalPath, parseJournal } from './port'
-export { derive, initialRouteState, reduce, selectPhysical } from './model'
+export { derive, initialRouteState, reduce, selectPhysical, PRODUCT_MAX_DRIFT_SETS } from './model'
 
 export type RouteResult =
   | { kind: 'ready'; requestId: RequestId; captureUID: UID; captureName: string }

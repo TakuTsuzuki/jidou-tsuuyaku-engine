@@ -122,6 +122,12 @@ export interface Decision {
   effect: Effect | null
 }
 
+/**
+ * AP-114: 通訳成立後の外部奪取(Bluetooth の入力再割当て等)を同じ ON 区間で戻してよい回数(製品の値)。
+ * 使い切ったら external_drift を公開し、同時通訳を止める(戦い続けない)
+ */
+export const PRODUCT_MAX_DRIFT_SETS = 5
+
 export interface Policy {
   /** 開始区間で許す set-default-input の回数。奪い返しへの有限な再適用 */
   maxEnterSets: number

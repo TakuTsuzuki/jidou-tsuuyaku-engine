@@ -28,7 +28,7 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 import { findVirtualMic } from '../src/main/audioPlan'
-import { createRoute, createRoutePort, type RouteBoundary } from '../src/main/audioRoute'
+import { createRoute, createRoutePort, PRODUCT_MAX_DRIFT_SETS, type RouteBoundary } from '../src/main/audioRoute'
 import { isPhysicalCaptureDevice } from '../src/shared/micResolve'
 import { VIRTUAL_MIC_CANDIDATES } from '../src/shared/virtualMic'
 
@@ -388,16 +388,20 @@ describe('3.4 外部奪取 / クラッシュ', () => {
   })
 
   it('T29 奪い合いが続く間、有限の予算で自動再適用を止める', async () => {
+    // 監査 2026-09-24(B2): 旧版は予算を渡さず(=0)、本番の予算を検査していなかった
+    route.dispose()
+    route = newRoute(PRODUCT_MAX_DRIFT_SETS)
     await enter() // まず通訳経路を確立する(drift 監視が動き出す)
     expect(ghost.onVirtualMic()).toBe(true)
     const opsBefore = ghost.operations.length
-    // 予算(既定 5)を使い切れば自動再適用は止まるはず。奪い合いは 40 周続く
+    // 予算を使い切れば自動再適用は止まるはず。奪い合いは 40 周続く
     for (let i = 0; i < 40; i++) {
       ghost.externalWrite(PHYSICAL.uid, 'bluetooth') // 監視の前に毎回奪われる
       await ghost.advance(2_100) // drift 監視 1 周
     }
     const reapplies = ghost.operations.length - opsBefore
-    expect(reapplies).toBeLessThanOrEqual(6) // 予算 5 + 余裕 1
+    expect(reapplies).toBeGreaterThan(0) // 予算の範囲では戻す
+    expect(reapplies).toBeLessThanOrEqual(PRODUCT_MAX_DRIFT_SETS)
   })
 
   it('T33/T34 クラッシュ後の起動で、残った責務から物理入力へ戻す', async () => {
@@ -427,7 +431,16 @@ describe('3.4 外部奪取 / クラッシュ', () => {
     await enter(); await ghost.advance(10)
     await exit(); await ghost.advance(10)
     expect(ghost.defaultOutput).toBe(SPEAKER.uid)
-    expect(ghost.log.some((l) => l.detail.includes('set-default-output'))).toBe(false)
+    expect(ghost.log.filter((l) => l.kind === 'unexpected-command')).toEqual([])
+  })
+
+  it('T37 negative control: 既定出力の変更は ghost の観測に必ず残る(T37 が空振りしない)', async () => {
+    const execFile = ghostExecFile(() => ghost)
+    await new Promise<void>((resolve) => {
+      execFile('/ghost-app/vendor/bin/audio-setup', ['set-default-output', 'ghost-other-output'], () => resolve())
+    })
+    expect(ghost.defaultOutput).toBe('ghost-other-output')
+    expect(ghost.log.some((l) => l.kind === 'unexpected-command' && l.detail.includes('set-default-output'))).toBe(true)
   })
 })
 

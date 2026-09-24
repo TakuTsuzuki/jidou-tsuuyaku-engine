@@ -55,7 +55,7 @@ export interface NextSetBehavior {
 
 export interface GhostEventLog {
   at: number
-  kind: 'set-issued' | 'set-applied' | 'set-responded' | 'set-exited' | 'external-write' | 'observe' | 'holder'
+  kind: 'set-issued' | 'set-applied' | 'set-responded' | 'set-exited' | 'external-write' | 'observe' | 'holder' | 'unexpected-command'
   detail: string
 }
 
@@ -73,7 +73,8 @@ export class Ghost {
   now = 0
   defaultInput: UID | null = PHYSICAL.uid
   /** 出力は通訳で触ってはならない(CORE-3)。全シナリオで不変を検査する */
-  readonly defaultOutput: UID = SPEAKER.uid
+  /** 製品は既定出力を変えない(CORE-3)。変えたら set-default-output として log に残り、この値も動く */
+  defaultOutput: UID = SPEAKER.uid
   devices: GhostDevice[] = [SPEAKER, PHYSICAL, NINJA]
   /** プロセス再起動をまたいで残る、実際のファイル内容 */
   journalFile: string | null = null
@@ -452,9 +453,16 @@ export function ghostExecFile(get: () => Ghost) {
       return child
     }
     if (!file.endsWith('/audio-setup')) {
+      ghost.log.push({ at: ghost.now, kind: 'unexpected-command', detail: `${file} ${args.join(' ')}` })
       return readOnly(() => callback(new Error(`ghost: unexpected helper ${file}`)))
     }
     const [command] = args
+    if (command === 'set-default-output') {
+      // 監査 2026-09-24(B1): 旧 ghost はこのコマンドを記録せずエラーにしたので、T37 は常に成立していた
+      ghost.log.push({ at: ghost.now, kind: 'unexpected-command', detail: `set-default-output ${args[1] ?? ''}` })
+      if (args[1]) ghost.defaultOutput = args[1]
+      return readOnly(() => done(JSON.stringify({ ok: true, error: null })))
+    }
     if (command === 'status') {
       const respond = (): void => {
         if (child.killed) return
@@ -516,6 +524,7 @@ export function ghostExecFile(get: () => Ghost) {
       }
       return child
     }
+    ghost.log.push({ at: ghost.now, kind: 'unexpected-command', detail: args.join(' ') })
     return readOnly(() => callback(new Error(`ghost: unexpected command ${String(command)}`)))
   }
 }
