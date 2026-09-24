@@ -158,7 +158,7 @@ describe('S-A3/R10/AP-114: 同時通訳のマイク取り込みを失ったら l
 
 describe('S-A4/R7/S33-4b: 再生の準備中に届いた終了要求で、受け取り済みの訳音声を捨てない', () => {
   it('書き込み診断の待ち中に graceful end が来ても、PCM を全部書いてから終端する', async () => {
-    const diagnostics = deferred<NinjaMicWriterDiagnosticsV1 | null>()
+    const diagnostics = deferred<NinjaMicWriterDiagnosticsV1>()
     const written: Buffer[] = []
     let ended = false
     const onStreamDrained = vi.fn()
@@ -196,7 +196,8 @@ describe('S-A4/R7/S33-4b: 再生の準備中に届いた終了要求で、受け
     for (let i = 0; i < 5; i++) await Promise.resolve()
     playback.endStream(false) // 確定・言語切替の graceful end
     expect(terminal).not.toContain('undelivered')
-    diagnostics.resolve(null)
+    // 診断の中身は完了事実の判定にだけ使う(ここでは準備待ちの長さだけが問題)
+    diagnostics.resolve({ abiVersion: 1, byteSize: 32, phase: 'Vacant', ownerClientId: 0, ownerGeneration: 0, ownerProcessId: 0, committedFrameCounter: 0n })
     await vi.waitFor(() => expect(written).toHaveLength(1))
     expect(ended).toBe(true)
     expect(onStreamDrained).not.toHaveBeenCalled() // 排水完了前は通知しない

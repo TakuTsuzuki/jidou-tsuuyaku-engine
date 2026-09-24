@@ -104,7 +104,8 @@ async function saveOldPair(
     app = launched.app
     const settings = await launched.page.evaluate(async (next) => {
       if (!window.cockpit?.saveSettings) throw new Error('old build settings IPC unavailable')
-      return window.cockpit.saveSettings(next)
+      // 旧 build の settings IPC は legacy の myLang/meetingLang を受け付けた(現行型には無い)。往復試験の意図どおり旧形式で書く
+      return window.cockpit.saveSettings(next as unknown as Parameters<typeof window.cockpit.saveSettings>[0])
     }, pair)
     await launched.page.screenshot({ path: join(artifactRoot, `${label}.png`) })
     return { rendererNetworkCalls: launched.rendererNetworkCalls, settings }

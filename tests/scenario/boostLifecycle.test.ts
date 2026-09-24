@@ -170,7 +170,7 @@ beforeEach(async () => {
   listen.sttReadyDelayMs = 0
   listen.minutesCloud = true
   listen.onCoreLanesChanged = undefined
-  listen.restartCalls = []
+  listen.modeChanges = []
   listen.messages = []
   setStoredOpenAiApiKey('sk-scenario')
   setOpenAiCredentialAccessBlocked(false)

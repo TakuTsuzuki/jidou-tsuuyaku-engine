@@ -248,8 +248,8 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     const pipeline = new ListenPipeline(() => null)
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
     pipeline.pushAudio(new Int16Array(800).fill(1_000).buffer)
-    // bootWhisperModel.onReady retries while the original server startup is still pending.
-    await pipeline.retrySttManually(true)
+    // 音声資産の準備完了(prepareSpeechLanguages)が、元の起動待ちの間に手動再試行する。
+    await pipeline.retrySttManually()
     const current = listenSessions.filter(session => session.opts.channel === 'remote').at(-1)!
     expect(current.sendAudio).toHaveBeenCalledOnce()
     releaseInitial()

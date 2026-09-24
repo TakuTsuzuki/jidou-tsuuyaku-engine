@@ -10,6 +10,8 @@
     "allowJs": true
   },
   "include": ["tests", "scripts", "experimental", "src/renderer/src/env.d.ts"],
-  // These tests cover the legacy purchase/quota implementation scheduled for deletion.
-  "exclude": ["tests/billingPurchase.test.ts", "tests/commercialQuotaState.test.ts"]
+  // billingPurchase/commercialQuotaState: legacy purchase/quota implementation scheduled for deletion.
+  // scripts/experiments: frozen one-off experiments kept as the record behind runlogs/audits; not maintained against
+  // the current code (several import modules deleted since). Maintained scripts (e2e, lib, release) stay checked.
+  "exclude": ["tests/billingPurchase.test.ts", "tests/commercialQuotaState.test.ts", "scripts/experiments/**"]
 }

@@ -275,36 +275,24 @@ describe('T103 QuotaBadge mode/freshness truthfulness', () => {
   })
 })
 
-describe('T103 PurchaseActionPresentation closed union compile fixture', () => {
-  it('CommercialとPersonalのaction/copyを型で混在不可にする', () => {
+describe('T103 PurchaseActionPresentation closed union', () => {
+  it('CommercialとPersonalのaction/copyは生成関数だけが作り、文言が混在しない', () => {
+    // 型は kind で variant を閉じるが、文言(string)の混在までは型で禁止していない(2026-09-24 型検査で判明:
+    // 旧 @ts-expect-error は一度も効いていなかった)。文言の正しさは生成関数の出力で検査する。
     const commercial = createCommercialPurchaseAction(1_000, 'ja-JP')
     const personal = createPersonalPurchaseAction()
     expect(commercial.kind).toBe('commercial_checkout')
     expect(commercial.visibleLabel).toContain('Stripeを開く')
+    expect(commercial.visibleLabel).not.toContain('Personal版')
     expect(personal).toEqual({
       kind: 'personal_billing_explanation',
       visibleLabel: 'Personal版の請求方法を確認',
       accessibleDescription: '自動通訳くん内のチャージは実行されません'
     })
+    expect(personal.visibleLabel).not.toMatch(/Stripe|チャージ —/)
 
     const accepted = [commercial, personal] satisfies readonly PurchaseActionPresentation[]
     expect(accepted).toHaveLength(2)
-
-    // @ts-expect-error Personal variant cannot carry a Commercial label.
-    const invalidPersonal: PurchaseActionPresentation = {
-      kind: 'personal_billing_explanation',
-      visibleLabel: '¥1,000チャージ — Stripeを開く',
-      accessibleDescription: '自動通訳くん内のチャージは実行されません'
-    }
-    // @ts-expect-error Commercial variant cannot carry the Personal action label.
-    const invalidCommercial: PurchaseActionPresentation = {
-      kind: 'commercial_checkout',
-      visualAmount: '￥1,000',
-      accessibleAmount: '1,000円',
-      visibleLabel: 'Personal版の請求方法を確認',
-      accessibleDescription: 'Stripeの外部ブラウザを開きます。会議はこのまま続きます'
-    }
-    expect([invalidPersonal, invalidCommercial]).toHaveLength(2)
   })
 
   it('BillingEventは既知eventだけをcompile-timeで受ける', () => {

@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks'
 import { resolve } from 'node:path'
 import { config } from '../../src/main/config'
 import { applyGainInt16, rmsInt16, STT_LANE_GAIN } from '../../src/shared/pcm'
-import { initialVadState, updateVad } from '../../src/shared/vad'
+import { initialVadState, updateVad } from '../../experimental/whisper/vad'
 
 const FRAME_BYTES = 1_600
 const HEADER_BYTES = 16

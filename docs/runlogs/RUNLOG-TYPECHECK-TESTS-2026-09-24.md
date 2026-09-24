@@ -1,11 +1,11 @@
 ---
 id: engine/runlog-typecheck-tests-2026-09-24
 type: review
-status: draft
+status: active
 updated: 2026-09-24
 ---
 
-# テスト・スクリプト型検査の拡大（未完了）
+# テスト・スクリプト型検査の拡大
 
 役割: `codex/typecheck-tests` における型修正、意味を保持できない箇所、検証結果の記録。
 更新条件: 残件の判断または追加検証が得られたとき。
@@ -145,3 +145,17 @@ renderer の既存 ambient 宣言だけを明示的に取り込み、src の独�
 
 ローカル生ログ: `/tmp/typecheck-tests-baseline.log`、`/tmp/typecheck-tests-final-typecheck.log`、`/tmp/typecheck-tests-final-vitest-standalone.log`、`/tmp/typecheck-tests-individual/`、`/tmp/typecheck-tests-debug-flow-probe.log`。
 報告時点でsrcの変更、型抑制、残件ファイルの追加除外は行っていない。
+
+## 統合後の残件処理(2026-09-24、PM=Claude)
+
+`audit/core-2026-09-24` へ統合し、残り 32 件(統合で増えた自分の変更由来 3 件を含め 35 件)を次のとおり閉じた。`npm run typecheck`(src+tests/scripts/experimental)は **0 件**。
+
+| 残件 | 処理 |
+|---|---|
+| `debugServer.test.ts` の flow/AEC カウンタ | fake と期待値の両方へ本番の必須項目(`underruns`/`rebuffers`、`referenceMatched` ほか4項目)を足した。サーバは素通しで、期待値は部分一致のため検査の意味は変わらない |
+| `billingSurface.test.ts` の `@ts-expect-error` 2件 | 本番型は文言を `string` で持ち、混在を型で禁止していなかった(指令は一度も効いていなかった)。型の主張を外し、生成関数の出力で文言が混ざらないことを検査する形へ置換 |
+| `listenSessionBoundary.test.ts` の `zh-Hans` | wire 言語(`zh`)を受ける `ListenPipeline.start` へ製品 ID を渡していた試験側の誤り。本番は `AudioRuntime.toListenOptions` で変換してから渡す |
+| `scripts/lib/boostExplorer.ts` | `BoostEntry` に存在しない入場(`unavailable:provider_unreachable`)を探索していた。外した |
+| `scripts/simul-replay.ts` | `SourceTracker` の必須 source language を `--lang`(既定 ja)で渡す |
+| `scripts/e2e/cloud-credential-start.ts` / `language-v2-rollback-roundtrip.ts` | 旧 `processingMode/cloudActive` を `processingState.kind` へ。旧 build の settings IPC へ legacy 形式で書く箇所は意図を注記して型を合わせた |
+| `scripts/experiments/**` | 監査・runlog の根拠として残す凍結済み実験(削除済みモジュールを import するものを含む)。`tsconfig.test.json` の対象外とし理由を注記。`audio-aec-wav-replay.ts` の vad import だけは移設先へ直した |

@@ -47,8 +47,9 @@ export const ENTRY_CATALOG: Record<string, BoostEntry> = {
   'unavailable:offline:bounded': { kind: 'unavailable', reason: 'offline', retry: 'bounded' },
   'unavailable:service:bounded': { kind: 'unavailable', reason: 'service_unavailable', retry: 'bounded' },
   'unavailable:verification:manual': { kind: 'unavailable', reason: 'verification_failed', retry: 'manual' },
-  'unavailable:credential_locked:manual': { kind: 'unavailable', reason: 'credential_locked', retry: 'manual' },
-  'unavailable:provider_unreachable:bounded': { kind: 'unavailable', reason: 'provider_unreachable', retry: 'bounded' } as BoostEntry
+  'unavailable:credential_locked:manual': { kind: 'unavailable', reason: 'credential_locked', retry: 'manual' }
+  // 旧 'unavailable:provider_unreachable' は BoostEntry に存在しない入場(provider_unreachable は service_unavailable
+  // から導く BoostEntryBlockedReason)。型検査の拡大(2026-09-24)で判明し、到達不能な入場の探索を外した
 }
 export const REASONS = [
   'connection_failed', 'service_unavailable', 'quota_exhausted', 'consent_required', 'account_blocked',

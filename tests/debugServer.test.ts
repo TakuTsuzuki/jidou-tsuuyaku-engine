@@ -44,6 +44,8 @@ function fixtures(): {
       rtAudioBytes: number
       playerChunksOut: number
       playedFrames: number
+      underruns: number
+      rebuffers: number
     }
     pushAudio: Mock
     onHotkeyTap: Mock
@@ -93,7 +95,9 @@ function fixtures(): {
         gateFramesOut: 10,
         rtAudioBytes: 321,
         playerChunksOut: 3,
-        playedFrames: 3
+        playedFrames: 3,
+        underruns: 0,
+        rebuffers: 0
       }),
       pushAudio: vi.fn(),
       onHotkeyTap: vi.fn(),
@@ -156,7 +160,9 @@ describe('S9 E2Eセルフチェック境界', () => {
         gateFramesOut: 10,
         rtAudioBytes: 321,
         playerChunksOut: 3,
-        playedFrames: 3
+        playedFrames: 3,
+        underruns: 0,
+        rebuffers: 0
       },
       segments: [expect.objectContaining({ id: 'u0' })]
     })
@@ -198,6 +204,10 @@ describe('S9 E2Eセルフチェック境界', () => {
         processedActive: 1,
         rawFallback: 0,
         lateOrInvalid: 0,
+        referenceMatched: 10,
+        referenceMissing: 0,
+        timelineResets: 0,
+        helperStarts: 1,
         remoteMeanRms: 800,
         rawMicMeanRms: 400,
         processedMeanRms: 80
@@ -240,6 +250,10 @@ describe('S9 E2Eセルフチェック境界', () => {
         processedActive: 2,
         rawFallback: 0,
         lateOrInvalid: 0,
+        referenceMatched: 40,
+        referenceMissing: 0,
+        timelineResets: 0,
+        helperStarts: 1,
         remoteMeanRms: 640,
         rawMicMeanRms: 480,
         processedMeanRms: 50

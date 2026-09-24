@@ -112,7 +112,8 @@ async function main(): Promise<void> {
     })
     await page.waitForFunction(async () => {
       const value = await window.cockpit?.getStatus()
-      return value?.processingMode === 'cloud' && value.cloudActive === true
+      // 旧 AppStatus.processingMode/cloudActive は processingState(root 処理モード状態モデル)へ統合済み
+      return value?.processingState.kind === 'boost_active'
     })
     await expect(settings.getByRole('radio', { name: /^クラウド/u })).toBeChecked({ timeout: 10_000 })
 
@@ -156,7 +157,7 @@ async function main(): Promise<void> {
     await start.click()
     await page.getByRole('button', { name: '■ 停止', exact: true }).waitFor({ timeout: 15_000 })
     const runtime = await page.evaluate(async () => await window.cockpit?.getStatus())
-    if (!runtime?.listening || runtime.processingMode !== 'cloud' || runtime.cloudActive !== true) {
+    if (!runtime?.listening || runtime.processingState.kind !== 'boost_active') {
       throw new Error(`cloud start state mismatch: ${JSON.stringify(runtime)}`)
     }
     await page.screenshot({ path: join(artifacts, 'cloud-credential-start.png') })

@@ -384,7 +384,7 @@ describe('S74-0(v3) T146 audit: calendar context lifetime guards', () => {
     const pipeline = new ListenPipeline(() => null)
     let oldResolve!: (events: Array<Record<string, unknown>>) => void
     calendarMock.listOverlappingEvents.mockImplementationOnce(() => new Promise(resolve => { oldResolve = resolve }))
-    await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' }); await flush()
     const startMs = Date.now() - 60_000, endMs = Date.now() + 60_000
     await pipeline.stop()
     calendarMock.listOverlappingEvents.mockResolvedValue([{ title: '新候補', calendar: 'Work', startMs, endMs }])
@@ -404,7 +404,7 @@ describe('S74-0(v3) T146 audit: calendar context lifetime guards', () => {
       title: '顧客会議', calendar: 'Work', startMs: Date.now() - 60_000, endMs: Date.now() + 60_000,
       attendees: [{ name: 'Alice' }]
     }])
-    await pipeline.start({ meetingLang: 'zh-Hans', myLang: 'ja' }); await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' }); await flush()
     expect(pipeline.getStore().brief.participants).toBe('Alice')
     pipeline.setBrief(brief)
     expect(pipeline.getStore().brief.participants).toBe('Alice')

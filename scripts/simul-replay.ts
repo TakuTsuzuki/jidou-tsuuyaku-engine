@@ -22,26 +22,29 @@ import { LocalWhisperStt } from '../experimental/whisper/localWhisper'
 import { stopAllServers } from '../experimental/whisper/serverPool'
 import { SourceTracker } from '../src/main/pipeline/simul/SourceTracker'
 import { config } from '../src/main/config'
+import type { Lang } from '../src/shared/types'
 
 const FRAME_MS = 20
 const SAMPLE_RATE = 16_000
 const FRAME_BYTES = (SAMPLE_RATE / 1000) * FRAME_MS * 2
 
-function parseArgs(): { wavPath: string; teardownAtSec: number | null; gapSec: number } {
+function parseArgs(): { wavPath: string; teardownAtSec: number | null; gapSec: number; lang: Lang } {
   const args = process.argv.slice(2)
   let wavPath = ''
   let teardownAtSec: number | null = null
   let gapSec = 3.5
+  let lang: Lang = 'ja'
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--teardown-at') teardownAtSec = Number(args[++i])
     else if (args[i] === '--gap') gapSec = Number(args[++i])
+    else if (args[i] === '--lang') lang = args[++i] as Lang
     else wavPath = args[i]
   }
   if (!wavPath) {
-    console.error('usage: tsx scripts/simul-replay.ts <wav16k-mono> [--teardown-at sec] [--gap sec]')
+    console.error('usage: tsx scripts/simul-replay.ts <wav16k-mono> [--teardown-at sec] [--gap sec] [--lang ja]')
     process.exit(2)
   }
-  return { wavPath, teardownAtSec, gapSec }
+  return { wavPath, teardownAtSec, gapSec, lang }
 }
 
 /** 最小WAVパーサ: fmt検証+dataチャンク位置 */
@@ -69,7 +72,7 @@ function readWavPcm(path: string): Buffer {
 }
 
 async function main(): Promise<void> {
-  const { wavPath, teardownAtSec, gapSec } = parseArgs()
+  const { wavPath, teardownAtSec, gapSec, lang } = parseArgs()
   const pcm = readFileSyncSafe(wavPath)
   const totalSec = pcm.length / 2 / SAMPLE_RATE
   console.log(`[replay] ${wavPath} (${totalSec.toFixed(1)}s)` +
@@ -95,7 +98,7 @@ async function main(): Promise<void> {
       },
       onUtteranceFinal: () => console.log(`${stamp()} utteranceFinal(g${trackerGen})`),
       onError: (err) => console.log(`${stamp()} ERROR(g${trackerGen}): ${err.message}`)
-    })
+    }, lang)
 
   let tracker = makeTracker()
   // サーバ起動を待つ(SourceTrackerは内部でstartするが、投入前にウォームアップして
