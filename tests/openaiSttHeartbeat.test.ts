@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type WebSocket from 'ws'
-import { OpenAiRealtimeSttSession } from '../src/main/pipeline/stt/openaiSpeech'
+import { OpenAiRealtimeSttSession } from '../experimental/cloud-stt/openaiSpeech'
 import type { SttSessionOptions } from '../src/main/pipeline/stt/SttProvider'
 
 /**

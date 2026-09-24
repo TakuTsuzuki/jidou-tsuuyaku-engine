@@ -146,7 +146,6 @@ export interface UiIpcHandlerPorts {
   setMeetingProcessingMode: (value: unknown) => Promise<AppStatus>
   resetThread: () => Promise<void>
   speakLive: (on: unknown) => Promise<void>
-  retrySttModel: () => void
   runAudioSetup: () => Promise<SetupSummary>
   runSetupDiagnostics: () => Promise<LoopbackResult>
 }
@@ -679,7 +678,7 @@ export function bootLanguageServices(): void {
           if (key === speechPairKey) {
             const activeLanguages = listen?.getStatus().listening ? Object.values(listen.getLangs()) : []
             await prepareSpeechLanguages(config.appleStt, languages, activeLanguages)
-            if (listen?.getStatus().listening && !listen.getStatus().sttReady) void listen.retrySttManually(true)
+            if (listen?.getStatus().listening && !listen.getStatus().sttReady) void listen.retrySttManually()
           }
         })
       }
@@ -704,7 +703,6 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     setMeetingProcessingMode,
     resetThread,
     speakLive,
-    retrySttModel,
     runAudioSetup,
     runSetupDiagnostics
   } = handlers
@@ -986,7 +984,6 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   // T124/R19: STATUSと同じpull不変条件を、再読込で失われる表示状態全体へ適用する。
   ipcMain.handle(IPC.R2M.SPEAK_STATE_GET, () => speak.getState())
   ipcMain.handle(IPC.R2M.LIVE_MINUTES_GET, () => listen.getLiveMinutes())
-  ipcMain.handle(IPC.R2M.STT_MODEL_RETRY, () => retrySttModel())
   // S66-2: failed→queued is decided in listen; renderer only dispatches the typed request.
   ipcMain.handle(IPC.R2M.TRANSLATION_RETRY, (_event, request: unknown) => listen.retryTranslation(request))
   ipcMain.handle(IPC.R2M.SPEAK_ASSIST_SHOW, () => showSpeakingAssist())

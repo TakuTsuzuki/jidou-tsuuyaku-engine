@@ -1,7 +1,7 @@
 import { isNoiseText } from '@shared/segmentMerge'
 import { rmsInt16 } from '@shared/pcm'
 import { pcm16ToWav } from '@shared/wav'
-import { initialVadState, updateVad, type VadConfig, type VadState } from '@shared/vad'
+import { initialVadState, updateVad, type VadConfig, type VadState } from './vad'
 import type { SttEvent, SttSession, SttSessionOptions } from '../../src/main/pipeline/stt/SttProvider'
 import { InferenceScheduler, type InferenceJob } from './scheduler'
 import { inferWav } from './whisperClient'

@@ -5,7 +5,7 @@ import {
   updateVad,
   type VadConfig,
   type VadState
-} from '../src/shared/vad'
+} from '../experimental/whisper/vad'
 
 const cfg: VadConfig = {
   preRollMs: 400,

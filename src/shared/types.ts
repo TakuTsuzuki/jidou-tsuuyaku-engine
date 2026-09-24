@@ -405,7 +405,6 @@ export interface AppStatus {
   sttEngine: string // 例: "local whisper.cpp (large-v3-turbo, Metal)"
   sttReady: boolean
   /** OD-4: persistent model lifecycle; renderer derives preparing/recovery UI from this field. */
-  whisperModelState?: import('./whisperModelStatus').WhisperModelDownloadState
   translatorReady: boolean // LLM(OpenAI/ローカル)が利用可能か
   /**
    * S61: Local、Boost稼働中、Boost障害中の相互排他状態。

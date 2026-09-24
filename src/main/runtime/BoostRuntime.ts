@@ -70,8 +70,7 @@ export async function applyProcessingMode(
       setProcessingMode(mode)
       await listen.refreshProviders()
       if (generation !== processingModeTransitionGeneration) return
-      await listen.restartSttForProviderChange({
-        forceLocal: mode === 'local',
+      await listen.applyProcessingModeChange({
         deferAudioUntilProcessingCommit: mode === 'cloud' && options.deferAudioUntilProcessingCommit === true,
         successMessage: options.suppressSuccess
           ? undefined

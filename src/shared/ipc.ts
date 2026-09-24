@@ -125,8 +125,6 @@ export const IPC = {
     SPEAK_STATE_GET: 'speak:state-get',
     /** T124: 現在のLiveMinutesをpullし、再読込後も議事録表示を復元する */
     LIVE_MINUTES_GET: 'listen:live-minutes-get',
-    /** OD-4: retry a failed background Whisper model acquisition. */
-    STT_MODEL_RETRY: 'stt:model-retry',
     /** S66-2: re-queue one failed segment×language translation through its original lane. */
     TRANSLATION_RETRY: 'listen:translation-retry',
     /** T103 read-only normalized fixture; main returns data only under the strict E2E parity gate. */

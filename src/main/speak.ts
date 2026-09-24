@@ -95,6 +95,7 @@ export class SpeakController {
   private readonly idleWaiters = new Set<() => void>()
   private liveLanguageDrainResolver: (() => void) | null = null
   private phaseWatchdog: ReturnType<typeof setTimeout> | null = null
+  private phaseWatchdogDeadlineAt = 0
   private virtualMicHealthCheck: ReturnType<typeof setTimeout> | null = null
   /**
    * T81②: 経路ヘルスの直近の観測。**idleでも捨てない** —— 捨てると通訳区間の
@@ -251,7 +252,6 @@ export class SpeakController {
       prepareMode: () => this.relay?.setMode('consecutive') ?? Promise.resolve(false),
       relayAvailable: () => this.relay?.available() ?? false,
       realtimeFactory: this.relay?.realtimeFactory,
-      cloudSttProvider: this.relay?.sttProvider,
       targetLang: () => this.targetLang(),
       startToken: () => this.startRequest!.controller.signal,
       startSuperseded: (token) => !this.ownsStart(token) || this.phaseNow() !== 'idle',
@@ -1208,11 +1208,17 @@ export class SpeakController {
     )
   }
 
+  /** D-10: 現在のフェーズウォッチドッグの期限(絶対時刻)。Listen の保険はこれより先に発火しない */
+  phaseWatchdogDeadline(): number | null {
+    return this.phaseWatchdog ? this.phaseWatchdogDeadlineAt : null
+  }
+
   private armPhaseWatchdog(phase: SpeakState['phase'], ttsDurationMs?: number): void {
     if (this.phaseWatchdog) clearTimeout(this.phaseWatchdog)
     this.phaseWatchdog = null
     const timeoutMs = phaseTimeoutMs(phase, ttsDurationMs)
     if (timeoutMs === null) return
+    this.phaseWatchdogDeadlineAt = Date.now() + timeoutMs
     this.phaseWatchdog = setTimeout(() => {
       this.phaseWatchdog = null
       if (this.phaseNow() !== phase) return

@@ -5,9 +5,9 @@ import { dirname, join } from 'node:path'
 import type {
   WhisperModelDownloadState,
   WhisperModelFailureReason
-} from '@shared/whisperModelStatus'
+} from './whisperModelStatus'
 
-export type { WhisperModelDownloadState } from '@shared/whisperModelStatus'
+export type { WhisperModelDownloadState } from './whisperModelStatus'
 
 export const WHISPER_MODEL_FILENAME = 'ggml-large-v3-turbo.bin'
 export const WHISPER_MODEL_URL =

@@ -70,18 +70,18 @@ describe('R9/B8 (AP-94 #7): provider-effects hold は run を跨がない', () =
     await listen.stop()
   })
 
-  it('非 defer の provider 再起動(Local 復帰)は listening に関係なく hold を下ろす', async () => {
+  it('非 defer の処理モード切替(Local 復帰)は listening に関係なく hold を下ろす', async () => {
     const listen = pipeline()
     await flush()
     // 停止中(listening=false)でも下りる: 停止後の restoreDefaultProcessingMode が通る経路
     listen.holdProviderEffectsUntilProcessingCommit()
-    await listen.restartSttForProviderChange({ forceLocal: true })
+    await listen.applyProcessingModeChange()
     expect(listen.providerEffectsHeld()).toBe(false)
     // 会議中: defer 指定は hold を張り、非 defer は下ろす
     await listen.start({ meetingLang: 'en', myLang: 'ja' })
-    await listen.restartSttForProviderChange({ deferAudioUntilProcessingCommit: true })
+    await listen.applyProcessingModeChange({ deferAudioUntilProcessingCommit: true })
     expect(listen.providerEffectsHeld()).toBe(true)
-    await listen.restartSttForProviderChange({})
+    await listen.applyProcessingModeChange({})
     expect(listen.providerEffectsHeld()).toBe(false)
     await listen.stop()
   })

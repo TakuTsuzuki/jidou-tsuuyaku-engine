@@ -102,7 +102,7 @@ class MinimalListen {
   logMeetingMeta(): void { /* noop */ }
   async refreshProviders(): Promise<void> { /* provider の実効モードは llmModeMock が持つ */ }
   async refreshMinutesProvider(): Promise<boolean> { return getProcessingMode() === 'cloud' }
-  async restartSttForProviderChange(): Promise<void> { /* STT は音声背骨の対象外 */ }
+  async applyProcessingModeChange(): Promise<void> { /* STT は音声背骨の対象外 */ }
   holdProviderEffectsUntilProcessingCommit(): void { /* noop */ }
   releaseProviderEffectsAfterProcessingCommit(): void { /* noop */ }
   providerEffectsHeld(): boolean { return false }

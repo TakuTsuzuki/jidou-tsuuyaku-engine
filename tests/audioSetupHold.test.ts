@@ -7,7 +7,7 @@
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const helper = join(process.cwd(), 'vendor/bin/audio-setup')
 
@@ -58,6 +58,14 @@ afterEach(async () => {
 })
 
 describe.skipIf(!available)('RA-23/RA-24 実 helper `audio-setup hold`(導入済み NinjaMic driver)', () => {
+  // 端末の driver と既定入力を共有する実機テスト。別プロセス(並行する全体テスト・起動中のアプリ)が
+  // リースを持つ、または既定入力を NinjaMic にしている間は、以下の期待値が意味を失うので結果を出さない。
+  beforeEach((ctx) => {
+    const s = status()
+    if (s.canBeDefaultInput === true) ctx.skip('別プロセスが NinjaMic の入力リースを保持中')
+    if (s.defaultInput === 'NinjaMic16ch_UID') ctx.skip('既定入力が NinjaMic のまま(別プロセスの通訳区間中)')
+  })
+
   const physicalUID = (): string => {
     const s = status()
     const physical = s.devices.find((d) => d.inputs > 0 && !d.name.includes('NinjaMic') && !d.name.includes('Teams'))

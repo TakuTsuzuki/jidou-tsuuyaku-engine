@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptSegment } from '@shared/types'
-import { TranscriptAssembler } from '@shared/transcriptAssembler'
+import { TranscriptAssembler } from '../experimental/cloud-stt/transcriptAssembler'
 
 const seg = (id: string, text: string, startMs: number, endMs: number): TranscriptSegment => ({
   id,

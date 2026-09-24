@@ -23,7 +23,6 @@ export function OperationalStatusNotice({
   status
 }: {
   status: AppStatus | null
-  onRetryWhisperModel?: () => void
 }): React.JSX.Element | null {
   const uiLanguage = useUiLanguage()
   const typedNotice = status?.notice

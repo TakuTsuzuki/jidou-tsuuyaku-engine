@@ -88,7 +88,8 @@ class FakeListen {
   /** AP-97: 議事録 lane が cloud になるか(OpenAI probe 失敗の模擬) */
   minutesCloud = true
   onCoreLanesChanged?: () => void
-  restartCalls: Array<{ forceLocal?: boolean; defer?: boolean }> = []
+  /** 処理モード切替(applyProcessingModeChange)の記録。mode は呼ばれた時点の実効モード */
+  modeChanges: Array<{ mode: string; defer?: boolean }> = []
   messages: string[] = []
   getStatus(): AppStatus { return { ...this.status } }
   getLangs(): { meetingLang: string; myLang: string } { return { meetingLang: 'en', myLang: 'ja' } }
@@ -101,15 +102,15 @@ class FakeListen {
   logMeetingMeta(): void { /* noop */ }
   async refreshProviders(): Promise<void> { /* noop */ }
   async refreshMinutesProvider(): Promise<boolean> { return harness.mode === 'cloud' && this.minutesCloud }
-  async restartSttForProviderChange(options: { forceLocal?: boolean; deferAudioUntilProcessingCommit?: boolean } = {}): Promise<void> {
-    this.restartCalls.push({ forceLocal: options.forceLocal, defer: options.deferAudioUntilProcessingCommit })
+  async applyProcessingModeChange(options: { deferAudioUntilProcessingCommit?: boolean } = {}): Promise<void> {
+    this.modeChanges.push({ mode: harness.mode, defer: options.deferAudioUntilProcessingCommit })
     if (this.restartFailures > 0) {
       this.restartFailures -= 1
       this.sttReady = false
-      throw new Error('synthetic stt restart failure')
+      throw new Error('synthetic processing-mode change failure')
     }
-    if (this.sttReadyDelayMs > 0 && !options.forceLocal) {
-      // 本物の listen と同じ: 再起動失敗は throw せず sttReady=false のまま自動復帰し、復帰時に lane 事実が変わる
+    if (this.sttReadyDelayMs > 0 && harness.mode === 'cloud') {
+      // cloud 切替の直後に STT ready が立っていない状況(他要因の認識準備中)を模擬する。自動復帰で lane 事実が変わる
       this.sttReady = false
       setTimeout(() => { this.sttReady = true; this.onCoreLanesChanged?.() }, this.sttReadyDelayMs)
       return
@@ -224,7 +225,7 @@ describe('R6/B4: Boost 会議中の cloud health 再評価(設定保存)で縮�
     await startMeetingLocal()
     await setMeetingProcessingMode('cloud')
     expect(kind()).toBe('boost_active')
-    const restartsBefore = listen.restartCalls.length
+    const changesBefore = listen.modeChanges.length
 
     getCloudHealth().refresh() // SETTINGS_SET が行っていた再評価
     expect(kind()).toBe('boost_active')
@@ -233,8 +234,8 @@ describe('R6/B4: Boost 会議中の cloud health 再評価(設定保存)で縮�
     await settle()
     expect(kind()).toBe('boost_active')
     expect(harness.mode).toBe('cloud')
-    // 端末内STTへの再起動(forceLocal)が走っていない
-    expect(listen.restartCalls.slice(restartsBefore).some((call) => call.forceLocal)).toBe(false)
+    // Local への切替が走っていない
+    expect(listen.modeChanges.slice(changesBefore).some((call) => call.mode === 'local')).toBe(false)
   })
 })
 

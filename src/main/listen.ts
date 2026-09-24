@@ -96,7 +96,6 @@ import {
 } from '@shared/langs'
 import { shouldMerge } from '@shared/segmentMerge'
 import { ProvisionalTranslator } from './pipeline/translate/provisional'
-import { TranscriptAssembler } from '@shared/transcriptAssembler'
 import { meetingStamp, pad2 } from '@shared/stamp'
 import { renderTranscriptDocument, renderTranscriptMarkdown } from '@shared/transcriptMarkdown'
 import {
@@ -118,10 +117,10 @@ import {
 import { CrossLanePcmEvidence } from '@shared/crossLanePcm'
 import { ChannelIngest, type IngestCounters } from './audio/ingest'
 import { inspectAudioJournalDiskSpace } from './audio/audioJournalDiskSpace'
-import { createListenStt, isLocalSttProviderName } from './pipeline/stt'
-import type { SttEvent, SttProvider, SttSession } from './pipeline/stt/SttProvider'
+import { createListenStt } from './pipeline/stt'
+import type { SttEvent, SttSession } from './pipeline/stt/SttProvider'
 import { getMtLane } from './helperProcesses'
-import type { TranslationProvider, Translator } from './pipeline/translate/Translator'
+import type { Translator } from './pipeline/translate/Translator'
 import {
   getLlm,
   getProcessingMode,
@@ -138,10 +137,6 @@ import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { EpochPair } from '@shared/languageProfile'
 import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
 import type { LanguagePairChangedV2 } from '@shared/languageHistory'
-import {
-  whisperModelPresentation,
-  type WhisperModelDownloadState
-} from '@shared/whisperModelStatus'
 import { toPublicStatusNotice } from './publicStatusNotice'
 import {
   enqueueTranslationWork,
@@ -173,8 +168,6 @@ export class ListenPipeline {
     session: SttSession
     promise: Promise<void> | null
   }>()
-  private remoteProvidesTranslations = false
-  private myProvidesTranslations = false
   /** Apple volatile text is display-only; translating every revision wastes the latency win. */
   private remoteAllowsProvisionalTranslation = true
   private myAllowsProvisionalTranslation = true
@@ -197,7 +190,6 @@ export class ListenPipeline {
    */
   private readonly provisional = new ProvisionalTranslator(
     async (req) => {
-      if (this.providerEffectsBlockedUntilProcessingCommit) return ''
       const translator = this.translatorFor(req.track)
       if (!translator) return ''
       let out = ''
@@ -237,15 +229,6 @@ export class ListenPipeline {
   private remoteRetryTimer: ReturnType<typeof setTimeout> | null = null
   private remoteRetryAttempts = 0
   private remoteRetryExhausted = false
-  /** S52-2: 現世代remoteセッションの実エンジンがクラウド系か(whisper以外) */
-  private remoteSessionWasCloud = false
-  private mySessionWasCloud = false
-  /** S52-2: 現世代remoteセッションが転写イベントを1つでも受けたか */
-  private remoteSessionSawSttEvent = false
-  /** S52-2: 「確立成功後、転写イベント0のままエラー死」の連続数(イベント受信で0へ) */
-  private cloudSttNoEventStreak = 0
-  /** S52-2: 会議の残りをローカルwhisperへ強制(停止/リセット/refreshProvidersで解除) */
-  private cloudSttForcedLocal = false
   /** S52-4: retryable翻訳失敗の自動drainタイマー(単一。多重スケジュール禁止) */
   private pendingTranslateRetryTimer: ReturnType<typeof setTimeout> | null = null
   /** S52-15: 録音・会議ログの書込失敗通知は会議ごとに1回 */
@@ -259,16 +242,20 @@ export class ListenPipeline {
   private remoteGeneration = 0
   private myGeneration = 0
   private languageRevision = 0
-  private languageTransition: Promise<void> = Promise.resolve()
-  private remoteStabilizationEnabled = false
-  private myStabilizationEnabled = false
-  private readonly remoteAssembler: TranscriptAssembler
-  private readonly myAssembler: TranscriptAssembler
-  /** Audio intervals belong to the bounded pre-commit window, not display clocks. */
-  private readonly assemblyAudio = {
-    remote: new Map<string, AudioTimelineTranscript>(),
-    me: new Map<string, AudioTimelineTranscript>()
-  }
+  /**
+   * STT セッション交換(言語切替・新しいノート)の直列化。後着の交換は先着の排水を待ってから走る。
+   * `sttDrain` は排水中だけ非 null(停止はこれを待ち、旧セッションの終端確定を取りこぼさない)。
+   */
+  private sttSwap: Promise<void> = Promise.resolve()
+  private sttDrain: Promise<void> | null = null
+  /**
+   * S11-7/CORE-2: 交換で外した旧セッションの世代と、その時点の言語。排水中だけ非 null。
+   * 旧セッションの flush/close が返す終端確定は旧世代・旧言語のまま受理する(旧 selection で完走)
+   */
+  private remoteDraining: { generation: number; langs: ListenOptions } | null = null
+  private myDraining: { generation: number; langs: ListenOptions } | null = null
+  /** 会議 run の識別(開始と停止で進む)。待機を跨いだ交換が別 run のセッションを作らない */
+  private runEpoch = 0
   /** R17: マージ判定はトラック(remote/me)ごとに独立(相互汚染の防止) */
   private lastFinalByTrack = new Map<'remote' | 'me', TranscriptSegment>()
   /** S58-2: final到着時刻ではなく、各STT sessionへ最初のPCMを送った音声時刻で照合する。 */
@@ -334,25 +321,35 @@ export class ListenPipeline {
   private threadGeneration = 0
   private status: AppStatus
   private readonly sessionsDir: () => string
-  private readonly hasPushTranslations: boolean
-  private translationUsesCloud = false
   private processingDegradedSink: ((reason: BoostDegradedReason) => void) | null = null
-  /** Direct-cloud sessions may be transport-ready before Boost is committed. */
+  /**
+   * root 状態モデル §10: Boost の公開前に cloud effect を起こさない。認識・字幕翻訳は両モードとも端末内なので
+   * 保留するのは cloud になり得る議事録(LiveMinutes)だけ。STT への音声投入と字幕翻訳は止めない(字幕を凍らせない)。
+   */
   private providerEffectsBlockedUntilProcessingCommit = false
   /** 直近に通知した core lane snapshot(変化検出用) */
   private lastCoreLanesSnapshot = ''
 
   private readonly arbiter: LogArbiter
 
+  private readonly onForceResume?: () => void
+  private readonly minutesTranslator?: Translator
+
   constructor(
     private win: () => BrowserWindow | null,
-    aiOutIntervals: () => AiOutInterval[] = () => [],
-    private readonly cloudSttProvider?: SttProvider,
-    pushTranslations?: TranslationProvider,
-    sessionsDir?: () => string,
-    private readonly onForceResume?: () => void,
-    private readonly minutesTranslator?: Translator
+    options: {
+      /** S19: 自分の AI 送出区間(LogArbiter が回り込みを判定する) */
+      aiOutIntervals?: () => AiOutInterval[]
+      sessionsDir?: () => string
+      /** S7-8: 取込停止の保険が働いたときに Speak を idle へ戻す */
+      onForceResume?: () => void
+      /** S49: 議事録本文の言語修復レーン */
+      minutesTranslator?: Translator
+    } = {}
   ) {
+    const { aiOutIntervals = () => [], sessionsDir } = options
+    this.onForceResume = options.onForceResume
+    this.minutesTranslator = options.minutesTranslator
     this.sessionsDir =
       sessionsDir ??
       (() =>
@@ -360,36 +357,6 @@ export class ListenPipeline {
           ? join(app.getPath('userData'), 'sessions')
           : join(tmpdir(), `jido-listen-tests-${process.pid}`, 'sessions'))
     this.arbiter = new LogArbiter(config.listen.logArbiter, aiOutIntervals)
-    this.hasPushTranslations = pushTranslations !== undefined
-    const createAssembler = (track: 'remote' | 'me'): TranscriptAssembler => new TranscriptAssembler({
-      ...config.listen.stt.stabilization,
-      onDrafts: (upserts, removeIds) => {
-        for (const id of removeIds) this.removeTranscriptSegment(id)
-        for (const segment of upserts) this.sendTranscript(segment)
-      },
-      onCommit: (segments, sourceIds) => {
-        const evidence = this.assemblyAudio[track]
-        const intervals = sourceIds.map(ids => ids.map(id => evidence.get(id)))
-        evidence.clear()
-        for (const [index, segment] of segments.entries()) {
-          const parts = intervals[index]
-          const audio = parts.every((part): part is AudioTimelineTranscript => part !== undefined)
-            ? { id: segment.id, text: segment.text, parts,
-                startMs: Math.min(...parts.map(part => part.startMs)),
-                endMs: Math.max(...parts.map(part => part.endMs)) }
-            : null
-          if (track === 'me' && audio && this.isAcousticEcho(audio)) {
-            this.removeTranscriptSegment(segment.id)
-            continue
-          }
-          this.commitAcceptedFinal(segment, track,
-            track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations,
-            Date.now(), audio)
-        }
-      }
-    })
-    this.remoteAssembler = createAssembler('remote')
-    this.myAssembler = createAssembler('me')
     this.status = {
       listening: false,
       recordingEnabled: false, // S47: 録音は既定オフ(明示オプトイン)
@@ -403,8 +370,6 @@ export class ListenPipeline {
       // 旧virtualMicCandidates(rendererのsink解決用候補伝搬)はS33-4bで撤去:
       // sink解決はmainのSpeakPlaybackへ一元化され、rendererは音声を扱わない
     }
-    pushTranslations?.subscribe('remote', (update) => this.onPushTranslation(update, 'remote'))
-    pushTranslations?.subscribe('my', (update) => this.onPushTranslation(update, 'my'))
     void this.refreshProviders()
   }
 
@@ -416,17 +381,12 @@ export class ListenPipeline {
     const generation = ++this.providerRefreshGeneration
     // refresh中のresetが、前世代の議事録LLMで生成器を作り直さないよう未確定に戻す。
     this.minutesLlm = null
-    // S52-2: プロバイダ再構成は縮退判断の前提が変わる(キー再設定等)。
-    // クラウド強制縮退を解除し、次のSTTセッションはまたクラウドから試す
-    this.cloudSttForcedLocal = false
-    this.cloudSttNoEventStreak = 0
     // S20-15: 再検出中を即時可視化する(旧エンジン名を出し続けると
     // 「切替が反映されない」ように見える実地フィードバック対策)
     this.sendStatus({ llmEngine: undefined, llmLocal: undefined, message: '翻訳エンジンを切替中…' })
-    // S69-2: pull字幕は端末内。非対応言語のrelay STTは付随するpush翻訳を使う。
+    // S69-2/CORE-1: 字幕翻訳は Local/Boost とも端末内 Apple(相手/自分で別レーン)。
     this.translator = getMtLane('listen')
     this.translatorMe = getMtLane('listen-me')
-    this.translationUsesCloud = getProcessingMode() === 'cloud' && this.hasPushTranslations
     const minutesLlm = await getLlm('live-minutes', true)
     if (generation !== this.providerRefreshGeneration) return
     this.installMinutesLlm(minutesLlm, true)
@@ -499,23 +459,6 @@ export class ListenPipeline {
     this.processingDegradedSink = sink
   }
 
-  /** OD-4: model acquisition status is display-only and never changes recording state. */
-  setWhisperModelState(state: WhisperModelDownloadState): void {
-    const presentation = whisperModelPresentation(state)
-    if (presentation.message !== null) {
-      this.sendStatus({ message: presentation.message, whisperModelState: state })
-      return
-    }
-    const modelMessages = [
-      whisperModelPresentation({ kind: 'downloading', resumedBytes: 0 }).message,
-      whisperModelPresentation({ kind: 'failed', reason: 'io_error' }).message
-    ]
-    this.sendStatus({
-      ...(modelMessages.includes(this.status.message ?? null) ? { message: undefined } : {}),
-      whisperModelState: state
-    })
-  }
-
   /**
    * R12: 会議ブリーフ(議題・参加者・用語集)を反映する(設定UI・起動時復元から)。
    * 用語集は翻訳プロンプト(S2)とRealtime文脈(S8-6)、議題は議事録タイトルに使われる
@@ -576,17 +519,11 @@ export class ListenPipeline {
   /** Actual core-lane evidence. Presentation and activation project this one snapshot. */
   processingLaneSnapshot(): CoreLaneSnapshot {
     if (!this.status.listening) return IDLE_LOCAL_LANES
+    // S62-1/S69-2: 認識と字幕翻訳は Local/Boost とも端末内 Apple。cloud になり得るのは議事録だけ
     return {
-      remoteStt: this.session
-        ? this.remoteSessionWasCloud ? 'cloud' : 'local'
-        : 'unavailable',
-      myStt: this.mySession
-        ? this.mySessionWasCloud ? 'cloud' : 'local'
-        : 'unavailable',
-      translation: this.translationUsesCloud &&
-        (!this.hasPushTranslations || (this.remoteProvidesTranslations && this.remoteSessionWasCloud))
-        ? 'cloud'
-        : 'local',
+      remoteStt: this.session ? 'local' : 'unavailable',
+      myStt: this.mySession ? 'local' : 'unavailable',
+      translation: 'local',
       minutes: this.minutesLlm
         ? this.minutesLlm.local ? 'local' : 'cloud'
         : 'unavailable'
@@ -964,10 +901,6 @@ export class ListenPipeline {
     // AP-94: Boost投入中(hold中)に停止した会議の保留を次のrunへ持ち越さない。持ち越すと
     // 次の端末内会議で翻訳・議事録・drainが全て保留されたまま無音になる
     this.providerEffectsBlockedUntilProcessingCommit = false
-    this.remoteAssembler.discard()
-    this.myAssembler.discard()
-    this.assemblyAudio.remote.clear()
-    this.assemblyAudio.me.clear()
 
     if (this.liveTimer) clearTimeout(this.liveTimer)
     this.liveTimer = null
@@ -982,9 +915,6 @@ export class ListenPipeline {
     // S52-4: pendingを捨てたらdrainタイマーも畳む(世代ガードに加えた即時停止)
     if (this.pendingTranslateRetryTimer) clearTimeout(this.pendingTranslateRetryTimer)
     this.pendingTranslateRetryTimer = null
-    // S52-2: クラウド強制縮退は会議(run)単位。次のrunはまたクラウドから試す
-    this.cloudSttForcedLocal = false
-    this.cloudSttNoEventStreak = 0
     this.provisional.reset()
     this.visibleDraftIds.clear()
     this.draftDisplayStartMs.clear()
@@ -1031,6 +961,14 @@ export class ListenPipeline {
   /** S13-1/S72: 「新しいノート」。開いているノートを派生物込みで閉じ、Listen中なら新ノートを開く */
   async resetThread(stamp: string, canCommit: () => boolean = () => true): Promise<void> {
     if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
+    // S72/R17: Listen中は STT セッションを交換し、境界の瞬間に話していた発話の終端確定を旧ノートへ回収してから閉じる
+    // (交換しないと旧セッションの遅着 final が新ノートへ混ざる)。境界後の音声は journal に溜まり、新セッションへ届く。
+    let swapped = false
+    if (this.status.listening) {
+      const detached = this.detachSttSessions(this.langs)
+      swapped = true
+      await this.enqueueSttSwap(() => this.drainDetachedSttSessions(detached))
+    }
     // S72-3: Listen中に押されたときも、旧ノートの派生物(transcript/minutes)を停止時と同じ経路で残す。
     // 停止中は直前の停止で保存済み(セグメント集合は変わっていない)なので再生成しない
     const previousStamp = this.sessionStamp
@@ -1062,6 +1000,14 @@ export class ListenPipeline {
       // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
       this.setSessionStamp(stamp)
       this.openMeetingLog(stamp)
+      if (swapped) {
+        const run = this.runEpoch
+        void this.enqueueSttSwap(async () => {
+          if (!this.status.listening || run !== this.runEpoch) return
+          // 「新しいノートを開きました」を既に告げているので、認識の再開は黙って行う
+          await Promise.all([this.restartRemoteSession(null), this.restartMySession(null)])
+        })
+      }
     } else {
       // S72-1: 停止中はノート無しへ戻す。stampは次の開始時に採番する(フォルダ名=開始時刻)
       this.sessionStamp = null
@@ -1138,14 +1084,12 @@ export class ListenPipeline {
     return section
   }
 
-  async start(
-    opts?: ListenOptions,
-    runtime?: { forceLocal?: boolean }
-  ): Promise<AppStatus> {
+  async start(opts?: ListenOptions): Promise<AppStatus> {
     if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
     if (this.status.listening) return this.status
     if (this.hasStandaloneSpeech()) await this.stop()
     if (opts) this.langs = opts
+    this.runEpoch++
     // Q15: availability=true は session default ON を意味しない。
     this.recordingEnabled = false
     this.sendStatus({ recordingEnabled: false })
@@ -1236,8 +1180,8 @@ export class ListenPipeline {
       message: '音声認識の準備中です。録音はOFFです。必要な会議だけ明示的に開始してください。'
     })
     this.startHealthChecks()
-    void this.startInitialRemoteSession(runtime?.forceLocal)
-    void this.startInitialMySession(runtime?.forceLocal)
+    void this.startInitialRemoteSession()
+    void this.startInitialMySession()
     return this.status
   }
 
@@ -1255,19 +1199,20 @@ export class ListenPipeline {
   }
 
   private async stopCurrentMeeting(): Promise<AppStatus> {
+    this.runEpoch++
     this.stopHealthChecks()
     this.clearRemoteRetry()
-    // AP-94: 停止で hold は意味を失う(restartSttForProviderChange は非listeningで early return するため
+    // AP-94: 停止で hold は意味を失う(applyProcessingModeChange は非listeningで early return するため
     // ここで下ろさないと残る)
     this.providerEffectsBlockedUntilProcessingCommit = false
     // S47: 録音オプトインはセッション単位。停止で毎回オフへ戻し、次の会議へ引き継がない
     this.recordingEnabled = false
     this.sendStatus({ listening: false, recordingEnabled: false })
+    // S11-7: 交換中(言語切替・新しいノート)の旧セッションの終端確定を、この会議の確定として回収してから締める
+    if (this.sttDrain) await this.sttDrain
     const session = this.session
     const mySession = this.mySession
     const terminalIssues: MeetingFinalizationIssue[] = []
-    // Input is already stopped. A failed assembler must not skip provider or log cleanup.
-    terminalIssues.push(...await this.flushAssemblers(terminalIssues))
     terminalIssues.push(...(await Promise.all([
       this.awaitProviderTerminal('remote-flush', () => session?.flush?.(), 2_000, terminalIssues),
       this.awaitProviderTerminal('my-flush', () => mySession?.flush?.(), 2_000, terminalIssues)
@@ -1280,17 +1225,12 @@ export class ListenPipeline {
     this.resetMySessionAudioClock()
     this.remotePendingAudioStartMs = null
     this.myPendingAudioStartMs = null
-    this.remoteProvidesTranslations = false
     this.remoteAllowsProvisionalTranslation = true
-    this.remoteStabilizationEnabled = false
-    this.myStabilizationEnabled = false
-    this.myProvidesTranslations = false
     this.myAllowsProvisionalTranslation = true
     // P20/A-06: close may synchronously/asynchronously emit the terminal STT
     // final. Keep the captured generations current until both providers have
-    // completed their bounded close, then flush the stabilization tail.
+    // completed their bounded close.
     terminalIssues.push(...await this.closePendingProviders())
-    terminalIssues.push(...await this.flushAssemblers(terminalIssues))
     const translationTimeout = await this.drainTerminalTranslationJobs(5_000, terminalIssues)
     if (translationTimeout) terminalIssues.push(translationTimeout)
     const failedTranslations = [...this.sessionSegments.values()].flatMap((segment) =>
@@ -1464,7 +1404,8 @@ export class ListenPipeline {
   }
 
   /** S11: Listen中の言語変更を即時反映し、会議言語変更時だけ相手STTを再起動する。 */
-  async setLangsLive(opts: ListenOptions, runtime?: { forceLocal?: boolean }): Promise<void> {
+  async setLangsLive(opts: ListenOptions): Promise<void> {
+    const previousLangs = this.langs
     const meetingLangChanged = opts.meetingLang !== this.langs.meetingLang
     const myLangChanged = opts.myLang !== this.langs.myLang
     this.langs = opts
@@ -1478,55 +1419,77 @@ export class ListenPipeline {
     if (myLangChanged) this.scheduleLiveMinutes({ immediate: true })
     if (!this.status.listening) return
 
-    // Last-write-wins: invalidate callbacks synchronously, then serialize the
-    // close/start transition. Rapid ja→auto→zh changes cannot revive an old WS.
     // S62-5: 各レーンは相手側の言語も並走認識するので、どちらの言語が変わっても両レーンを張り直す。
-    const restartRemote = meetingLangChanged || myLangChanged
-    const restartMy = meetingLangChanged || myLangChanged
-    if (restartRemote) {
-      this.remoteAssembler.flush()
-      this.lastFinalByTrack.delete('remote')
-    }
-    if (restartMy) { this.myAssembler.flush(); this.lastFinalByTrack.delete('me') }
-    const previousRemote = restartRemote ? this.session : null
-    const previousMy = restartMy ? this.mySession : null
-    if (restartRemote) {
-      this.session = null
-      this.resetRemoteSessionAudioClock()
-      this.remotePendingAudioStartMs = null
-      this.remoteProvidesTranslations = false
-      this.remoteAllowsProvisionalTranslation = true
-      this.remoteGeneration++
-    }
-    if (restartMy) {
-      this.mySession = null
-      this.resetMySessionAudioClock()
-      this.myPendingAudioStartMs = null
-      this.myProvidesTranslations = false
-      this.myAllowsProvisionalTranslation = true
-      this.myGeneration++
-    }
-    this.languageTransition = this.languageTransition
-      .catch(() => {})
-      .then(async () => {
-        await Promise.all([
-          this.awaitProviderTerminal('remote-flush', () => previousRemote?.flush?.(), 2_000)
-            .then(() => this.awaitProviderTerminal('remote-close', () => previousRemote?.close(), 2_000)),
-          this.awaitProviderTerminal('my-flush', () => previousMy?.flush?.(), 2_000)
-            .then(() => this.awaitProviderTerminal('my-close', () => previousMy?.close(), 2_000))
-        ])
-        if (!this.status.listening || revision !== this.languageRevision) return
-        await Promise.all([
-          restartRemote
-            ? this.restartRemoteSession(
-                meetingLangChanged ? '会議言語を切り替えました' : '自分の言語を切り替えました',
-                runtime?.forceLocal
-              )
-            : undefined,
-          restartMy ? this.restartMySession(null, runtime?.forceLocal) : undefined
-        ])
-      })
-    return this.languageTransition
+    // 後着の変更が最終正(LWW): 追い越された交換は旧セッションの排水だけを済ませ、新セッションを作らない。
+    const detached = this.detachSttSessions(previousLangs)
+    const run = this.runEpoch
+    const message = meetingLangChanged ? '会議言語を切り替えました' : '自分の言語を切り替えました'
+    return this.enqueueSttSwap(async () => {
+      await this.drainDetachedSttSessions(detached)
+      if (!this.status.listening || run !== this.runEpoch || revision !== this.languageRevision) return
+      await Promise.all([this.restartRemoteSession(message), this.restartMySession(null)])
+    })
+  }
+
+  /**
+   * S11-7/CORE-2/CORE-0: STT セッション交換(言語切替・新しいノート)の前半。同期で旧セッションを外し、
+   * 以後の PCM は journal に溜める。旧セッションは排水が終わるまで旧世代・旧言語のまま確定を受理する。
+   * 障害復帰(onRemoteSessionError)・停止(stopCurrentMeeting)と同じく「終端を回収してから次へ」の順序。
+   */
+  private detachSttSessions(previousLangs: ListenOptions): { remote: SttSession | null; my: SttSession | null } {
+    this.clearRemoteRetry()
+    this.lastFinalByTrack.delete('remote')
+    this.lastFinalByTrack.delete('me')
+    const remote = this.session
+    const my = this.mySession
+    this.session = null
+    this.mySession = null
+    if (remote) this.remoteDraining = { generation: this.remoteGeneration, langs: previousLangs }
+    if (my) this.myDraining = { generation: this.myGeneration, langs: previousLangs }
+    this.remoteAllowsProvisionalTranslation = true
+    this.myAllowsProvisionalTranslation = true
+    this.remoteGeneration++
+    this.myGeneration++
+    return { remote, my }
+  }
+
+  /**
+   * 交換の後半。旧セッションの flush→close(各 2 秒上限)で終端確定を回収したら旧世代を締め切り、
+   * それでも確定しなかった投入済みの音声を journal から新セッションへ戻す(障害復帰と同じ再投入)。
+   * 確定済みの区間は戻さないので、旧確定と再投入が二重にならない。
+   */
+  private drainDetachedSttSessions(detached: { remote: SttSession | null; my: SttSession | null }): Promise<void> {
+    if (!detached.remote && !detached.my) return Promise.resolve()
+    const { remote, my } = detached
+    const drain = (async () => {
+      await Promise.all([
+        remote
+          ? this.awaitProviderTerminal('remote-flush', () => remote.flush?.(), 2_000)
+            .then(() => this.awaitProviderTerminal('remote-close', () => remote.close(), 2_000))
+          : undefined,
+        my
+          ? this.awaitProviderTerminal('my-flush', () => my.flush?.(), 2_000)
+            .then(() => this.awaitProviderTerminal('my-close', () => my.close(), 2_000))
+          : undefined
+      ])
+      if (remote) {
+        this.remoteDraining = null
+        this.replayUnacknowledgedAudio('remote')
+        this.resetRemoteSessionAudioClock()
+      }
+      if (my) {
+        this.myDraining = null
+        this.replayUnacknowledgedAudio('me')
+        this.resetMySessionAudioClock()
+      }
+    })()
+    this.sttDrain = drain
+    return drain.finally(() => { if (this.sttDrain === drain) this.sttDrain = null })
+  }
+
+  private enqueueSttSwap(step: () => Promise<void>): Promise<void> {
+    this.sttSwap = this.sttSwap.catch(() => {}).then(step)
+    return this.sttSwap
   }
 
   /** S11-2: 現在の言語設定で不足する訳を、直近100件の確定セグメントへ追加生成する。 */
@@ -1756,7 +1719,7 @@ export class ListenPipeline {
 
   /** S1-12: ジャーナル→STTセッション。セッション死亡中は溜まり、復帰後に追い付く */
   private drainRemote(): void {
-    if (!this.session || this.providerEffectsBlockedUntilProcessingCommit) return
+    if (!this.session) return
     const { frames, dropped } = this.remoteIngest.take()
     if (dropped > 0) this.notifyJournalDrop(dropped)
     this.rememberAudioBatch('remote', frames, dropped)
@@ -1764,7 +1727,7 @@ export class ListenPipeline {
   }
 
   private drainMy(): void {
-    if (!this.mySession || this.providerEffectsBlockedUntilProcessingCommit) return
+    if (!this.mySession) return
     const { frames, dropped } = this.meIngest.take()
     if (dropped > 0) this.notifyJournalDrop(dropped)
     this.rememberAudioBatch('me', frames, dropped)
@@ -1826,12 +1789,24 @@ export class ListenPipeline {
     this.announceMessage('✓ 会議音声が回復しました')
   }
 
+  /**
+   * D-10: speak 自身のフェーズウォッチドッグの期限(絶対時刻)。既知尺の訳は「尺+余裕」まで延びるので
+   * (S31-5改 / 2026-08-07 の30秒切断)、保険はその期限を過ぎるまで発火させない。
+   */
+  private speakWatchdogDeadline: () => number | null = () => null
+
+  setSpeakWatchdogDeadline(deadline: () => number | null): void {
+    this.speakWatchdogDeadline = deadline
+  }
+
   private forceResumeStalePause(nowMs: number): void {
     // R10: speak.ts側のフェーズウォッチドッグが先に働くのが正常系。ここはその保険なので、
     // フェーズごとの正当な最大滞留時間(recording=120s)より長い上限で判定する
     if (!shouldForceResume(this.myPausedSinceMs, nowMs, forceResumeLimitMs(this.speakPhase))) {
       return
     }
+    const speakDeadline = this.speakWatchdogDeadline()
+    if (speakDeadline !== null && nowMs < speakDeadline + config.speak.speakingGraceMs) return
     this.forceResumedFromPhase = this.speakPhase
     this.speakPhase = 'idle'
     this.myPausedSinceMs = null
@@ -1839,20 +1814,16 @@ export class ListenPipeline {
     this.announceMessage('通訳モードを自動復帰しました(取込停止タイムアウト)')
   }
 
-  private async startRemoteSession(forceLocal = false): Promise<string> {
-    // S32-1: 認識は全モード共通のApple SpeechAnalyzer。失敗時も別エンジンへ切り替えない
+  private async startRemoteSession(): Promise<string> {
+    // S62-1: 認識は全モード共通のApple SpeechAnalyzer。失敗時も別エンジンへ切り替えない
     const provider = createListenStt({
       diarize: true,
-      notify: (m) => this.announceMessage(m),
-      cloudProvider: this.cloudSttProvider,
-      // S52-2: クラウド強制縮退中もApple認識を維持する(既存のforceLocal継ぎ目へ合流)
-      forceLocal: forceLocal || this.cloudSttForcedLocal
+      notify: (m) => this.announceMessage(m)
     })
     const generation = ++this.remoteGeneration
+    const run = this.runEpoch
     this.remoteClockAnchorMs = null
     this.resetRemoteSessionAudioClock()
-    this.remoteSessionWasCloud = false
-    this.remoteSessionSawSttEvent = false
     let errored = false
     const session = await provider.start({
       // S1-1/S1-6: 短い窓のauto誤判定を防ぐため、明示された会議言語をwhisperへ渡す。
@@ -1863,10 +1834,8 @@ export class ListenPipeline {
       sampleRate: config.listen.stt.sampleRate,
       channel: 'remote', // S1-9: 相手ch専用プロセス(自分ch/Speakにブロックされない)
       onEvent: (e) => {
-        if (generation !== this.remoteGeneration) return
-        // S52-2: 転写イベントを1つでも受けたら「no-event連続エラー死」の予算は回復する
-        this.remoteSessionSawSttEvent = true
-        this.cloudSttNoEventStreak = 0
+        // S11-7: 交換中の旧セッション(remoteDraining)の終端確定は旧世代のまま受理する
+        if (generation !== this.remoteGeneration && generation !== this.remoteDraining?.generation) return
         this.onSttEvent(e, undefined, generation)
       },
       onError: (err) => {
@@ -1874,16 +1843,18 @@ export class ListenPipeline {
         this.onRemoteSessionError(generation, err)
       }
     })
-    if (errored || generation !== this.remoteGeneration) {
+    if (errored) {
       await session.close()
-      throw new Error(errored ? 'STTセッションが起動中に終了しました' : 'STT起動が中断されました')
+      throw new Error('STTセッションが起動中に終了しました')
+    }
+    // R10/S60-7: 起動待ちの間に停止・別 run・後着の交換へ移っていたら採用しない(停止後に STT を復活させない)
+    if (generation !== this.remoteGeneration || run !== this.runEpoch || !this.status.listening) {
+      await session.close()
+      throw new SttStartSuperseded()
     }
     this.session = session
-    this.remoteProvidesTranslations = session.providesTranslations === true
     this.remoteAllowsProvisionalTranslation =
       session.capabilities?.volatileTranslation !== 'final-only'
-    this.remoteStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
-    this.remoteSessionWasCloud = !isLocalSttProviderName(provider.name)
     // T131/CORE-0: どの起動経路から来ても、確立成功を単一の同期点として
     // retry timerと連続失敗予算をリセットする。片側だけのリセットを作らない。
     this.clearRemoteRetry()
@@ -1892,19 +1863,16 @@ export class ListenPipeline {
     return provider.name
   }
 
-  private async startMySession(forceLocal = false): Promise<void> {
+  private async startMySession(): Promise<void> {
     const generation = ++this.myGeneration
+    const run = this.runEpoch
     // S43-4: 新しいme STTセッションは音声クロックが0から数え直すため、アンカーを張り直す
     this.myClockAnchorMs = null
     this.resetMySessionAudioClock()
     let errored = false
     const provider = createListenStt({
-      notify: (m) => this.announceMessage(m),
-      cloudProvider: this.cloudSttProvider,
-      // S52-2: 会議単位のクラウド強制縮退はmeレーンにも同様に効く
-      forceLocal: forceLocal || this.cloudSttForcedLocal
+      notify: (m) => this.announceMessage(m)
     })
-    this.mySessionWasCloud = false
     const session = await provider.start({
       // selfLanguageをme STTの唯一のhintとする。初回・言語切替・障害復帰・
       // provider切替の全経路がこの値からsessionを作り、別のsttHintを保持しない。
@@ -1915,22 +1883,25 @@ export class ListenPipeline {
       channel: 'my', // S1-9
 
       onEvent: (e) => {
-        if (generation === this.myGeneration) this.onSttEvent(e, 'me', generation)
+        if (generation === this.myGeneration || generation === this.myDraining?.generation) {
+          this.onSttEvent(e, 'me', generation)
+        }
       },
       onError: (err) => {
         errored = true
         this.onMySessionError(generation, err)
       }
     })
-    if (errored || generation !== this.myGeneration || !this.status.listening) {
+    if (errored) {
       await session.close()
-      throw new Error(errored ? '自分音声STTセッションが起動中に終了しました' : 'STT起動が中断されました')
+      throw new Error('自分音声STTセッションが起動中に終了しました')
+    }
+    if (generation !== this.myGeneration || run !== this.runEpoch || !this.status.listening) {
+      await session.close()
+      throw new SttStartSuperseded()
     }
     this.mySession = session
     this.notifyCoreLanesIfChanged()
-    this.myStabilizationEnabled = usesClientTranscriptStabilization(provider.name)
-    this.mySessionWasCloud = !isLocalSttProviderName(provider.name)
-    this.myProvidesTranslations = session.providesTranslations === true
     this.myAllowsProvisionalTranslation =
       session.capabilities?.volatileTranslation !== 'final-only'
   }
@@ -1940,47 +1911,26 @@ export class ListenPipeline {
     // rewindより先に失敗世代を無効化する。close/flushに遅れて旧sessionのfinalが
     // 到着してもonEvent closureの世代guardでeffect 0となり、再送PCMと二重確定しない。
     this.remoteGeneration++
-    this.remoteAssembler.flush()
     this.lastFinalByTrack.delete('remote')
     const failed = this.session
     this.session = null
     this.replayUnacknowledgedAudio('remote')
     this.resetRemoteSessionAudioClock()
-    this.remoteProvidesTranslations = false
     this.remoteAllowsProvisionalTranslation = true
     void failed?.close().catch(() => {})
     this.sendStatus({ sttReady: false, message: `STTエラー: ${err.message}` })
     this.openSttGap(err.message)
-    // S52-2: 「確立成功後、転写イベント0のままエラー死」はクォータ枯渇・支払失効等の
-    // クラウド恒常故障の形。start失敗ベースの縮退(S32-1)では捕まらず、リトライが
-    // 再びopenaiを選ぶ無限循環になり、試行ごとにジャーナル音声を失う。連続予算を
-    // 超えたら会議の残りをローカルwhisperへ強制する(転写イベント受信で予算は回復)
-    if (this.remoteSessionWasCloud && !this.remoteSessionSawSttEvent) {
-      this.cloudSttNoEventStreak += 1
-      if (
-        !this.cloudSttForcedLocal &&
-        this.cloudSttNoEventStreak >= config.listen.stt.retry.forceLocalAfterNoEventFailures
-      ) {
-        this.cloudSttForcedLocal = true
-        this.setBoostDegraded('stt_forced_local')
-        this.announceMessage(
-          '⚠ クラウド文字起こしに連続して失敗したため、この会議はローカル文字起こしへ切り替えました'
-        )
-      }
-    }
-    this.scheduleRemoteRetry(false)
+    this.scheduleRemoteRetry()
   }
 
   private onMySessionError(generation: number, err: Error): void {
     if (generation !== this.myGeneration) return
     this.myGeneration++
-    this.myAssembler.flush()
     this.lastFinalByTrack.delete('me')
     const failed = this.mySession
     this.mySession = null
     this.replayUnacknowledgedAudio('me')
     this.resetMySessionAudioClock()
-    this.myProvidesTranslations = false
     this.myAllowsProvisionalTranslation = true
     void failed?.close().catch(() => {})
     this.sendStatus({ message: `自分音声STTエラー: ${err.message}` })
@@ -2026,29 +1976,28 @@ export class ListenPipeline {
   }
 
   private async restartRemoteSession(
-    successMessage = 'STTセッションを自動復帰しました',
-    forceLocal = false
+    successMessage: string | null = 'STTセッションを自動復帰しました'
   ): Promise<void> {
     try {
-      const providerName = await this.startRemoteSession(forceLocal)
+      const providerName = await this.startRemoteSession()
       if (!this.status.listening) return
       this.closeSttGap('recovered')
       this.sendStatus({
         sttReady: true,
         sttEngine: sttEngineLabel(providerName),
-        message: successMessage
+        ...(successMessage === null ? {} : { message: successMessage })
       })
       this.drainRemote()
     } catch (err) {
-      if (!this.status.listening) return
+      if (!this.status.listening || err instanceof SttStartSuperseded) return
       this.openSttGap((err as Error).message)
       this.sendStatus({ sttReady: false, message: `STT再起動失敗: ${(err as Error).message}` })
-      this.scheduleRemoteRetry(forceLocal)
+      this.scheduleRemoteRetry()
     }
   }
 
-  private async startInitialRemoteSession(forceLocal = false): Promise<void> {
-    const starting = this.startRemoteSession(forceLocal)
+  private async startInitialRemoteSession(): Promise<void> {
+    const starting = this.startRemoteSession()
     const generation = this.remoteGeneration
     try {
       const providerName = await starting
@@ -2062,29 +2011,29 @@ export class ListenPipeline {
       this.drainRemote()
     } catch (err) {
       // A model-ready retry may already own the channel; an old start cannot unready it.
-      if (!this.status.listening || generation !== this.remoteGeneration) return
+      if (!this.status.listening || generation !== this.remoteGeneration || err instanceof SttStartSuperseded) return
       this.openSttGap((err as Error).message)
       this.sendStatus({
         sttReady: false,
         message: `音声認識の準備中です。録音は継続しています: ${(err as Error).message}`
       })
-      this.scheduleRemoteRetry(forceLocal)
+      this.scheduleRemoteRetry()
     }
   }
 
-  private async startInitialMySession(forceLocal = false): Promise<void> {
-    const starting = this.startMySession(forceLocal)
+  private async startInitialMySession(): Promise<void> {
+    const starting = this.startMySession()
     const generation = this.myGeneration
     try {
       await starting
     } catch (err) {
-      if (!this.status.listening || generation !== this.myGeneration) return
+      if (!this.status.listening || generation !== this.myGeneration || err instanceof SttStartSuperseded) return
       this.mySession = null
       this.sendStatus({ message: `自分音声STTエラー: ${(err as Error).message}` })
     }
   }
 
-  private scheduleRemoteRetry(forceLocal: boolean): void {
+  private scheduleRemoteRetry(): void {
     if (!this.status.listening || this.remoteRetryTimer) return
     let delay = this.remoteRetryExhausted
       ? config.listen.stt.retry.exhaustedIntervalMs
@@ -2101,14 +2050,14 @@ export class ListenPipeline {
     this.remoteRetryTimer = setTimeout(() => {
       this.remoteRetryTimer = null
       if (!this.remoteRetryExhausted) this.remoteRetryAttempts++
-      void this.attemptScheduledRemoteRetry(forceLocal)
+      void this.attemptScheduledRemoteRetry()
     }, delay)
   }
 
-  private async attemptScheduledRemoteRetry(forceLocal: boolean): Promise<void> {
+  private async attemptScheduledRemoteRetry(): Promise<void> {
     if (!this.status.listening) return
     try {
-      const providerName = await this.startRemoteSession(forceLocal)
+      const providerName = await this.startRemoteSession()
       if (!this.status.listening) return
       this.closeSttGap('recovered')
       this.sendStatus({
@@ -2118,9 +2067,9 @@ export class ListenPipeline {
       })
       this.drainRemote()
     } catch (err) {
-      if (!this.status.listening) return
+      if (!this.status.listening || err instanceof SttStartSuperseded) return
       this.sendStatus({ sttReady: false, message: `STT再起動失敗: ${(err as Error).message}` })
-      this.scheduleRemoteRetry(forceLocal)
+      this.scheduleRemoteRetry()
     }
   }
 
@@ -2155,24 +2104,24 @@ export class ListenPipeline {
     return { open: this.sttGapStartedAt !== null, startedAt: this.sttGapStartedAt }
   }
 
-  async retrySttManually(forceLocal = false): Promise<void> {
+  async retrySttManually(): Promise<void> {
     this.clearRemoteRetry()
     this.remoteRetryAttempts = 0
     this.remoteRetryExhausted = false
-    await this.attemptScheduledRemoteRetry(forceLocal)
+    await this.attemptScheduledRemoteRetry()
   }
 
   private async restartMySession(
-    successMessage: string | null = '自分音声STTセッションを自動復帰しました',
-    forceLocal = false
+    successMessage: string | null = '自分音声STTセッションを自動復帰しました'
   ): Promise<void> {
     this.myRestarting = true
     try {
-      await this.startMySession(forceLocal)
+      await this.startMySession()
       if (this.status.listening && successMessage) this.sendStatus({ message: successMessage })
       this.noteRestartSuccess(this.myBackoff)
       this.drainMy()
     } catch (err) {
+      if (err instanceof SttStartSuperseded) return
       this.noteRestartFailure(this.myBackoff)
       if (this.status.listening) {
         this.sendStatus({ message: `自分音声STT再起動失敗: ${(err as Error).message}` })
@@ -2211,6 +2160,9 @@ export class ListenPipeline {
     }
     if (speaker === 'me') this.myClockAnchorMs = nextClockAnchorMs(this.myClockAnchorMs, eventWallMs, e.startMs)
     else this.remoteClockAnchorMs = nextClockAnchorMs(this.remoteClockAnchorMs, eventWallMs, e.startMs)
+    // S11-7: 交換中の旧セッションの確定は、その発話を話していたときの言語で採否を決める(旧 selection で完走)
+    const draining = track === 'remote' ? this.remoteDraining : this.myDraining
+    const langs = draining && callbackGeneration === draining.generation ? draining.langs : this.langs
     const gate = gateSttEvent(
       {
         speaker: speaker === 'me' ? 'me' : 'remote',
@@ -2218,8 +2170,8 @@ export class ListenPipeline {
         text: e.text,
         lang: e.lang
       },
-      this.langs.myLang,
-      this.langs.meetingLang
+      langs.myLang,
+      langs.meetingLang
     )
     if (process.env.JIDO_E2E === '1' && e.isFinal) {
       console.log(
@@ -2248,7 +2200,7 @@ export class ListenPipeline {
       id,
       speaker: speaker ?? e.speaker ?? 'S1',
       lang:
-        detectedLang ?? (speaker === 'me' ? this.langs.myLang : this.langs.meetingLang),
+        detectedLang ?? (speaker === 'me' ? langs.myLang : langs.meetingLang),
       text: e.text,
       isFinal: e.isFinal,
       startMs: displayStartMs,
@@ -2271,13 +2223,11 @@ export class ListenPipeline {
       if (!this.sendTranscript(incoming)) return
       // 結合中の速報訳は清書レーンを飽和させるため、従来どおり投入しない。
       if (!shouldMerge(lastFinal, incoming)) {
-        // S44-1: 表示中のpartialへ速報訳を流す(providerが訳を供給するレーンは除く)
-        const providerTranslations =
-          track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations
+        // S44-1: 表示中のpartialへ速報訳を流す(Apple は volatileTranslation=final-only で流さない)
         const allowsProvisional = track === 'remote'
           ? this.remoteAllowsProvisionalTranslation
           : this.myAllowsProvisionalTranslation
-        if (!providerTranslations && allowsProvisional && incoming.text.trim()) {
+        if (allowsProvisional && incoming.text.trim()) {
           for (const target of this.translationTargetsFor(incoming)) {
             this.provisional.offer(
               incoming.id,
@@ -2312,29 +2262,12 @@ export class ListenPipeline {
       return
     }
 
-    if (track === 'remote' ? this.remoteStabilizationEnabled : this.myStabilizationEnabled) {
-      // completed is only a provider turn boundary. Replace its raw partial
-      // with the assembler's audio-time ordered tail draft.
-      this.removeTranscriptSegment(id)
-      if (audioTimeline) this.assemblyAudio[track].set(id, audioTimeline)
-      else this.assemblyAudio[track].delete(id)
-      ;(track === 'remote' ? this.remoteAssembler : this.myAssembler).add(incoming)
-      return
-    }
-
-    this.commitAcceptedFinal(
-      incoming,
-      track,
-      track === 'remote' ? this.remoteProvidesTranslations : this.myProvidesTranslations,
-      eventWallMs,
-      audioTimeline
-    )
+    this.commitAcceptedFinal(incoming, track, eventWallMs, audioTimeline)
   }
 
   private commitAcceptedFinal(
     incoming: TranscriptSegment,
     track: 'remote' | 'me',
-    pushTranslation: boolean,
     eventWallMs = Date.now(),
     audioTimeline: AudioTimelineTranscript | null = null
   ): void {
@@ -2357,15 +2290,8 @@ export class ListenPipeline {
       this.rememberRemoteSegment(seg, eventWallMs)
       this.reconcileEarlierMeEcho(eventWallMs, rememberedAudio)
     }
-    if (!pushTranslation) this.scheduleTranslation(seg)
+    this.scheduleTranslation(seg)
     this.scheduleLiveMinutes()
-  }
-
-  private async flushAssemblers(issues: MeetingFinalizationIssue[]): Promise<MeetingFinalizationIssue[]> {
-    return (await Promise.all([
-      this.awaitProviderTerminal('remote-flush', () => this.remoteAssembler.flush(), 2_000, issues),
-      this.awaitProviderTerminal('my-flush', () => this.myAssembler.flush(), 2_000, issues)
-    ])).filter((issue): issue is MeetingFinalizationIssue => issue !== null)
   }
 
   private isAcousticEcho(audio: AudioTimelineTranscript): boolean {
@@ -2376,79 +2302,21 @@ export class ListenPipeline {
     }, (me, remote) => this.crossLanePcm.correlated(me, remote))
   }
 
-  /** relay translation_resultを既存TranslationUpdate/ContextStoreへ写像する。 */
-  private onPushTranslation(update: TranslationUpdate, lane: 'remote' | 'my'): void {
-    const generation =
-      update.sessionGeneration ?? (lane === 'remote' ? this.remoteGeneration : this.myGeneration)
-    const segmentId = scopedSegmentId(lane, generation, update.segmentId)
-    const mapped = {
-      ...update,
-      segmentId,
-      state: update.state ?? (update.done ? ('done' as const) : ('running' as const))
-    }
-    this.sendTranslation(mapped)
-    const segment = this.sessionSegments.get(segmentId)
-    if (!segment) return
-    const translated: TranscriptSegment = {
-      ...segment,
-      translations: update.text
-        ? { ...segment.translations, [update.lang]: update.text }
-        : segment.translations,
-      translationStates: { ...segment.translationStates, [update.lang]: mapped.state }
-    }
-    this.recordFinalSegment(translated, update.done)
-    if (update.done) {
-      this.markTranslationOutcome(segmentId, update.lang, update.text
-        ? { kind: 'translated', provider: 'relay-session', textBytes: Buffer.byteLength(update.text, 'utf8') }
-        : { kind: 'failed', retryable: true, reason: 'invalid-output' })
-    }
-  }
-
   /**
-   * 稼働中の2本のSTTセッションを閉じ、現在のモードで作り直す。
-   * 「設定値を変えた」だけで旧cloud/local providerを残さないためのeffect boundary。
+   * S20-1: 処理モード(Local/Boost)の切替を Listen へ反映する。認識と字幕翻訳は両モードとも同じ端末内 Apple
+   * (S62-1/S69-2)なので、STT セッションは張り直さない(張り直すと切替のたびに未確定の発話と R17 の結合が切れる)。
+   * 変わるのは cloud effect(議事録)の保留だけ: defer は Boost の公開まで保留し、それ以外は保留を下ろす。
    */
-  async restartSttForProviderChange(options: {
+  async applyProcessingModeChange(options: {
     readonly successMessage?: string
-    readonly forceLocal?: boolean
     readonly deferAudioUntilProcessingCommit?: boolean
   } = {}): Promise<void> {
     const defer = options.deferAudioUntilProcessingCommit === true
-    // AP-94: 非deferの再起動(Local復帰)は listening に関係なく hold を下ろす
-    if (!defer) this.providerEffectsBlockedUntilProcessingCommit = false
+    // AP-94: 非deferの切替(Local復帰)は listening に関係なく hold を下ろす
+    if (!defer) this.releaseProviderEffectsAfterProcessingCommit()
     if (!this.status.listening) return
-    this.providerEffectsBlockedUntilProcessingCommit = defer
-    this.remoteAssembler.flush()
-    this.myAssembler.flush()
-    this.lastFinalByTrack.delete('remote')
-    this.lastFinalByTrack.delete('me')
-    const remote = this.session
-    const my = this.mySession
-    this.session = null
-    this.mySession = null
-    this.resetRemoteSessionAudioClock()
-    this.resetMySessionAudioClock()
-    this.remotePendingAudioStartMs = null
-    this.myPendingAudioStartMs = null
-    this.remoteProvidesTranslations = false
-    this.remoteAllowsProvisionalTranslation = true
-    this.myProvidesTranslations = false
-    this.myAllowsProvisionalTranslation = true
-    this.remoteGeneration++
-    this.myGeneration++
-    await Promise.all([
-      this.awaitProviderTerminal('remote-flush', () => remote?.flush?.(), 2_000)
-        .then(() => this.awaitProviderTerminal('remote-close', () => remote?.close(), 2_000)),
-      this.awaitProviderTerminal('my-flush', () => my?.flush?.(), 2_000)
-        .then(() => this.awaitProviderTerminal('my-close', () => my?.close(), 2_000))
-    ])
-    await Promise.all([
-      this.restartRemoteSession(
-        options.successMessage ?? 'クラウド利用枠が回復したためクラウド処理へ復帰しました',
-        options.forceLocal
-      ),
-      this.restartMySession(null, options.forceLocal)
-    ])
+    if (defer) this.providerEffectsBlockedUntilProcessingCommit = true
+    if (options.successMessage) this.sendStatus({ message: options.successMessage })
   }
 
   /** 観測用(AP-94 scenario test): hold が run 境界を越えて残っていないか。 */
@@ -2456,7 +2324,7 @@ export class ListenPipeline {
     return this.providerEffectsBlockedUntilProcessingCommit
   }
 
-  /** Arm before provider refresh so translation/minutes cannot race STT setup. */
+  /** Arm before provider refresh so the cloud minutes lane cannot run before Boost is committed. */
   holdProviderEffectsUntilProcessingCommit(): void {
     this.providerEffectsBlockedUntilProcessingCommit = true
   }
@@ -2465,10 +2333,6 @@ export class ListenPipeline {
   releaseProviderEffectsAfterProcessingCommit(): void {
     if (!this.providerEffectsBlockedUntilProcessingCommit) return
     this.providerEffectsBlockedUntilProcessingCommit = false
-    this.drainRemote()
-    this.drainMy()
-    this.startNextTranslation('remote')
-    this.startNextTranslation('me')
     if (this.pendingLiveMinutesRefresh !== 'none') {
       const pending = this.pendingLiveMinutesRefresh
       this.pendingLiveMinutesRefresh = 'none'
@@ -2611,7 +2475,6 @@ export class ListenPipeline {
   }
 
   private startNextTranslation(track: TranslationTrack): void {
-    if (this.providerEffectsBlockedUntilProcessingCommit) return
     const lane = this.translationLanes[track]
     if (lane.running) return
     let next: TranslationWork | null = null
@@ -3458,8 +3321,17 @@ function newBackoff(): RestartBackoff {
 /** UI表示用のSTTエンジン名(モデル名・ラベルは config に集約) */
 function sttEngineLabel(providerName: string): string {
   if (providerName === 'apple-speech') return config.appleStt.label
-  if (providerName === 'openai-realtime-stt') return config.openaiStt.label
   return providerName
+}
+
+/**
+ * 起動待ちの間に停止・別 run・後着の交換へ移ったため、作ったセッションを採用せず閉じた。
+ * 失敗ではないので再試行も通知もしない(後着の側が認識を所有する)。
+ */
+class SttStartSuperseded extends Error {
+  constructor() {
+    super('STT起動が中断されました')
+  }
 }
 
 /** Provider-local ids are never exposed without a track/session namespace. */
@@ -3472,9 +3344,3 @@ export function scopedSegmentId(
   return `${namespace}:g${generation}:${providerId}`
 }
 
-/** Stabilization is intentionally cloud-only; local Whisper keeps its tested VAD path. */
-export function usesClientTranscriptStabilization(providerName: string): boolean {
-  // Commercial relay owns its normalized STT→translation pairing server-side;
-  // client-side merging would detach pushed translations from segment ids.
-  return providerName === 'openai-realtime-stt'
-}

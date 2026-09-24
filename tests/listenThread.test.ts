@@ -199,8 +199,12 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
     await vi.waitFor(() => expect(translateCalls).toHaveLength(1))
 
     await pipeline.resetThread('meeting-generation-2')
+    await flush()
     const secondMeetingBoundary = send.mock.calls.length
-    listenSessions[0].emit({ utteranceId: 'aba-id', text: 'identical source', isFinal: true,
+    // S72: 新しいノートは新しい STT セッションで聞く(旧セッションの遅着は新ノートへ入らない)
+    const secondRemote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    expect(secondRemote).not.toBe(listenSessions[0])
+    secondRemote.emit({ utteranceId: 'aba-id', text: 'identical source', isFinal: true,
       lang: 'en', startMs: 1_000, endMs: 1_900 })
     await vi.waitFor(() => expect(translateCalls).toHaveLength(2))
     await vi.waitFor(() => expect(pipeline.getStore().finalSegments()[0]?.translations?.ja)
@@ -354,42 +358,6 @@ describe('P20/A-06: provider terminal final composition', () => {
     expect((await pipeline.stop()).lastMeetingOutcome).toEqual({ kind: 'complete', issues: [] })
     expect(listenSessions[0].close).toHaveBeenCalledTimes(2)
     expect(listenSessions[1].close).toHaveBeenCalledOnce()
-  })
-
-  it.each([1, 2])('S60-7 assembler flush %i failure still stops input, closes providers and finalizes the log', async (failedFlush) => {
-    const pipeline = new ListenPipeline(() => null)
-    await flush()
-    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
-    pipeline.setSessionStamp('')
-    const internals = pipeline as unknown as {
-      remoteAssembler: { flush(): void }
-      meetingLog: { logMeta(value: unknown): void; flush(): Promise<void>; close(): Promise<void> }
-    }
-    const log = { logMeta: vi.fn(), flush: vi.fn(async () => {}), close: vi.fn(async () => {}) }
-    internals.meetingLog = log
-    const inputChanged = vi.fn()
-    pipeline.onListeningChange = inputChanged
-    let flushCount = 0
-    const assembler = vi.spyOn(internals.remoteAssembler, 'flush').mockImplementation(() => {
-      if (++flushCount === failedFlush) throw new Error('synthetic assembler final failure')
-    })
-    let thrown: unknown
-    try { await pipeline.stop() } catch (error) { thrown = error }
-    try {
-      expect(pipeline.getStatus().listening).toBe(false)
-      expect(inputChanged).toHaveBeenCalledExactlyOnceWith(false)
-      expect(listenSessions[0].flush).toHaveBeenCalledOnce()
-      expect(listenSessions[1].flush).toHaveBeenCalledOnce()
-      expect(listenSessions[0].close).toHaveBeenCalledOnce()
-      expect(listenSessions[1].close).toHaveBeenCalledOnce()
-      expect(log.flush).toHaveBeenCalledOnce() // S72-2: 停止はflush、closeは新しいノート/終了
-      const outcome = pipeline.getStatus().lastMeetingOutcome
-      expect(outcome).toMatchObject({ kind: 'failed', issues: [
-        { stage: 'remote-flush', kind: 'error', reason: 'synthetic assembler final failure' }
-      ] })
-      expect(log.logMeta).toHaveBeenCalledWith({ meetingFinalization: outcome })
-      expect(thrown).toBeUndefined()
-    } finally { assembler.mockRestore() }
   })
 
   it('S64: StopはAEC待機中の末尾PCMを受理してからproviderをflushし、会議外PCMを受理しない', async () => {
@@ -564,20 +532,17 @@ describe('P22: typed production outcomes', () => {
 })
 
 describe('S11: 言語切替のセッション整合性', () => {
-  it('direct cloud session ready後もprocessing commitまではPCMをjournalに保持する', async () => {
+  it('Boost 公開前の保留中も、端末内 STT への音声投入は止めない(認識は両モードとも Apple。字幕を凍らせない)', async () => {
     const pipeline = new ListenPipeline(() => null)
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
 
-    await pipeline.restartSttForProviderChange({ deferAudioUntilProcessingCommit: true })
+    await pipeline.applyProcessingModeChange({ deferAudioUntilProcessingCommit: true })
+    expect(pipeline.providerEffectsHeld()).toBe(true)
     const remote = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
     const mine = listenSessions.filter((session) => session.opts.channel === 'my').at(-1)!
     pipeline.pushAudio(acousticFrame(1))
     pushCapturedMyAudio(pipeline, acousticFrame(2))
-    expect(remote.sendAudio).not.toHaveBeenCalled()
-    expect(mine.sendAudio).not.toHaveBeenCalled()
-
-    pipeline.releaseProviderEffectsAfterProcessingCommit()
     expect(remote.sendAudio).toHaveBeenCalledOnce()
     expect(mine.sendAudio).toHaveBeenCalledOnce()
   })
@@ -592,7 +557,10 @@ describe('S11: 言語切替のセッション整合性', () => {
     await pipeline.setLangsLive({ meetingLang: 'en', myLang: 'ko' })
     expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
 
-    await pipeline.restartSttForProviderChange()
+    const mySessionsBefore = listenSessions.filter((session) => session.opts.channel === 'my').length
+    await pipeline.applyProcessingModeChange()
+    // 処理モードの切替は STT を張り直さない(同じ Apple の認識を続ける)
+    expect(listenSessions.filter((session) => session.opts.channel === 'my')).toHaveLength(mySessionsBefore)
     expect(listenSessions.filter((session) => session.opts.channel === 'my').at(-1)?.opts.language).toBe('ko')
   })
 
@@ -763,53 +731,6 @@ describe('R17: 非同期話者判定後も原文identityを保持', () => {
   })
 })
 
-describe('S1-14: OpenAI直結remoteの製品発話確定', () => {
-  it('provider completedを即翻訳せず、逆順を戻して近接断片をまとめてから確定する', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(100_000)
-    setListenSttName('openai-realtime-stt')
-    const pipeline = new ListenPipeline(() => null)
-    await flush()
-    await pipeline.start({ meetingLang: 'ja', myLang: 'en' })
-
-    // 最初のdeltaで音声クロックをanchorし、completedだけを逆順で届ける。
-    listenSessions[0].emit({
-      utteranceId: 'early',
-      text: '前半',
-      isFinal: false,
-      lang: 'ja',
-      startMs: 0
-    })
-    listenSessions[0].emit({
-      utteranceId: 'later',
-      text: '後半。',
-      isFinal: true,
-      lang: 'ja',
-      speaker: 'S1',
-      startMs: 1_000,
-      endMs: 1_400
-    })
-    listenSessions[0].emit({
-      utteranceId: 'early',
-      text: '前半',
-      isFinal: true,
-      lang: 'ja',
-      speaker: 'S1',
-      startMs: 0,
-      endMs: 900
-    })
-
-    expect(pipeline.getStore().finalSegments()).toEqual([])
-    expect(translateCalls).toEqual([])
-    vi.advanceTimersByTime(1_800)
-    await flush()
-    expect(pipeline.getStore().finalSegments()).toEqual([
-      expect.objectContaining({ text: '前半後半。', isFinal: true })
-    ])
-    expect(translateCalls).toEqual([{ text: '前半後半。', targetLang: 'en' }])
-  })
-})
-
 describe('S13-1/R20: スレッド初期化', () => {
   it('セグメント・文脈を破棄し、会議ブリーフ(S2-10)は保持する', async () => {
     const send = vi.fn()
@@ -897,7 +818,7 @@ describe('S19-3/S19-4: LogArbiter書き込み一元化と壁時計変換', () =>
     vi.setSystemTime(100_000)
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
-    const pipeline = new ListenPipeline(() => win, () => [{ startMs: 99_000, endMs: 99_500 }])
+    const pipeline = new ListenPipeline(() => win, { aiOutIntervals: () => [{ startMs: 99_000, endMs: 99_500 }] })
     await flush()
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
 
@@ -1406,49 +1327,6 @@ it('S1-13 same-ID final corrections replace, and retries do not duplicate, origi
   await flush()
   expect(pipeline.getStore().finalSegments().map(segment => segment.text)).toEqual(['予算は百万円です。'])
 })
-
-it('R17 cloud self-lane assembles a split negation before one final translation', async () => {
-  vi.useFakeTimers()
-  setListenSttName('openai-realtime-stt')
-  const pipeline = new ListenPipeline(() => null)
-  await flush()
-  await pipeline.start({meetingLang:'zh',myLang:'en'})
-  listenSessions[1].emit({utteranceId:'negation',text:'We cannot',isFinal:true,lang:'en',startMs:0,endMs:800})
-  await flush()
-  expect(translateCalls).toEqual([])
-  listenSessions[1].emit({utteranceId:'continuation',text:'let them have it.',isFinal:true,lang:'en',startMs:900,endMs:1800})
-  await vi.advanceTimersByTimeAsync(2000)
-  expect(translateCalls).toEqual([{text:'We cannot let them have it.',targetLang:'zh'}])
-})
-
-it.each([true,false])('R17 buffered self-lane final rechecks acoustic echo at commit (correlated=%s)', async correlated => {
-  vi.useFakeTimers()
-  setListenSttName('openai-realtime-stt')
-  const pipeline=new ListenPipeline(()=>null)
-  await flush();await pipeline.start({meetingLang:'en',myLang:'en'})
-  for(let i=0;i<20;i++){
-    pipeline.pushAudio(acousticFrame(i))
-    pushCapturedMyAudio(pipeline,correlated?acousticFrame(i):independentAcousticFrame(i))
-    await vi.advanceTimersByTimeAsync(50)
-  }
-  listenSessions[1].emit({utteranceId:'me-a',text:'The quarterly budget',isFinal:true,lang:'en',startMs:0,endMs:450})
-  await vi.advanceTimersByTimeAsync(100)
-  listenSessions[0].emit({utteranceId:'remote',text:'The quarterly budget review starts next Friday.',isFinal:true,lang:'en',startMs:0,endMs:1000})
-  await vi.advanceTimersByTimeAsync(100)
-  listenSessions[1].emit({utteranceId:'me-b',text:'review starts next Friday.',isFinal:true,lang:'en',startMs:500,endMs:1000})
-  await vi.advanceTimersByTimeAsync(2500)
-  expect(pipeline.getStore().finalSegments().filter(s=>s.speaker==='me')).toHaveLength(correlated?0:1)
-})
-
-it('R17 Stop flushes self-lane even when remote assembly fails', async () => {
-  const pipeline=new ListenPipeline(()=>null)
-  await flush();await pipeline.start({meetingLang:'ja',myLang:'ja'})
-  vi.spyOn((pipeline as any).remoteAssembler,'flush').mockImplementation(()=>{throw new Error('remote persistence unavailable')})
-  const myFlush=vi.spyOn((pipeline as any).myAssembler,'flush')
-  await pipeline.stop()
-  expect(myFlush).toHaveBeenCalledTimes(2)
-})
-
 
 describe('S39-10/S69-2 Boost端末内STTの入場と字幕', () => {
   it('zh/jaのApple STTと端末内翻訳、cloud議事録で入場できる', async () => {

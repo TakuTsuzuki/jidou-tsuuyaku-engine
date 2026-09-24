@@ -189,7 +189,7 @@ describe('S49: Listen lifecycle shares generation work', () => {
   it('背景専用の翻訳依存をLive/reset/終了保存へ引き継ぎ、取得だけでは推論しない', async () => {
     getLlm.mockResolvedValue({ local: true })
     const translator = { name: 'minutes-only-test', translateStream: vi.fn(async function* () { yield '日本語' }) }
-    const pipeline = new ListenPipeline(() => null, undefined, undefined, undefined, undefined, undefined, translator)
+    const pipeline = new ListenPipeline(() => null, { minutesTranslator: translator })
     await flush()
     expect(minutesMock.instances[0].options?.minutesTranslator).toBe(translator)
     await pipeline.resetThread('next-meeting')

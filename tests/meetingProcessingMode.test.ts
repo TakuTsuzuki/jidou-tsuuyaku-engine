@@ -497,7 +497,8 @@ describe('AP-94 状態機械の配線監査(2026-09-16): Boost 軸以外の busy
     expect(listen.slice(resetRun, resetRun + 500)).toContain('this.providerEffectsBlockedUntilProcessingCommit = false')
     const stopMeeting = listen.indexOf('private async stopCurrentMeeting(): Promise<AppStatus> {')
     expect(listen.slice(stopMeeting, stopMeeting + 600)).toContain('this.providerEffectsBlockedUntilProcessingCommit = false')
-    expect(listen).toMatch(/const defer = options\.deferAudioUntilProcessingCommit === true\s+\/\/[^\n]*\n\s+if \(!defer\) this\.providerEffectsBlockedUntilProcessingCommit = false\s+if \(!this\.status\.listening\) return/u)
+    // 非 defer の処理モード切替は listening に関係なく hold を下ろす(振る舞いは tests/scenario/listenProviderHold.test.ts)
+    expect(listen).toMatch(/const defer = options\.deferAudioUntilProcessingCommit === true\s+\/\/[^\n]*\n\s+if \(!defer\) this\.releaseProviderEffectsAfterProcessingCommit\(\)\s+if \(!this\.status\.listening\) return/u)
   })
 
   it('live の言語切替 drain 待ちは idle へ落ちる全経路で解かれる', () => {

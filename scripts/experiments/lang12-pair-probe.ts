@@ -18,7 +18,7 @@ import {
   probeAppleSpeechReadiness
 } from '../../src/main/pipeline/stt/appleSpeech'
 import { LocalWhisperStt, stopWhisperServer } from '../../src/main/pipeline/stt/localWhisper'
-import { OpenAiRealtimeStt } from '../../src/main/pipeline/stt/openaiSpeech'
+import { OpenAiRealtimeStt } from '../../experimental/cloud-stt/openaiSpeech'
 import type { SttEvent, SttProvider } from '../../src/main/pipeline/stt/SttProvider'
 import { AppleTranslator, probeApplePairReadiness } from '../../src/main/pipeline/translate/appleMt'
 import { LlmTranslator } from '../../src/main/pipeline/translate/openai'

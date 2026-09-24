@@ -169,7 +169,7 @@ describe('LF-16 initial feature selection', () => {
     const consecutive = source.slice(source.indexOf('speak.beforeConsecutiveStart'), source.indexOf('void audioDeviceStatus().then(publishDeviceStatus)'))
     const simultaneous = source.slice(
       source.indexOf('const simultaneousIntentHandler'),
-      source.indexOf('export function retrySttModel')
+      source.indexOf('export const runAudioSetup')
     )
     expect(start).not.toContain('prepareTranslationFeatureStart')
     expect(start).toContain('listen.setInitialCapabilitySelection(null)')

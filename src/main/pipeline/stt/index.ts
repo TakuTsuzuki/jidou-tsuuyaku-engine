@@ -6,17 +6,13 @@ import { DiarizingStt } from '../diarize/DiarizingStt'
 import { createAppleSpeechProvider } from '../../helperProcesses'
 import type { SttProvider } from './SttProvider'
 
-/** Current release uses Apple SpeechAnalyzer only, including recovery and legacy overrides. */
-export function isLocalSttProviderName(name: string): boolean {
-  return name === 'apple-speech'
-}
-
+/**
+ * S62-1: 文字起こしは Local/Boost・Personal/Commercial を問わず Apple SpeechAnalyzer だけ。
+ * 処理モードや輸送(relay)で認識器を選び分けない(Whisper・cloud STT は experimental/)。
+ */
 export function createListenStt(opts?: {
   diarize?: boolean
   notify?: (message: string) => void
-  /** Retained caller context; neither mode nor transport changes the recognizer. */
-  cloudProvider?: SttProvider
-  forceLocal?: boolean
 }): SttProvider {
   const apple = createAppleSpeechProvider(config.appleStt)
   const provider: SttProvider = {

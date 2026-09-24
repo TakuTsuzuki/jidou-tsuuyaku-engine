@@ -364,8 +364,6 @@ export const config = {
       sampleRate: PCM_SAMPLE_RATE,
       /** local最大発話25s+pre-rollを、final前session死で一度だけ重複再送できる上限。 */
       failureReplayMs: 26_000,
-      /** Current release recognizes speech exclusively with Apple SpeechAnalyzer. */
-      engine: 'appleSpeech' as const,
       /**
        * LF-14/T131: 初回起動の高速再試行は5回まで。5回連続失敗後も、
        * 会議を止めず60秒cadenceで無期限に自己回復を試みる。
@@ -373,19 +371,9 @@ export const config = {
        */
       retry: {
         delaysMs: [1_000, 2_000, 4_000, 8_000, 16_000] as const,
-        exhaustedIntervalMs: 60_000,
-        /**
-         * S52-2: 「セッション確立成功後、転写イベントを1つも受けないままエラーで死ぬ」が
-         * この回数連続したら、その会議の残りはローカルwhisperへ強制する(クォータ枯渇・
-         * 支払失効等はWS確立自体は成功するため、start失敗ベースの縮退では捕まらない)。
-         * 転写イベントを1つでも受けたら連続数は0へ戻る。強制は会議停止/リセット/
-         * refreshProvidersで解除され、次の会議はまたクラウドから試す
-         */
-        forceLocalAfterNoEventFailures: 3
-      },
-      /** Cloud completed turns are reordered/merged before product-level commit. */
-      stabilization: { quietMs: 1_800, maxWaitMs: 4_000 }
-      // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する
+        exhaustedIntervalMs: 60_000
+      }
+      // 会議言語/自分の言語はUIの言語選択(ListenOptions)で指定する。認識器は Apple のみ(S62-1)
     },
     translator: {
       model: 'gpt-5.6-terra',

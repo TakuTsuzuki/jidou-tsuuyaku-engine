@@ -154,10 +154,14 @@ function main(): void {
     '', '## X6 戻り方が二通りの port(同じ関数が await と void の両方で呼ばれる)', '',
     ...(dual.length === 0 ? ['なし'] : dual.map((d) => `- \`${d.name}\` — void: ${d.voided.join(', ')}`))
   ].join('\n')
+  // --json は件数検査(tests/audioEffectCatalog.test.ts)用。追跡中の成果物を時刻入りで書き換えない
+  if (args.get('json') === 'true') {
+    console.log(JSON.stringify({ counts, dual: dual.map((d) => d.name) }))
+    return
+  }
   writeFileSync(join(outDir, 'catalog.md'), `${md}\n`)
   writeFileSync(join(outDir, 'catalog.json'), JSON.stringify({ counts, dual, sites }, null, 1))
-  if (args.get('json') === 'true') console.log(JSON.stringify({ counts, dual: dual.map((d) => d.name) }))
-  else console.log(md.split('\n').slice(0, 12).join('\n'))
+  console.log(md.split('\n').slice(0, 12).join('\n'))
 }
 
 main()

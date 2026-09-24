@@ -21,7 +21,6 @@ describe('operational status notice', () => {
         ...base,
         message: 'NinjaMic diagnostics ABI: Command failed: /Users/private/workspace/vendor/bin/helper --token secret'
       }}
-      onRetryWhisperModel={() => undefined}
     />)
 
     expect(screen.getByRole('status')).toHaveTextContent('一部の処理を確認できませんでした')
@@ -31,7 +30,6 @@ describe('operational status notice', () => {
   it('利用者向けの短い復旧案内はHeader外の通知欄に保持する', () => {
     render(<OperationalStatusNotice
       status={{ ...base, message: 'クラウド接続を確認できません。端末内で会議を続けています。' }}
-      onRetryWhisperModel={() => undefined}
     />)
     expect(screen.getByRole('status')).toHaveTextContent('クラウド接続を確認できません')
   })
@@ -51,7 +49,6 @@ describe('operational status notice', () => {
           occurredAt: 1
         }
       }}
-      onRetryWhisperModel={() => undefined}
     />)
     expect(screen.getByRole('status')).toHaveTextContent('クラウド処理を利用できません')
   })
@@ -65,7 +62,6 @@ describe('operational status notice', () => {
       status={{ ...base, notice: {
         code: 'cloud', severity: 'warning', messageId: 'cloud-unavailable', occurredAt: 1
       } }}
-      onRetryWhisperModel={() => undefined}
     /></UiLanguageProvider>)
     expect(await screen.findByText(/Cloud processing is unavailable/u)).toBeVisible()
   })

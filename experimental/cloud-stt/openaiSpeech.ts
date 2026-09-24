@@ -1,11 +1,16 @@
+/**
+ * experimental/cloud-stt: クラウドSTT(OpenAI Realtime transcription)。**製品の実行経路外**。
+ * 現行の文字起こしは Local/Boost とも Apple SpeechAnalyzer だけ(SPECS S62-1 / REQUIREMENTS R25-2)。
+ * Apple が扱えない言語を将来加えるときの候補として残す。`src/` から import しない(2026-09-24 監査で移設)。
+ */
 import { usesLocalBoostStt } from '@shared/boostSttPolicy'
 import WebSocket from 'ws'
 import { normalizeLang } from '@shared/langs'
 import { resample16to24 } from '@shared/pcm'
 import type { Lang, ListenLang } from '@shared/types'
-import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from './SttProvider'
-import { getOpenAiApiKey } from '../../credentials'
-import { attachWsHeartbeat } from '../wsHeartbeat'
+import type { SttEvent, SttProvider, SttSession, SttSessionOptions } from '../../src/main/pipeline/stt/SttProvider'
+import { getOpenAiApiKey } from '../../src/main/credentials'
+import { attachWsHeartbeat } from '../../src/main/pipeline/wsHeartbeat'
 
 /**
  * S32-1: OpenAI Realtime transcription(WebSocket)によるクラウドSTT主経路。

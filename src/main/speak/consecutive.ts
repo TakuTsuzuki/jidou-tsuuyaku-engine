@@ -17,7 +17,6 @@ import {
 } from '../pipeline/translate/realtimeSpeech'
 import { createListenStt } from '../pipeline/stt'
 import type { SttSession } from '../pipeline/stt/SttProvider'
-import type { SttProvider } from '../pipeline/stt/SttProvider'
 import { LlmTranslator } from '../pipeline/translate/openai'
 import { getMtLane } from '../helperProcesses'
 import type { Translator } from '../pipeline/translate/Translator'
@@ -61,7 +60,6 @@ export interface ConsecutiveInterpreterDeps {
   prepareMode(): Promise<boolean>
   relayAvailable(): boolean
   realtimeFactory?: RealtimeTranslationFactory
-  cloudSttProvider?: SttProvider
   targetLang(): Lang
   /** The controller admits the start before readiness or any provider await. */
   startToken(): AbortSignal
@@ -190,11 +188,9 @@ export class ConsecutiveInterpreter {
         if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
         return
       }
-      // S32-1/CORE-1: 逐次通訳のSTTもエンジン自動選択を通す(クラウド活性ならSpeak専用WS、
-      // 段階pipelineは保存自分言語のApple)。縮退通知はSpeakBarのメッセージ経路へ
+      // S62-1/CORE-1: 段階pipelineの逐次通訳STTも保存自分言語のApple(Listenと同じfactory)。通知はSpeakBarの経路へ
       const provider = createListenStt({
-        notify: (m) => this.deps.onMessage?.(m),
-        cloudProvider: this.deps.cloudSttProvider
+        notify: (m) => this.deps.onMessage?.(m)
       })
       this.sttScope = scope
       const stt = await provider.start({

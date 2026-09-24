@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OpenAiSttEventMapper } from '../src/main/pipeline/stt/openaiSpeech'
+import { OpenAiSttEventMapper } from '../experimental/cloud-stt/openaiSpeech'
 import { mapWhisperResponse } from '../experimental/whisper/whisperClient'
 import { gateSttEvent } from '@shared/langs'
 

@@ -95,14 +95,7 @@ describe('S7-8: フェーズ別の取込停止クロックと強制復帰', () =
     const onForceResume = vi.fn()
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
-    const pipeline = new ListenPipeline(
-      () => win,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      onForceResume
-    )
+    const pipeline = new ListenPipeline(() => win, { onForceResume })
     await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
 
     pipeline.setSpeakPhase('speaking')
@@ -134,6 +127,27 @@ describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
 
     expect(listenSessions[1].sendAudio).toHaveBeenCalledTimes(1)
     expect(statusMessages(send).some((m) => m.includes('通訳モードを自動復帰しました'))).toBe(true)
+  })
+
+  it('D-10: 既知尺40秒の訳を再生中(speak側の期限=45秒)は、30秒の保険で通訳を切らない', async () => {
+    const send = vi.fn()
+    const forceResume = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win, { onForceResume: forceResume })
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const deadline = Date.now() + 45_000
+    pipeline.setSpeakWatchdogDeadline(() => deadline)
+
+    pipeline.setSpeakPhase('speaking')
+    await vi.advanceTimersByTimeAsync(31_000)
+    pipeline.pushAudio(frame())
+    expect(forceResume).not.toHaveBeenCalled()
+    expect(statusMessages(send).some((m) => m.includes('通訳モードを自動復帰しました'))).toBe(false)
+
+    // speak 自身の期限(+再生余裕)を過ぎても speaking のまま=状態機械の固着。ここで初めて保険が働く
+    await vi.advanceTimersByTimeAsync(20_000)
+    pipeline.pushAudio(frame())
+    expect(forceResume).toHaveBeenCalledTimes(1)
   })
 
   it('強制復帰後も新しいフェーズ遷移でゲートが再び働く', async () => {

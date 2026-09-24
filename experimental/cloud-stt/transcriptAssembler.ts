@@ -1,5 +1,10 @@
-import { mergeText, shouldMerge } from './segmentMerge'
-import type { TranscriptSegment } from './types'
+/**
+ * experimental/cloud-stt: クラウドSTTの発話安定化(TranscriptAssembler)。**製品の実行経路外**。
+ * 現行の文字起こしは Local/Boost とも Apple SpeechAnalyzer だけ(SPECS S62-1 / REQUIREMENTS R25-2)。
+ * Apple が扱えない言語を将来加えるときの候補として残す。`src/` から import しない(2026-09-24 監査で移設)。
+ */
+import { mergeText, shouldMerge } from '../../src/shared/segmentMerge'
+import type { TranscriptSegment } from '../../src/shared/types'
 
 export interface TranscriptAssemblerOptions {
   quietMs: number

@@ -206,7 +206,6 @@ const api = {
   /** T124: 再読込後のリアルタイム議事録をpull同期する */
   getLiveMinutes: (): Promise<LiveMinutes | null> =>
     ipcRenderer.invoke(IPC.R2M.LIVE_MINUTES_GET),
-  retryWhisperModel: (): Promise<void> => ipcRenderer.invoke(IPC.R2M.STT_MODEL_RETRY),
   /** S66-2: one-action retry of a failed translation; main decides failed→queued, everything else is a no-op. */
   retryTranslation: (segmentId: string, lang: Lang): Promise<TranslationRetryResult> =>
     ipcRenderer.invoke(IPC.R2M.TRANSLATION_RETRY, { segmentId, lang }),

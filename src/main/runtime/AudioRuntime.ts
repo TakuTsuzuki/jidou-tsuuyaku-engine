@@ -126,7 +126,7 @@ const noteMeetingInputLevel = (rms: number): void => meetingIdle?.observeInputLe
  * (`prepareFeatureStart`, published to compositionState for Billing's Listen lane),
  * `startListening` (the one Start command shared by button and quick caption, A-12/
  * A-16), and the audio IPC bodies (RECORDING_SET, LISTEN_STOP, THREAD_RESET,
- * SPEAK_LIVE, STT_MODEL_RETRY, SETUP_RUN, SETUP_DIAG). Bodies were moved verbatim
+ * SPEAK_LIVE, SETUP_RUN, SETUP_DIAG). Bodies were moved verbatim
  * from `src/main/index.ts`.
  *
  * CORE-2/CORE-3 semantics are untouched: capture -> STT ingest and default-device
@@ -211,17 +211,13 @@ export function bootListenPipeline(): void {
   // S6-11: 経路の調停器を起こす。生成と同時に journal を読み、前回の復元責務を回収する
   audioRoute()
 
-  setListen(new ListenPipeline(
-    () => cockpit,
-    () => (speak ? speak.aiOutIntervals() : []),
-    relay?.sttProvider,
-    relay?.translationProvider,
-    undefined,
-    () => {
+  setListen(new ListenPipeline(() => cockpit, {
+    aiOutIntervals: () => (speak ? speak.aiOutIntervals() : []),
+    onForceResume: () => {
       if (speak && speak.phaseNow() !== 'idle') speak.cancel()
     },
-    getMtLane('minutes')
-  ))
+    minutesTranslator: getMtLane('minutes')
+  }))
 }
 
 /**
@@ -314,6 +310,8 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
       publishSimultaneousRuntime('off')
     })
   })
+  // D-10: Listen の保険ウォッチドッグは speak 自身の期限(既知尺+余裕)を過ぎるまで発火しない
+  listen.setSpeakWatchdogDeadline(() => speak.phaseWatchdogDeadline())
   // S35-8: aiチャンネル録音の書き込み先はListenが所有する現在の会議フォルダ
   speak.aiAudioTarget = () => listen.aiAudioTarget()
   speak.onInputLevel = noteMeetingInputLevel
@@ -396,7 +394,7 @@ export function bootLanguageRuntime(): void {
     select: selectRuntimeCapability,
     prepareLocal: async (selection) => ({
       publish: async () => {
-        await listen.setLangsLive(toListenOptions(selection), { forceLocal: true })
+        await listen.setLangsLive(toListenOptions(selection))
         speak.onLangsChanged()
       },
       close: async () => undefined
@@ -416,12 +414,8 @@ export function bootLanguageRuntime(): void {
           ? relay.setCloudAttempt(relayAttempt)
           : relay.startMeeting(meetingId, relayAttempt)
       }
-      // Personal directはlocal provider publish後に新targetが次発話から有効。
-      queueMicrotask(() => {
-        if (languageRuntime?.cloudReady(attempt.activeEpoch)) {
-          void listen.restartSttForProviderChange()
-        }
-      })
+      // Personal direct: 認識と字幕翻訳は端末内のまま(S62-1/S69-2)。cloud 側の新 target は次の発話から有効で、
+      // Listen の STT を張り直す必要は無い(張り直すと未確定の発話を失う)。
       return true
     },
     log: (change) => listen.logLanguageChange(change),
@@ -1061,11 +1055,6 @@ export async function speakLive(on: unknown): Promise<void> {
   await simultaneousIntentHandler(on)
 }
 
-/** IPC STT_MODEL_RETRY body. */
-export function retrySttModel(): void {
-  // Legacy IPC is intentionally inert: Whisper is not part of this release.
-}
-
 export const runAudioSetup = async (): Promise<SetupSummary> => {
   try {
     const summary = await ensureAudioDrivers(cockpit, currentUiLanguage())
@@ -1116,7 +1105,6 @@ export const ipcPorts = {
   stopListening,
   resetThread,
   speakLive,
-  retrySttModel,
   runAudioSetup,
   runSetupDiagnostics
 }

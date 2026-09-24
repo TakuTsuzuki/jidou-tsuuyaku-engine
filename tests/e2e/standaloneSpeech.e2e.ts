@@ -142,7 +142,7 @@ test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and
     })
     await expect.poll(() => main.evaluate(() => window.cockpit!.localTranslationReadiness({ source: 'zh-Hans', target: 'ja' })),
       { timeout: 30_000 }).toMatchObject({ ok: true, readiness: 'installed' })
-    await expect.poll(() => state().then(value => value.status.whisperModelState?.kind), { timeout: 60_000 }).toBe('ready')
+    // 旧 Whisper モデルの準備待ちは撤去(S62-1: 認識は Apple のみで、逐次通訳の開始時に起動する)
     // Installed OS assets do not authorize an unqualified product capability.
     // Retain the existing catalog boundary and check it before the successful lane.
     expect(() => selectApplicationForProcessingMode({ myLanguage: 'zh-Hans', meetingLanguage: 'ja' },

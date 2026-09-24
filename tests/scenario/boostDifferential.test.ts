@@ -57,7 +57,7 @@ class FakeListen {
   announceMessage(): void {} logMeetingMeta(): void {}
   async refreshProviders(): Promise<void> {}
   async refreshMinutesProvider(): Promise<boolean> { return harness.mode === 'cloud' }
-  async restartSttForProviderChange(): Promise<void> { if (this.restartFailures > 0) { this.restartFailures -= 1; this.sttReady = false; throw new Error('synthetic') } this.sttReady = true }
+  async applyProcessingModeChange(): Promise<void> { if (this.restartFailures > 0) { this.restartFailures -= 1; this.sttReady = false; throw new Error('synthetic') } this.sttReady = true }
   holdProviderEffectsUntilProcessingCommit(): void {} releaseProviderEffectsAfterProcessingCommit(): void {}
   processingLaneSnapshot(): CoreLaneSnapshot {
     if (!this.status.listening) return IDLE

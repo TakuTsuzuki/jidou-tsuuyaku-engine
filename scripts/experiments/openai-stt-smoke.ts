@@ -10,7 +10,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import 'dotenv/config' // .env フォールバック(env優先はdotenvの既定挙動)
-import { OpenAiRealtimeStt } from '../../src/main/pipeline/stt/openaiSpeech'
+import { OpenAiRealtimeStt } from '../../experimental/cloud-stt/openaiSpeech'
 import { config } from '../../src/main/config'
 
 function resolveApiKey(): string | null {

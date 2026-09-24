@@ -6,7 +6,7 @@ import {
   buildTranscriptionSessionUpdate,
   decideSttEngine,
   parseOpenAiSttEvent
-} from '../src/main/pipeline/stt/openaiSpeech'
+} from '../experimental/cloud-stt/openaiSpeech'
 
 describe('S32-1/S62-1/S69-2 decideSttEngine(クラウド主経路の選択純関数)', () => {
   it.each(['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'zh-Hans', 'zh', 'pt'])('Boost: %sは端末内選択', (language) => {
