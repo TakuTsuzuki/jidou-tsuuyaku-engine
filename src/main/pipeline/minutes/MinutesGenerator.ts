@@ -49,7 +49,8 @@ export class MinutesGenerator {
 
   private async generateRaw(segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
     detail: MinutesDetail): Promise<{ markdown: string; structured: StructuredMinutes }> {
-    if (!this.llm.local) return this.generator.generateStructured(segments, brief, lang, detail)
+    // M2(監査 2026-09-24): cloud も必ず終端させる(旧: 期限なし。応答しない provider で議事録が残らなかった)
+    if (!this.llm.local) return this.generator.generateStructured(segments, brief, lang, detail, { budget: config.liveMinutes.finalCloudBudget })
     const deadlineMs = Date.now() + config.liveMinutes.finalTotalBudgetMs
     const snapshot = structuredClone(brief)
     // Complete source summaries first; editing uses the same deadline's remaining time.

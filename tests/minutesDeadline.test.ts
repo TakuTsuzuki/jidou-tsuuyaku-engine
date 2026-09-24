@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { MinutesGenerator } from '../src/main/pipeline/minutes/MinutesGenerator'
 import { DetailedMinutesGenerator, MinutesGenerationCache } from '../src/main/pipeline/minutes/DetailedMinutesGenerator'
 import type { Llm } from '../src/main/pipeline/llm'
+import { config } from '../src/main/config'
+import { minutesUnavailableText } from '@shared/minutesLanguage'
 
 const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
 const segments = ['予算を百万円に決定しました。', '来月の発売日はまだ未定です。', '安全確認は田中さんが担当します。']
@@ -176,3 +178,56 @@ describe('S49-5: source and final editing share one total deadline', () => {
     } finally { vi.useRealTimers() }
   })
 })
+
+describe('M2(監査 2026-09-24): cloud の停止後議事録も必ず終端する', () => {
+  type CloudRequest = { messages: Array<{ content: string }> }
+  const cloudLlm = (create: unknown): Llm => ({ local: false, qualityModel: 'cloud-fake', fastModel: 'cloud-fake',
+    client: { chat: { completions: { create } } } } as unknown as Llm)
+  const budgetFor = (chunks: number): number =>
+    Math.max(config.liveMinutes.finalCloudBudget.minimumMs, chunks * config.liveMinutes.finalCloudBudget.perChunkMs)
+
+  it('応答しない cloud モデルでも期限で要求を取り消し、生成できなかった区間を明示して返す', async () => {
+    vi.useFakeTimers()
+    try {
+      let aborts = 0
+      const create = vi.fn((_request: CloudRequest, options: { signal?: AbortSignal } = {}) =>
+        new Promise((_, reject) => {
+          options.signal?.addEventListener('abort', () => { aborts++; reject(new Error('public fake request aborted')) }, { once: true })
+        }))
+      let settled = false
+      const saved = new MinutesGenerator(cloudLlm(create), limits).generate(segments, brief, 'ja')
+        .then((markdown) => { settled = true; return markdown })
+      await vi.advanceTimersByTimeAsync(budgetFor(segments.length) - 1)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      const markdown = await saved
+      expect(markdown).toContain(minutesUnavailableText('ja')[0])
+      // 期限後の区切りは要求を始めない
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(aborts).toBe(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('区切りの多い会議は期限を区切りの数に比例して延ばし、正常な生成を最低期限で切らない', async () => {
+    vi.useFakeTimers()
+    try {
+      const many = Array.from({ length: 10 }, (_, i) => ({
+        id: `m${i}`, text: `議題${i}について合意しました。`, speaker: 'S1', startMs: i * 1000, lang: 'ja' as const, isFinal: true
+      }))
+      const perChunkMs = 50_000 // 10区切り×50秒=500秒 > 最低期限
+      expect(many.length * perChunkMs).toBeGreaterThan(config.liveMinutes.finalCloudBudget.minimumMs)
+      const create = vi.fn((request: CloudRequest) => new Promise((resolve) => setTimeout(() => {
+        const input = JSON.parse(request.messages.at(-1)!.content)
+        resolve({ choices: [{ message: { content: JSON.stringify({ sections: input.evidence.map((entry: { text: string; evidenceId: string }) => ({
+          title: entry.text, summary: `整理済み: ${entry.text}`, evidenceIds: [entry.evidenceId], details: []
+        })) }) } }] })
+      }, perChunkMs)))
+      const saved = new MinutesGenerator(cloudLlm(create), limits).generate(many, brief, 'ja')
+      await vi.advanceTimersByTimeAsync(many.length * perChunkMs)
+      const markdown = await saved
+      expect(markdown).not.toContain(minutesUnavailableText('ja')[0])
+      for (const segment of many) expect(markdown).toContain(`整理済み: ${segment.text}`)
+    } finally { vi.useRealTimers() }
+  })
+})
+

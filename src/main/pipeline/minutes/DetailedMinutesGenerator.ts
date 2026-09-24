@@ -560,6 +560,9 @@ export function renderDocument(
 }
 
 /** Await shared work without cancelling another caller's request. */
+/** 区切り(chunk)の数に比例する全体期限。最低値を下回らない */
+export interface MinutesBudget { minimumMs: number; perChunkMs: number }
+
 export async function withinDeadline<T>(work: Promise<T>, deadlineMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -622,9 +625,10 @@ export class DetailedMinutesGenerator {
     segments: TranscriptSegment[],
     brief: MeetingBrief,
     lang: Lang,
-    detail: MinutesDetail = 'detailed'
+    detail: MinutesDetail = 'detailed',
+    options: { budget?: MinutesBudget } = {}
   ): Promise<{ markdown: string; structured: StructuredMinutes }> {
-    const result = await this.generateDocument(segments, brief, lang)
+    const result = await this.generateDocument(segments, brief, lang, options)
     const structured = toStructuredMinutes(result.document, result.evidence)
     const markdown = result.document.evidenceCount === 0
       ? '> 確定発言がないため、議事録を生成できません。'
@@ -634,8 +638,9 @@ export class DetailedMinutesGenerator {
 
   async generateDocument(
     segments: TranscriptSegment[], brief: MeetingBrief, lang: Lang,
-    options: { rebuild?: boolean; model?: string; deadlineMs?: number } = {}
+    options: { rebuild?: boolean; model?: string; deadlineMs?: number; budget?: MinutesBudget } = {}
   ): Promise<{ document: DetailedMinutesDocument; evidence: DetailedEvidence[] }> {
+    const startedAt = Date.now()
     // Snapshot provider and inputs before awaiting; a later meeting/provider change
     // must not retarget requests already admitted for this document.
     const llm = this.llm
@@ -664,6 +669,10 @@ export class DetailedMinutesGenerator {
     const maxPromptChars = this.limits.sourceChunkMaxChars ?? (llm.local ? 1_000 : Math.max(1_200, config.appleFm.maxPromptChars - 1_800))
     const chunks = chunkEvidence(evidence, brief, maxPromptChars, this.limits.sourceChunkMaxTokens ?? (llm.local ? 450 : config.liveMinutes.sourceChunkMaxTokens))
     const runtimeEvidence = chunks.flat()
+    // M2: 期限が区切りの数で決まる場合は、区切りが確定したここで固定する
+    if (options.deadlineMs === undefined && options.budget) {
+      options = { ...options, deadlineMs: startedAt + Math.max(options.budget.minimumMs, chunks.length * options.budget.perChunkMs) }
+    }
     const sections: DetailedSection[] = []
     const decisions: DetailedEntry[] = []
     const actions: DetailedAction[] = []

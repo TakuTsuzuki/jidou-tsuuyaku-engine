@@ -403,6 +403,11 @@ export const config = {
     sourceChunkMaxTokens: 2_000,
     /** S49-5: one deadline for local source summaries, then final editing. */
     finalTotalBudgetMs: 300_000,
+    /**
+     * M2(監査 2026-09-24): 停止後の cloud 議事録の全体期限。区切り(chunk)の数に比例させ、長い会議の
+     * 正常な生成を切らずに、応答しない provider(BYOK の SDK 既定は600秒×再試行2回)でも必ず終端させる
+     */
+    finalCloudBudget: { minimumMs: 300_000, perChunkMs: 60_000 },
     finalEditPromptMaxChars: 1_800,
     /** Bound per-draft translation work; never truncate a draft to fit this limit. */
     languageRepairMaxFields: 32
