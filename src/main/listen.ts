@@ -248,6 +248,8 @@ export class ListenPipeline {
    * `sttDrain` は排水中だけ非 null(停止はこれを待ち、旧セッションの終端確定を取りこぼさない)。
    */
   private sttSwap: Promise<void> = Promise.resolve()
+  private sttSwapsPending = 0
+  private noteBoundariesPending = 0
   private sttDrain: Promise<unknown> | null = null
   /**
    * S11-7/CORE-2: 交換で外した旧セッションの世代と、その時点の言語。排水中だけ非 null。
@@ -957,82 +959,90 @@ export class ListenPipeline {
     if (this.stopPromise || this.pendingProviderCloses.size > 0) throw new Error('meeting-cleanup-pending')
     // S72/R17: Listen中は STT セッションを交換し、境界の瞬間に話していた発話の終端確定を旧ノートへ回収してから閉じる
     // (交換しないと旧セッションの遅着 final が新ノートへ混ざる)。境界後の音声は journal に溜まり、新セッションへ届く。
-    let swapped = false
-    const boundaryIssues: MeetingFinalizationIssue[] = []
-    if (this.status.listening) {
-      const detached = this.detachSttSessions(this.langs)
-      swapped = true
+    const run = this.runEpoch
+    this.noteBoundariesPending++
+    const detached = this.status.listening ? this.detachSttSessions(this.langs) : null
+    try {
       await this.enqueueSttSwap(async () => {
-        boundaryIssues.push(...await this.drainDetachedSttSessions(detached))
-      })
-    }
-    // S72-3: Listen中に押されたときも、旧ノートの派生物(transcript/minutes)を停止時と同じ経路で残す。
-    // 停止中は直前の停止で保存済み(セグメント集合は変わっていない)なので再生成しない
-    const previousStamp = this.sessionStamp
-    const previousDir = this.meetingDir
-    if (this.status.listening && previousStamp) {
-      // L13(監査 2026-09-24): 旧ノートの終了結果は停止と同じ事実から決める(旧: 固定の complete)。
-      // 境界の終端確定・積み残しの翻訳(有界に排水)・失敗した翻訳・書けなかったログ行
-      const translationTimeout = await this.drainTerminalTranslationJobs(5_000, boundaryIssues)
-      if (translationTimeout) boundaryIssues.push(translationTimeout)
-      const failedTranslations = this.failedTranslationKeys()
-      if (failedTranslations.length > 0) {
-        boundaryIssues.push({ stage: 'translation', kind: 'error', reason: `terminal-translation-failed:${failedTranslations.join(',')}` })
-      }
-      const unwritten = await this.flushMeetingLogs()
-      if (unwritten > 0) {
-        boundaryIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-unwritten:${unwritten}` })
-      }
-    }
-    const previousSegments = [...this.sessionSegments.values()]
-    if (this.status.listening && previousStamp && previousSegments.length > 0) {
-      const finalization = this.finalizationOutcome(boundaryIssues)
-      this.logTerminalMeta({ meetingFinalization: finalization }, boundaryIssues)
-      if (finalization.kind !== 'complete') {
-        this.sendStatus({ message: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。' })
-      }
-      try {
-        this.saveAutomaticArtifacts(previousStamp, previousSegments, previousDir, finalization)
-      } catch (err) {
-        // 永続化は補助機能(S35)。旧ノートの派生物が作れなくても新しいノートは開く
-        this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
-      }
-    }
-    // 新 meeting は必ず録音OFF。setRecordingEnabled(false)はawaitより前に
-    // writer admissionをdetachする。会話世代も同じ同期区間で進め、旧非同期結果を封じる。
-    const recordingClose = this.setRecordingEnabled(false)
-    this.resetConversationState()
-    await recordingClose
-    if (!canCommit()) return
-    await this.closeMeetingLog()
-    if (!canCommit()) return
-    // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
-    this.listenStartedAtMs = this.status.listening ? Date.now() : null
-    this.lastLiveMinutesAtMs = 0
-    if (!canCommit()) return
-    if (this.status.listening) {
-      // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
-      // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
-      // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
-      this.setSessionStamp(stamp)
-      this.openMeetingLog(stamp)
-      if (swapped) {
-        const run = this.runEpoch
-        void this.enqueueSttSwap(async () => {
-          if (!this.status.listening || run !== this.runEpoch) return
-          // 「新しいノートを開きました」を既に告げているので、認識の再開は黙って行う
-          await Promise.all([this.restartRemoteSession(null), this.restartMySession(null)])
-        })
-      }
-    } else {
-      // S72-1: 停止中はノート無しへ戻す。stampは次の開始時に採番する(フォルダ名=開始時刻)
-      this.sessionStamp = null
-      this.startedWallMs = 0
-      this.publishNote()
-    }
+        const boundaryIssues: MeetingFinalizationIssue[] = []
+        if (detached) boundaryIssues.push(...await this.drainDetachedSttSessions(detached))
+        // S72-3: Listen中に押されたときも、旧ノートの派生物(transcript/minutes)を停止時と同じ経路で残す。
+        // 停止中は直前の停止で保存済み(セグメント集合は変わっていない)なので再生成しない
+        const previousStamp = this.sessionStamp
+        const previousDir = this.meetingDir
+        if (this.status.listening && previousStamp) {
+          // L13(監査 2026-09-24): 旧ノートの終了結果は停止と同じ事実から決める(旧: 固定の complete)。
+          // 境界の終端確定・積み残しの翻訳(有界に排水)・失敗した翻訳・書けなかったログ行
+          const translationTimeout = await this.drainTerminalTranslationJobs(5_000, boundaryIssues)
+          if (translationTimeout) boundaryIssues.push(translationTimeout)
+          const failedTranslations = this.failedTranslationKeys()
+          if (failedTranslations.length > 0) {
+            boundaryIssues.push({ stage: 'translation', kind: 'error', reason: `terminal-translation-failed:${failedTranslations.join(',')}` })
+          }
+          const unwritten = await this.flushMeetingLogs()
+          if (unwritten > 0) {
+            boundaryIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-unwritten:${unwritten}` })
+          }
+        }
+        const previousSegments = [...this.sessionSegments.values()]
+        if (this.status.listening && previousStamp && previousSegments.length > 0) {
+          const finalization = this.finalizationOutcome(boundaryIssues)
+          this.logTerminalMeta({ meetingFinalization: finalization }, boundaryIssues)
+          if (finalization.kind !== 'complete') {
+            this.sendStatus({ message: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。' })
+          }
+          try {
+            this.saveAutomaticArtifacts(previousStamp, previousSegments, previousDir, finalization)
+          } catch (err) {
+            // 永続化は補助機能(S35)。旧ノートの派生物が作れなくても新しいノートは開く
+            this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
+          }
+        }
+        // 新 meeting は必ず録音OFF。setRecordingEnabled(false)はawaitより前に
+        // writer admissionをdetachする。会話世代も同じ同期区間で進め、旧非同期結果を封じる。
+        const recordingClose = this.setRecordingEnabled(false)
+        this.resetConversationState()
+        await recordingClose
+        if (!canCommit()) return
+        await this.closeMeetingLog()
+        if (!canCommit()) return
+        // S30-13: 新スレッドは議事録の猶予・間隔もやり直す
+        this.listenStartedAtMs = this.status.listening ? Date.now() : null
+        this.lastLiveMinutesAtMs = 0
+        if (!canCommit()) return
+        if (this.status.listening) {
+          // S35: スレッド初期化=新しい会議。前の会議のログを閉じ、新フォルダを開く。
+          // startedWallMs(表示時刻の起点=S19-3)は触らない: セグメントのstartMsは
+          // Listen開始起点で連続しており、t0WallMsも同じ起点でなければオフセット参照が壊れる
+          this.setSessionStamp(stamp)
+          this.openMeetingLog(stamp)
+          if (detached) {
+            if (!this.status.listening || run !== this.runEpoch) return
+            // 境界が最新の言語で再開まで所有する。起動待ち中の言語変更もここで回収する。
+            let revision: number
+            do {
+              revision = this.languageRevision
+              const sessionLangs = this.langs
+              await Promise.all([this.restartRemoteSession(null), this.restartMySession(null)])
+              if (!this.status.listening || run !== this.runEpoch || !canCommit()) return
+              if (revision !== this.languageRevision) {
+                await this.drainDetachedSttSessions(this.detachSttSessions(sessionLangs))
+              }
+            } while (revision !== this.languageRevision)
+          }
+        } else {
+          // S72-1: 停止中はノート無しへ戻す。stampは次の開始時に採番する(フォルダ名=開始時刻)
+          this.sessionStamp = null
+          this.startedWallMs = 0
+          this.publishNote()
+        }
 
-    this.publishEmptyLiveMinutes()
-    this.announceMessage('新しいノートを開きました')
+        this.publishEmptyLiveMinutes()
+        this.announceMessage('新しいノートを開きました')
+      })
+    } finally {
+      this.noteBoundariesPending--
+    }
   }
 
   private publishEmptyLiveMinutes(): void {
@@ -1448,7 +1458,7 @@ export class ListenPipeline {
     this.pendingTranslate.clear()
     this.backfillTranslations()
     if (myLangChanged) this.scheduleLiveMinutes({ immediate: true })
-    if (!this.status.listening) return
+    if (!this.status.listening || this.noteBoundariesPending > 0) return
 
     // S62-5: 各レーンは相手側の言語も並走認識するので、どちらの言語が変わっても両レーンを張り直す。
     // 後着の変更が最終正(LWW): 追い越された交換は旧セッションの排水だけを済ませ、新セッションを作らない。
@@ -1524,7 +1534,8 @@ export class ListenPipeline {
   }
 
   private enqueueSttSwap(step: () => Promise<void>): Promise<void> {
-    this.sttSwap = this.sttSwap.catch(() => {}).then(step)
+    this.sttSwapsPending++
+    this.sttSwap = this.sttSwap.catch(() => {}).then(step).finally(() => { this.sttSwapsPending-- })
     return this.sttSwap
   }
 
@@ -1888,6 +1899,7 @@ export class ListenPipeline {
       await session.close()
       throw new SttStartSuperseded()
     }
+    if (this.session && this.session !== session) void this.session.close().catch(() => {})
     this.session = session
     this.remoteAllowsProvisionalTranslation =
       session.capabilities?.volatileTranslation !== 'final-only'
@@ -1936,6 +1948,7 @@ export class ListenPipeline {
       await session.close()
       throw new SttStartSuperseded()
     }
+    if (this.mySession && this.mySession !== session) void this.mySession.close().catch(() => {})
     this.mySession = session
     this.notifyCoreLanesIfChanged()
     this.myAllowsProvisionalTranslation =
@@ -1984,7 +1997,7 @@ export class ListenPipeline {
 
   /** S1-12: 復帰は無期限。バックオフ(1s→30s上限)を挟みつつ試行を止めない */
   private checkSessionHealth(): void {
-    if (!this.status.listening) return
+    if (!this.status.listening || this.sttSwapsPending > 0) return
     const now = Date.now()
     if (!this.mySession && !this.myRestarting && now >= this.myBackoff.nextAt) {
       void this.restartMySession()
@@ -3383,4 +3396,3 @@ export function scopedSegmentId(
   const namespace = track === 'my' ? 'me' : track
   return `${namespace}:g${generation}:${providerId}`
 }
-

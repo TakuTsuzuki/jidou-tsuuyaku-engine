@@ -34,7 +34,7 @@ vi.mock('../src/main/pipeline/translate/appleMt', async (importOriginal) => ({
 import { listenSessions, resetListenSttMock, type MockListenSession } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock } from './helpers/translatorMock'
+import { resetTranslatorMock, setTranslatorStreamFactory } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 async function flush(): Promise<void> {
@@ -239,5 +239,85 @@ describe('S20-1: 処理モードの切替は STT を張り直さない(認識は
     expect(sessionsOf('remote')).toHaveLength(1)
     expect(sessionsOf('my')).toHaveLength(1)
     expect(remote.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('L13/S1-12(監査 2026-09-24、Astra 検証): STT 交換中は健全性チェックが STT を勝手に再開しない', () => {
+  it('新しいノートの境界で訳の排水を待つ間、自分側 STT を再開せず、境界の後に生きている STT は1つ', async () => {
+    vi.useFakeTimers()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    setTranslatorStreamFactory(() => (async function *translate(): AsyncGenerator<string> {
+      await gate
+      yield '境界の直前の訳'
+    })())
+    const pipeline = await started()
+    latest('remote').emit({ utteranceId: 'u1', text: 'Right before the boundary.', isFinal: true, lang: 'en', startMs: 0, endMs: 500 })
+    await flush()
+    const myBefore = sessionsOf('my').length
+
+    const reset = pipeline.resetThread('meeting-20990101-000009')
+    await vi.advanceTimersByTimeAsync(4_500) // 健全性チェック(2秒周期)を2回またぐ。訳の排水の上限5秒より前
+    expect(sessionsOf('my')).toHaveLength(myBefore)
+
+    release()
+    await vi.advanceTimersByTimeAsync(100)
+    await reset
+    await vi.advanceTimersByTimeAsync(100)
+    const mine = sessionsOf('my')
+    expect(mine).toHaveLength(myBefore + 1)
+    for (const session of mine.slice(0, -1)) expect(session.close).toHaveBeenCalled()
+  })
+
+  it('言語切替で旧セッションの flush が戻らない間も、自分側 STT を再開せず、交換の後に生きている STT は1つ', async () => {
+    vi.useFakeTimers()
+    const pipeline = await started()
+    const oldMy = latest('my')
+    oldMy.flush.mockImplementation(() => new Promise<void>(() => undefined)) // 2秒の上限まで戻らない
+    const myBefore = sessionsOf('my').length
+
+    const switching = pipeline.setLangsLive({ meetingLang: 'zh', myLang: 'ja' })
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect(sessionsOf('my')).toHaveLength(myBefore)
+    await vi.advanceTimersByTimeAsync(3_000)
+    await switching
+    await vi.advanceTimersByTimeAsync(100)
+    const mine = sessionsOf('my')
+    expect(mine).toHaveLength(myBefore + 1)
+    for (const session of mine.slice(0, -1)) expect(session.close).toHaveBeenCalled()
+  })
+})
+
+
+describe('Astra V2/S72: 訳の排水中の言語切替はノート境界へ再開を任せる', () => {
+  it('境界後PCMは新ノートへ渡り、旧ノートへ混ざる中間セッションを作らない', async () => {
+    vi.useFakeTimers()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    setTranslatorStreamFactory(() => (async function* () { await gate; yield '訳' })())
+    const pipeline = await started()
+    const oldRemote = latest('remote')
+    oldRemote.emit({ utteranceId: 'before', text: 'Before boundary.', isFinal: true, lang: 'en', startMs: 0, endMs: 500 })
+    await flush()
+    const saved = vi.spyOn(pipeline as unknown as { saveAutomaticArtifacts: (...args: unknown[]) => void }, 'saveAutomaticArtifacts').mockImplementation(() => undefined)
+    const reset = pipeline.resetThread('meeting-20990101-000010')
+    await vi.advanceTimersByTimeAsync(3_000)
+    await pipeline.setLangsLive({ meetingLang: 'zh', myLang: 'ko' })
+    pipeline.pushAudio(pcm(11))
+    expect(sessionsOf('remote')).toHaveLength(1)
+    expect(sessionsOf('my')).toHaveLength(1)
+    release()
+    await vi.advanceTimersByTimeAsync(100)
+    await reset
+    expect(latest('remote').opts.language).toBe('zh')
+    expect(latest('my').opts.language).toBe('ko')
+    expect(latest('remote').sendAudio).toHaveBeenCalledExactlyOnceWith(Buffer.from(pcm(11)))
+    latest('remote').emit({ utteranceId: 'after', text: '新笔记的发言。', isFinal: true, lang: 'zh', startMs: 0, endMs: 50 })
+    expect(finalTexts(pipeline)).toEqual(['新笔记的发言。'])
+    expect((saved.mock.calls[0][1] as Array<{ text: string }>).map(s => s.text)).toEqual(['Before boundary.'])
+    for (const channel of ['remote', 'my'] as const) {
+      expect(sessionsOf(channel)).toHaveLength(2)
+      expect(sessionsOf(channel)[0].close).toHaveBeenCalledTimes(1)
+    }
   })
 })
