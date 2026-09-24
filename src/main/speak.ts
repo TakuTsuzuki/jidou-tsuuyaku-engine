@@ -282,14 +282,10 @@ export class SpeakController {
       // リース喪失等)live を ON のまま残さない。残すと生声が相手へ届いているのに「AI訳を送出中」に見える
       if (this.phaseNow() === 'live') {
         this.lastRouteFault = view.reason
-        this.onMessage?.(
+        this.handleLiveLost(
+          view.reason,
           `⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}。同時通訳を停止しました(いまは生声が相手に届いています)`
         )
-        // 同時通訳の意図・スイッチ表示の所有者(runtime)へ渡す。未配線(単体試験)ならここで止める
-        if (this.onLiveRouteLost) this.onLiveRouteLost(view.reason)
-        else this.stopLive({ quiet: true }).catch((error: unknown) => {
-          this.onMessage?.(`同時通訳の停止に失敗: ${(error as Error).message}`)
-        })
         return
       }
       if (view.reason === this.lastRouteFault) return
@@ -297,6 +293,7 @@ export class SpeakController {
       this.onMessage?.(`⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}`)
     })
     this.live = new LiveInterpreter({
+      onLiveLost: (reason, message) => this.handleLiveLost(reason, message),
       win: () => this.win(),
       phaseNow: () => this.phaseNow(),
       getRt: () => this.rt,
@@ -518,6 +515,8 @@ export class SpeakController {
 
   /** S6-8(v4): 仮想マイクルートはトランザクションマネージャ経由(exit→enterは合流、レース根治) */
   private readonly route: RouteBoundary
+  /** 保留中の OFF 要求(合流用)。新しい ON で無効になる */
+  private pendingRouteOff: Promise<RouteResult> | null = null
   /** 経路購読の解除。quit 時に main が呼ぶ */
   readonly unsubscribeRoute: () => void
   private lastRouteFault: string | null = null
@@ -538,11 +537,12 @@ export class SpeakController {
   private async enterInterpreterRoute(token: AbortSignal): Promise<boolean> {
     const requestId = `speak-on-${++this.routeSequence}`
     const deadline = Date.now() + audioRouteOperationWindowMs
+    this.pendingRouteOff = null // 新しい ON は保留中の OFF を追い越す。以後の OFF は新しい要求になる
     this.route.request({ kind: 'on', requestId, sessionId: requestId, deadline })
     const result = await this.route.settled(requestId, deadline)
     if (!this.ownsStart(token)) {
-      // 取消しは送出許可の失効。復元は同じ 1 本の OFF 経路へ渡す
-      void this.requestRouteOff()
+      // 失効させた側(cancel / stop / 新しい開始)が経路を要求済み。ここで OFF を出すと、
+      // 追い越した新しい開始の ON を取り消してしまう(S-A5, S8-13)
       return false
     }
     if (result.kind === 'ready') {
@@ -558,10 +558,23 @@ export class SpeakController {
   }
 
   private onRouteFailure: ((reason: string) => void) | null = null
-  private onLiveRouteLost: ((reason: string) => void) | null = null
-  /** AP-114: 同時通訳の成立後に経路を失ったときの停止を、意図・スイッチ表示の所有者へ渡す購読口 */
-  setLiveRouteLostListener(listener: ((reason: string) => void) | null): void {
-    this.onLiveRouteLost = listener
+  private onLiveLost: ((reason: string) => void) | null = null
+  /**
+   * AP-114 / S-A3: 同時通訳の成立後に続けられなくなったとき(経路喪失・マイク取り込みの枯渇・再接続の枯渇)の停止を、
+   * 意図・スイッチ表示の所有者へ渡す購読口
+   */
+  setLiveLostListener(listener: ((reason: string) => void) | null): void {
+    this.onLiveLost = listener
+  }
+
+  /** live を ON のまま残さない共通の停止入口。未配線(単体試験)ならここで止める */
+  private handleLiveLost(reason: string, message: string): void {
+    if (this.phaseNow() !== 'live') return
+    this.onMessage?.(message)
+    if (this.onLiveLost) this.onLiveLost(reason)
+    else this.stopLive({ quiet: true }).catch((error: unknown) => {
+      this.onMessage?.(`同時通訳の停止に失敗: ${(error as Error).message}`)
+    })
   }
   /** AP-103 follow-up: 経路の開始失敗を、同時通訳スイッチの注釈に残すための購読口 */
   setRouteFailureListener(listener: ((reason: string) => void) | null): void {
@@ -574,10 +587,22 @@ export class SpeakController {
    */
   private requestRouteOff(): Promise<RouteResult> {
     this.onInterpreterMic?.(null)
+    // S-A2: 保留中の OFF があれば合流する。重ねて要求すると後の OFF が先の OFF の待機を superseded で終わらせ、
+    // 復元に成功していても停止境界が失敗として扱う
+    if (this.pendingRouteOff) return this.pendingRouteOff
     const requestId = `speak-off-${++this.routeSequence}`
     const deadline = Date.now() + audioRouteOperationWindowMs
     this.route.request({ kind: 'off', requestId, deadline })
-    return this.route.settled(requestId, deadline)
+    const settled = this.route.settled(requestId, deadline)
+    this.pendingRouteOff = settled
+    void settled.finally(() => { if (this.pendingRouteOff === settled) this.pendingRouteOff = null })
+    return settled
+  }
+
+  /** 停止境界用: 既定入力の復元を確認できなければ reject する(R25-4: Local・会議終了を偽装しない) */
+  private async restoreRouteOrThrow(): Promise<void> {
+    const result = await this.requestRouteOff()
+    if (result.kind === 'failed') throw new Error(routeFaultMessage(result.reason))
   }
 
   /** Recording OFF barrier for both AI sequential and AI live channels. */
@@ -592,7 +617,7 @@ export class SpeakController {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
-        Promise.all([this.disableRecordingPersistence(), this.requestRouteOff()]).then(() => undefined),
+        Promise.all([this.disableRecordingPersistence(), this.restoreRouteOrThrow()]).then(() => undefined),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('speak-stop-timeout')), maximumMs)
         })
@@ -791,7 +816,7 @@ export class SpeakController {
     const terminal = await Promise.allSettled([
       this.cancelNow(false),
       this.disableRecordingPersistence(),
-      this.releaseAudioRoute()
+      this.restoreRouteOrThrow()
     ])
     const failed = terminal.find((result): result is PromiseRejectedResult => result.status === 'rejected')
     if (failed) throw failed.reason

@@ -306,7 +306,8 @@ describe('S8-10: Live interpreter recovery', () => {
     expect(sessions).toHaveLength(3)
 
     sessions[2].emit({ kind: 'error', message: 'third' })
-    expect(controller.phaseNow()).toBe('idle')
+    // S-A3: 枯渇は同時通訳 OFF と同じ停止経路(既定入力の復元を待ってから idle)を通る
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
     expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('3回連続'))
   })
 

@@ -24,6 +24,12 @@ export function fakeRoute(): RouteBoundary {
   const listeners = new Set<(view: View) => void>()
   let view: View = { kind: 'idle', inputUID: 'built-in' }
   const results = new Map<string, Promise<RouteResult>>()
+  /**
+   * 実 Route(`src/main/audioRoute/index.ts`)と同じく、新しい要求が来たら古い要求の待機は
+   * その場で `superseded` で終わる(古い要求の結果が後から届いても、待機者へは返らない)。
+   */
+  let latest: string | null = null
+  const supersede = new Map<string, () => void>()
   const publish = (next: View): void => {
     view = next
     for (const listener of listeners) listener(next)
@@ -32,8 +38,18 @@ export function fakeRoute(): RouteBoundary {
   return {
     request(input) {
       const requestId = input.requestId
+      if (latest !== null && latest !== requestId) supersede.get(latest)?.()
+      latest = requestId
+      let onSuperseded!: () => void
+      const superseded = new Promise<RouteResult>((resolve) => {
+        onSuperseded = () => resolve({ kind: 'superseded', requestId })
+      })
+      supersede.set(requestId, onSuperseded)
+      const settle = (result: Promise<RouteResult>): void => {
+        results.set(requestId, Promise.race([result, superseded]))
+      }
       if (input.kind === 'on') {
-        results.set(requestId, routeOn().then(
+        settle(routeOn().then(
           (r): RouteResult => {
             if (!r.ok) {
               publish({ kind: 'fault', reason: r.reason ?? 'route unavailable' })
@@ -53,7 +69,7 @@ export function fakeRoute(): RouteBoundary {
         ))
         return
       }
-      results.set(requestId, routeOff().then(
+      settle(routeOff().then(
         (): RouteResult => {
           publish({ kind: 'idle', inputUID: 'built-in' })
           return { kind: 'restored', requestId, inputUID: 'built-in' }
@@ -65,8 +81,9 @@ export function fakeRoute(): RouteBoundary {
         }
       ))
     },
-    settled: (requestId) =>
-      results.get(requestId) ?? Promise.resolve<RouteResult>({ kind: 'superseded', requestId }),
+    settled: (requestId) => requestId !== latest
+      ? Promise.resolve<RouteResult>({ kind: 'superseded', requestId })
+      : results.get(requestId) ?? Promise.resolve<RouteResult>({ kind: 'superseded', requestId }),
     snapshot: () => view,
     subscribe(listener) {
       listeners.add(listener)

@@ -23,6 +23,11 @@ import { getOpenAiApiKey } from '../credentials'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
 export interface LiveInterpreterDeps {
+  /**
+   * S-A3/AP-114: live を続けられない(マイク取り込みの再起動枯渇・再接続の枯渇)。
+   * 所有者は意図を OFF にして live を止め、既定入力を復元する。message は利用者への1文
+   */
+  onLiveLost?(reason: string, message: string): void
   win(): BrowserWindow | null
   phaseNow(): SpeakPhase
   /** Realtimeセッションは逐次レーンと共有の単一スロット(コーディネータ保有) */
@@ -87,7 +92,11 @@ export class LiveInterpreter {
       voiceProcessing: config.speak.live.voiceProcessing,
       onChunkSent: () => this.deps.noteInputChunk(),
       onInputLevel: (rms) => this.deps.onInputLevel?.(rms),
-      onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`)
+      onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`),
+      onInputLost: () => this.reportLiveLost(
+        'live-input-lost',
+        '⚠ 同時通訳のマイク取り込みを再開できないため、同時通訳を停止しました(いまは生声が相手に届いています)'
+      )
     })
     this.transcriptAgent = new TranscriptAgent({
       onTranscript: (draft) => this.deps.onTranscript?.(draft)
@@ -313,8 +322,7 @@ export class LiveInterpreter {
     if (this.failures >= 3) {
       this.clearReconnect()
       this.deps.endStreamPlayback(true)
-      this.deps.onMessage?.(`同時通訳の再接続に3回連続で失敗しました: ${message}`)
-      this.deps.setState({ phase: 'idle' })
+      this.reportLiveLost('live-reconnect-exhausted', `同時通訳の再接続に3回連続で失敗しました: ${message}`)
       return
     }
 
@@ -339,6 +347,16 @@ export class LiveInterpreter {
         this.recordFailure((err as Error).message)
       }
     }, 2_000)
+  }
+
+  /** live を続けられない: 所有者(SpeakController)の共通停止へ渡す。未配線なら idle へ落とす */
+  private reportLiveLost(reason: string, message: string): void {
+    if (this.deps.onLiveLost) {
+      this.deps.onLiveLost(reason, message)
+      return
+    }
+    this.deps.onMessage?.(message)
+    this.deps.setState({ phase: 'idle' })
   }
 
   clearReconnect(): void {

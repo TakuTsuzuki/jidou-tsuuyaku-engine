@@ -336,11 +336,14 @@ export class SpeakPlayback {
     this.deps
       .deviceStatus()
       .then((snapshot) => {
-        this.resolving = false
         // endAfterFlush=解決中にgraceful endが来た: 保留chunkの排水まで面倒を見る
-        if ((!this.streamActive && !this.endAfterFlush) || this.stream) return
+        if ((!this.streamActive && !this.endAfterFlush) || this.stream) {
+          this.resolving = false
+          return
+        }
         const name = this.resolveSink(snapshot)
         if (!name) {
+          this.resolving = false
           this.routed = false
           this.warnSinkOnce()
           this.emitUnroutedPosition()
@@ -351,7 +354,9 @@ export class SpeakPlayback {
           this.scheduleRetry()
           return
         }
-        void this.spawnStream(name)
+        // S-A4: プレイヤー生成(書き込み診断の待ちを含む)が終わるまで「準備中」を保つ。
+        // ここで準備中を外すと、その間の graceful end が受け取り済みの PCM を捨てて終端してしまう
+        void this.spawnStream(name).finally(() => { this.resolving = false })
       })
       .catch(() => {
         this.resolving = false

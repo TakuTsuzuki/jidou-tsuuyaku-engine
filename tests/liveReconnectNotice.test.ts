@@ -64,7 +64,8 @@ describe('S52-3: live再接続エピソードの可視化', () => {
     realtimeSessions[2].emit({ kind: 'error', message: 'boom-3' })
     expect(noticeCount(onMessage)).toBe(1)
     expect(onMessage).toHaveBeenCalledWith('同時通訳の再接続に3回連続で失敗しました: boom-3')
-    expect(controller.phaseNow()).toBe('idle')
+    // S-A3: 枯渇は同時通訳 OFF と同じ停止経路(既定入力の復元を待ってから idle)を通る
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
   }, 15_000)
 
   it('正常イベントでエピソードが畳まれ、次の切断でまた1回通知する', async () => {

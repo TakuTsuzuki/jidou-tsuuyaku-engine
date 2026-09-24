@@ -299,8 +299,9 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
   ))
   // AP-103 follow-up: 経路の開始失敗理由をスイッチの注釈へ(coordinator の reportStartFailure と対で使う)
   speak.setRouteFailureListener((reason) => { lastRouteFailureReason = reason })
-  // AP-114: 同時通訳の成立後に経路を失ったら、意図を OFF にして live を止め、理由をスイッチの注釈に残す
-  speak.setLiveRouteLostListener((reason) => {
+  // AP-114 / S-A3: 同時通訳の成立後に続けられなくなったら(経路喪失・マイク取り込み/再接続の枯渇)、
+  // 意図を OFF にして live を止め、理由をスイッチの注釈に残す
+  speak.setLiveLostListener((reason) => {
     simultaneousIntent.requestOff()
     speak.stopLive({ quiet: true }).catch((error: unknown) => {
       listen.announceMessage(`同時通訳の停止に失敗: ${(error as Error).message}`)

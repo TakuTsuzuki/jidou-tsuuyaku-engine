@@ -30,6 +30,8 @@ export interface VoiceAgentOptions {
   /** T116: 直前のCoreAudio statusで選択済み具体名をUIDへ厳密解決する。 */
   deviceUidForName?: DeviceUidResolver
   onError?(message: string): void
+  /** S-A3: 再起動の予算を使い切り、取り込みを再開できない(終端)。live の所有者が停止へ進める */
+  onInputLost?(reason: string): void
   onChunkSent?(): void
   /** S60: input activity only; observer failures must never interrupt PCM delivery. */
   onInputLevel?(rms: number): void
@@ -49,6 +51,7 @@ export class VoiceAgent {
   /** S28-1: 音響AEC(VoiceProcessingIO)。起動2秒以内の異常終了はvpなしへ自動縮退 */
   private voiceProcessing: boolean
   private readonly onError?: (message: string) => void
+  private readonly onInputLost?: (reason: string) => void
   private readonly onChunkSent?: () => void
   private readonly onInputLevel?: (rms: number) => void
   private readonly deviceUidForName?: DeviceUidResolver
@@ -69,6 +72,7 @@ export class VoiceAgent {
     this.voiceProcessing = options.voiceProcessing ?? false
     this.deviceUidForName = options.deviceUidForName
     this.onError = options.onError
+    this.onInputLost = options.onInputLost
     this.onChunkSent = options.onChunkSent
     this.onInputLevel = options.onInputLevel
   }
@@ -191,6 +195,7 @@ export class VoiceAgent {
       }
       if (this.restartCount >= MAX_RESTARTS_PER_MINUTE) {
         this.onError?.('audio-feedの再起動が1分間に6回を超えたため停止しました')
+        this.onInputLost?.('audio-feed-restart-exhausted')
         return
       }
       this.restartCount += 1
