@@ -25,6 +25,8 @@ export interface FlowSnapshot {
    * 受領は数える(旧ミュートworkletが消費していたのと同じ意味論=誤検知防止)
    */
   playerChunksOut: number
+  /** liveでは保留への受領ではなく、ネイティブの実排水進捗で停滞を判定する。 */
+  playerPlayedFrames?: number
 }
 
 export type FlowIssue = 'mic-stalled' | 'gate-blocked' | 'playback-stalled'
@@ -47,7 +49,7 @@ const PLAYBACK_STALL_MS = 5_000
  * 発火規則(S14-2。各issueはreset()まで1回だけ):
  * - mic-stalled: 全カウンタが5秒間増えていない(=経路全体が無入力)
  * - gate-blocked: micは増えたのにSilenceGate出力が8秒増えていない
- * - playback-stalled: 翻訳音声は受信しているのにネイティブ再生の受領が5秒増えていない
+ * - playback-stalled: 翻訳音声は受信しているのに実排水(live。未指定なら受領)が5秒増えていない
  */
 export class FlowMonitor {
   private last: FlowSnapshot | null = null
@@ -59,6 +61,7 @@ export class FlowMonitor {
     playerChunksOut: 0
   }
   private fired = new Set<FlowIssue>()
+  private lastPlaybackProgressAt = 0
 
   reset(): void {
     this.last = null
@@ -68,12 +71,17 @@ export class FlowMonitor {
   observe(s: FlowSnapshot): FlowIssue[] {
     if (!this.last) {
       this.last = s
+      this.lastPlaybackProgressAt = s.atMs
       for (const key of COUNTER_KEYS) this.lastIncreaseAt[key] = s.atMs
       return []
     }
     for (const key of COUNTER_KEYS) {
       if (s[key] > this.last[key]) this.lastIncreaseAt[key] = s.atMs
     }
+    const playbackProgress = s.playerPlayedFrames !== undefined
+      ? s.playerPlayedFrames > (this.last.playerPlayedFrames ?? 0)
+      : s.playerChunksOut > this.last.playerChunksOut
+    if (playbackProgress) this.lastPlaybackProgressAt = s.atMs
     this.last = s
 
     const stalledFor = (key: CounterKey): number => s.atMs - this.lastIncreaseAt[key]
@@ -88,8 +96,8 @@ export class FlowMonitor {
       issues.push('gate-blocked')
     }
     if (
-      stalledFor('playerChunksOut') >= PLAYBACK_STALL_MS &&
-      this.lastIncreaseAt.rtAudioBytesIn > this.lastIncreaseAt.playerChunksOut
+      s.atMs - this.lastPlaybackProgressAt >= PLAYBACK_STALL_MS &&
+      this.lastIncreaseAt.rtAudioBytesIn > this.lastPlaybackProgressAt
     ) {
       issues.push('playback-stalled')
     }

@@ -34,7 +34,8 @@ const DONE_CHUNK_GUARD_MS = 500
  * 旧30秒はヘルパーのリング30秒と合わせても約60秒で、長い発話の訳の途中を黙って捨てていた)。
  * 上限は暴走の歯止めであって、通常の発話で到達してはならない
  */
-const PENDING_MAX_BYTES = STREAM_INPUT_RATE * 2 * Math.ceil((config.speak.phaseTimeoutMs.recording * 1.5) / 1_000)
+const CONSECUTIVE_PENDING_MAX_BYTES = STREAM_INPUT_RATE * 2 * Math.ceil((config.speak.phaseTimeoutMs.recording * 1.5) / 1_000)
+const LIVE_PENDING_MAX_BYTES = STREAM_INPUT_RATE * 2 * 30
 const SINK_RETRY_MS = 1_000
 
 /** done後の遅延チャンクが孤児プレイヤーを作らないための純関数(旧rendererから移設)。 */
@@ -134,7 +135,8 @@ export class SpeakPlayback {
 
   // ---- ストリームレーン(realtime/live 24kHz PCM16) ----
 
-  pushStreamChunk(pcm: ArrayBuffer): { accepted: boolean; routedToMeeting: boolean; admission: 'admitted' | 'backpressure' | 'closed' } {
+  pushStreamChunk(pcm: ArrayBuffer, lane: 'consecutive' | 'live' = 'consecutive'): { accepted: boolean; routedToMeeting: boolean; admission: 'admitted' | 'backpressure' | 'closed' } {
+    const pendingMaxBytes = lane === 'live' ? LIVE_PENDING_MAX_BYTES : CONSECUTIVE_PENDING_MAX_BYTES
     const samples = new Int16Array(pcm)
     if (samples.length === 0) return { accepted: false, routedToMeeting: this.routed === true, admission: 'closed' }
     if (this.notifyOnDrained || !shouldAcceptSpeakChunk(this.lastDoneAt, Date.now())) {
@@ -149,7 +151,7 @@ export class SpeakPlayback {
     const frame = Buffer.from(pcm)
     if (this.stream?.isRunning() && this.pending.length > 0) {
       // 保留分がある間の新しいchunkは後ろへ並べる(背圧が解けた直後に保留分を追い越さない)
-      if (!this.queuePending(frame)) {
+      if (!this.queuePending(frame, pendingMaxBytes)) {
         this.reportBackpressure()
         return { accepted: false, routedToMeeting: false, admission: 'backpressure' }
       }
@@ -157,14 +159,14 @@ export class SpeakPlayback {
     } else if (this.stream?.isRunning()) {
       const admission = this.stream.write(frame)
       if (admission.kind !== 'admitted') {
-        const queued = this.queuePending(frame)
+        const queued = this.queuePending(frame, pendingMaxBytes)
         if (!queued) this.reportBackpressure()
         if (queued) this.noteChunkAccepted()
         return { accepted: queued, routedToMeeting: false, admission: queued ? 'admitted' : admission.kind }
       }
     } else {
       // sink解決待ち。確立時にまとめて流す(上限=リング容量相当)
-      if (!this.queuePending(frame)) {
+      if (!this.queuePending(frame, pendingMaxBytes)) {
         this.reportBackpressure()
         return { accepted: false, routedToMeeting: false, admission: 'backpressure' }
       }
@@ -418,8 +420,8 @@ export class SpeakPlayback {
     this.flushPendingToPlayer(player)
   }
 
-  private queuePending(frame: Buffer): boolean {
-    if (this.pendingBytes + frame.byteLength > PENDING_MAX_BYTES) return false
+  private queuePending(frame: Buffer, maxBytes: number): boolean {
+    if (this.pendingBytes + frame.byteLength > maxBytes) return false
     this.pending.push(Buffer.from(frame))
     this.pendingBytes += frame.byteLength
     return true

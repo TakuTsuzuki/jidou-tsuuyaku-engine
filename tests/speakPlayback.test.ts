@@ -576,3 +576,17 @@ describe('S43/S52 再生完了の診断待ちも発話の所有権に従う', ()
     expect(h.onStreamDrained).not.toHaveBeenCalled()
   })
 })
+
+describe('Astra V4/S33-4b: liveの保留上限は逐次と分ける', () => {
+  it('liveは30秒で上限となり、超過を黙って捨てない', async () => {
+    const h = makeHarness()
+    h.playback.pushStreamChunk(chunk(1), 'live')
+    await flush()
+    h.players[0].write = () => ({ kind: 'backpressure' })
+    expect(h.playback.pushStreamChunk(new Int16Array(24_000 * 30).buffer, 'live').accepted).toBe(true)
+    expect(h.playback.pushStreamChunk(chunk(2), 'live').accepted).toBe(false)
+    expect(h.terminalFacts.at(-1)).toEqual({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+    expect(h.onMessage).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('上限'))
+    h.playback.abortAll()
+  })
+})

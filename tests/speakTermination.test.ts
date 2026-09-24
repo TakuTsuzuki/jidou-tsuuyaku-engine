@@ -390,3 +390,33 @@ describe('Astra V3/S66-2: 訳音声だけ先着したerrorでも原文を失わ�
     await vi.advanceTimersByTimeAsync(0)
   })
 })
+
+describe('Astra V4/S14-2: liveの受領数で再生停滞を隠さない', () => {
+  it.each([false, true])('受信継続中の実再生進捗=%sを観測し、停止時だけ上限前に通知・再確立する', async (progress) => {
+    vi.useFakeTimers()
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, playbackPlayers, onMessage } = makeSpeakController()
+    await controller.startLive()
+    expect(controller.phaseNow()).toBe('live')
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(48_000) })
+    await vi.advanceTimersByTimeAsync(0)
+    const player = playbackPlayers[0]
+    player.write = () => ({ kind: 'backpressure' })
+    for (let second = 1; second <= 10; second++) {
+      sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(48_000) })
+      if (progress) player.handlers.onPosition({ playedFrames: second * 24_000, playing: true, underruns: 0, rebuffers: 0 })
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    expect(controller.flowCounters().rtAudioBytes).toBe(11 * 48_000)
+    if (progress) {
+      expect(player.aborted).toBe(false)
+      expect(onMessage).not.toHaveBeenCalledWith(expect.stringContaining('再生経路が詰まっています'))
+    } else {
+      expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('再生経路が詰まっています'))
+      expect(player.aborted).toBe(true)
+      expect(playbackPlayers).toHaveLength(2)
+      expect(playbackPlayers[1].written.length).toBeGreaterThan(0)
+    }
+  })
+})

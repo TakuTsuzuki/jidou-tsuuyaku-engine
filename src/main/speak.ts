@@ -1036,7 +1036,7 @@ export class SpeakController {
   /** S33-4b: realtime/live翻訳音声(24k PCM16)をネイティブ再生へ投入する。 */
   private sendRealtimeAudio(buf: ArrayBuffer): boolean {
     const now = Date.now()
-    const { accepted } = this.playback.pushStreamChunk(buf)
+    const { accepted } = this.playback.pushStreamChunk(buf, this.phaseNow() === 'live' ? 'live' : 'consecutive')
     if (!accepted) return false
     // S35-8: 送出成功分だけをaiチャンネルへ録音(=S4-6の「実際に流そうとした音声」)
     if (this.phaseNow() === 'live') this.aiAudio.pushLiveChunk(buf)
@@ -1125,7 +1125,8 @@ export class SpeakController {
         voicedFramesIn: this.flowVoicedFramesIn,
         gateFramesOut: this.flowGateFramesOut,
         rtAudioBytesIn: this.rtAudioBytes,
-        playerChunksOut: this.playback.counters().chunksOut
+        playerChunksOut: this.playback.counters().chunksOut,
+        ...(phase === 'live' ? { playerPlayedFrames: this.playback.counters().playedFrames } : {})
       })
       for (const issue of issues) this.handleFlowIssue(issue, phase)
     }, 2_000)
