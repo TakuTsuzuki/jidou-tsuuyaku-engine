@@ -81,6 +81,7 @@ export interface DeliveryCorrection {
  * - 追跡開始前・追跡外(liveレーン)の位置・決着イベントには反応しない
  * - 新しいbeginは前の追跡を丸ごと破棄する(位置を引き継がない)
  * - 途中で音声を送出できなかった(背圧)事実は、後の再生完了で上書きしない
+ * - 再生側が「送出できなかった」と確定した発話は、drainedで決着しても全文送出と読まない
  */
 export class DeliveryTracker {
   private pending: (PendingDelivery & { playedBytes: number }) | null = null
@@ -114,8 +115,12 @@ export class DeliveryTracker {
     const pending = this.pending
     if (!pending) { this.terminalOutcome = null; return null }
     this.pending = null
+    // 監査 2026-09-24 C7: 経路が無い・閉じた等で送出できなかったと再生側が確定した発話は、
+    // 完了通知の経路(drained)で決着しても「排水完了=全文送出」と読まない
+    const known = this.terminalFact
+    const neverSent = known?.kind === 'undelivered' && known.lastFact === 'none' && known.reason !== 'backpressure'
     const resolved = resolveDelivery({
-      end,
+      end: neverSent && end === 'drained' ? 'stalled' : end,
       playedBytes: pending.playedBytes,
       markers: pending.markers,
       spoken: pending.spoken

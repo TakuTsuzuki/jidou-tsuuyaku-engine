@@ -163,6 +163,20 @@ describe('S4-6 DeliveryTracker: 発話1件の追跡と決着(一度だけ)', () 
     }
   })
 
+  it('C7: 経路が無い・閉じたと分かっている発話は、完了通知の経路(drained)で決着しても未送出として注記する', () => {
+    for (const reason of ['no-route', 'route-closed'] as const) {
+      const t = new DeliveryTracker()
+      begin(t)
+      t.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason })
+      expect(t.settle('drained')).toEqual({
+        id: 'me-u1',
+        source: 'こんにちは',
+        text: `First sentence. Second sentence.${DELIVERY_NOTE_UNDELIVERED}`
+      })
+      expect(t.takeTerminalPublication()?.outcome).toMatchObject({ kind: 'undelivered', reason })
+    }
+  })
+
   it('C9 negative control: 背圧の無い発話の再生完了は完了のまま(補正しない)', () => {
     const t = new DeliveryTracker()
     begin(t)

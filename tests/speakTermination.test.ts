@@ -274,3 +274,55 @@ describe('S-A6/R7(2026-09-10 OWNER承認): Boost の逐次通訳でも拒否応�
     expect(recorded?.[5]).toMatchObject({ kind: 'failed' })
   }, 12_000)
 })
+
+describe('C3/S66-2(監査 2026-09-24): Realtime の逐次通訳が失敗・空応答で終わっても、原文と理由を残して自動送話しない', () => {
+  it('録音中の error は原文を捨てず、再試行できる失敗(adapter-failed)として記録する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onSpoken, playbackPlayers } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sessions).toHaveLength(1))
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sessions[0].emit({ kind: 'inputTranscript', delta: '原文を残す' })
+    sessions[0].emit({ kind: 'error', message: 'socket hang up' })
+
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } })
+    expect(playbackPlayers.flatMap((player) => player.written)).toHaveLength(0)
+    const recorded = onSpoken.mock.calls.at(-1)
+    expect(recorded?.slice(1, 3)).toEqual(['原文を残す', ''])
+    expect(recorded?.[5]).toEqual({ kind: 'failed', retryable: true, reason: 'adapter-failed' })
+  })
+
+  it('原文も訳音声も無い error は記録を作らない(声になっていない)', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onSpoken } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sessions).toHaveLength(1))
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sessions[0].emit({ kind: 'error', message: 'socket hang up' })
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+    expect(onSpoken).not.toHaveBeenCalled()
+  })
+
+  it('訳が空のまま確定したら、原文を訳の欄へ入れず、失敗(invalid-output)として記録する', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onSpoken, onMessage, playbackPlayers } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sessions).toHaveLength(1))
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sessions[0].emit({ kind: 'inputTranscript', delta: '訳が返らない発話' })
+
+    controller.onHotkeyTap() // 確定
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'), { timeout: 8_000 })
+
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } })
+    expect(playbackPlayers.flatMap((player) => player.written)).toHaveLength(0)
+    const recorded = onSpoken.mock.calls.at(-1)
+    expect(recorded?.slice(1, 3)).toEqual(['訳が返らない発話', ''])
+    expect(recorded?.[5]).toEqual({ kind: 'failed', retryable: true, reason: 'invalid-output' })
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('送話しませんでした'))
+  }, 12_000)
+})

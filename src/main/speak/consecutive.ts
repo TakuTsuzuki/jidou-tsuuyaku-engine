@@ -356,7 +356,13 @@ export class ConsecutiveInterpreter {
             }
             break
           case 'error':
-            this.deps.onMessage?.(`リアルタイム通訳エラー: ${ev.message}`)
+            // C3(監査 2026-09-24): 相手へまだ何も流れていなければ、原文を再試行できる失敗として残す。
+            // 流れた後の失敗は cancel 側の flushInterruptedUtterance が途中までの訳を記録する
+            if (!this.rtAudioSentToPlayer && this.recordRealtimeFailure(scope, new Error(ev.message))) {
+              this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
+            } else {
+              this.deps.onMessage?.(`リアルタイム通訳エラー: ${ev.message}`)
+            }
             this.deps.cancel('failed')
             break
         }
@@ -411,6 +417,15 @@ export class ConsecutiveInterpreter {
 
     const source = this.rtSource.trim()
     const spoken = this.rtSpoken.trim()
+    if (source && !spoken && !this.rtAudioSentToPlayer) {
+      // C3(監査 2026-09-24): 訳が返らなかった。原文を訳の欄へ入れて「話した」ことにしない
+      this.recordRealtimeFailure(scope, new Error('translation-invalid-output'))
+      this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
+      if (!this.commit(scope, 'route', 'empty')) return
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      this.finish(scope)
+      return
+    }
     const pair = finalizeTranscriptPair(source, spoken)
     if (pair) {
       if (!this.commit(scope, 'log', 'prepare')) return
@@ -451,14 +466,19 @@ export class ConsecutiveInterpreter {
     rt.close()
     this.rtPending = []
     this.deps.endStreamPlayback(true)
-    const source = this.rtSource.trim()
-    if (source && this.commit(scope, 'log', 'translation-failed')) {
-      this.rtEmitted = true
-      this.deps.onSpoken?.(`me-u${++this.utterSeq}`, source, '', classifyTranslationFailure(new Error('translation-invalid-output')))
-    }
+    this.recordRealtimeFailure(scope, new Error('translation-invalid-output'))
     this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
     this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
     this.finish(scope)
+  }
+
+  /** 原文を訳の無い失敗(再試行可)として1回だけ記録する。原文が無ければ何も残さない */
+  private recordRealtimeFailure(scope: UtteranceScope, error: Error): boolean {
+    const source = this.rtSource.trim()
+    if (this.rtEmitted || !source || !this.commit(scope, 'log', 'translation-failed')) return false
+    this.rtEmitted = true
+    this.deps.onSpoken?.(`me-u${++this.utterSeq}`, source, '', classifyTranslationFailure(error))
+    return true
   }
 
   async stopAndTranslate(): Promise<void> {

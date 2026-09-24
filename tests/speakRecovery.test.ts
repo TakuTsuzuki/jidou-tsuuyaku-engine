@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pcm16ToWav } from '@shared/wav'
 import { AiAudioRecorder } from '../src/main/speak/aiAudio'
 import { config } from '../src/main/config'
+import { DELIVERY_NOTE_UNDELIVERED } from '@shared/speakDelivery'
 
 // Provider choice tests use controlled local readiness, never this Mac's XPC/assets.
 vi.mock('../src/main/pipeline/stt/appleSpeech', async (importOriginal) => ({
@@ -144,6 +145,22 @@ describe('S8-5/R10: TTS結果が空でもspeakingに固着しない', () => {
     expect(controller.getState()).toMatchObject({ phase: 'idle', terminal: {
       kind: 'playback', outcome: { kind: 'undelivered', reason: 'route-closed' }
     } })
+  })
+
+  it('C7(監査 2026-09-24): 相手へ1バイトも流れなかった発話は、完了通知の経路で決着しても本文に未送出の注記を付ける', async () => {
+    resetTtsMock(Buffer.from('fake-wav-bytes')) // WAVヘッダなし=route-closed
+    const { controller, onSpoken } = makeSpeakController()
+
+    await controller.commitText('こんにちは')
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+
+    // 最初の記録(再生キューへ入れた全文)を、同じidで未送出の注記付きへ補正する
+    const [first] = onSpoken.mock.calls
+    const recorded = onSpoken.mock.calls.at(-1)
+    expect(onSpoken.mock.calls.length).toBeGreaterThan(1)
+    expect(recorded?.[0]).toBe(first[0])
+    expect(recorded?.[2]).toBe(`${first[2]}${DELIVERY_NOTE_UNDELIVERED}`)
+    expect(recorded?.[4]).toMatchObject({ kind: 'undelivered', reason: 'route-closed' })
   })
 
   it('S19-2: 一括WAVの送出時刻から再生尺までをAI送出区間に記録する', async () => {
