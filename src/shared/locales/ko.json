@@ -1016,8 +1016,8 @@
   "End": "종료",
   "The meeting seems to have ended and a different conversation is being captured.": "회의가 끝나고 다른 대화가 기록되고 있는 것 같습니다.",
   "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "복구가 오래 걸려 오디오 일부를 받아쓰지 못했습니다. 회의는 계속 진행 중입니다.",
-  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "동시통역의 마이크 입력을 다시 시작할 수 없어 동시통역을 중지했습니다. 지금은 상대에게 본인 목소리가 전달됩니다.",
-  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "동시통역 연결을 복구할 수 없어 동시통역을 중지했습니다. 지금은 상대에게 본인 목소리가 전달됩니다.",
+  "Simultaneous interpretation stopped because microphone capture could not resume.": "동시통역의 마이크 입력을 다시 시작할 수 없어 동시통역을 중지했습니다.",
+  "Simultaneous interpretation stopped because the connection could not be restored.": "동시통역 연결을 복구할 수 없어 동시통역을 중지했습니다.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "동시통역 연결이 끊겨 다시 연결하는 중입니다. 이 동안의 발화는 통역되지 않습니다.",
   "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "번역에 실패하여 전송하지 않았습니다. 발언 기록에서 번역을 다시 시도할 수 있습니다."
 }

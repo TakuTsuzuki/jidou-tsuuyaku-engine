@@ -1016,8 +1016,8 @@
   "End": "Kết thúc",
   "The meeting seems to have ended and a different conversation is being captured.": "Có vẻ cuộc họp đã kết thúc và một cuộc trò chuyện khác đang được ghi lại.",
   "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "Quá trình khôi phục mất quá nhiều thời gian nên một phần âm thanh không thể chuyển thành văn bản. Cuộc họp vẫn tiếp tục.",
-  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "Đã dừng phiên dịch song song vì không thể tiếp tục thu micrô. Bây giờ người kia đang nghe giọng thật của bạn.",
-  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "Đã dừng phiên dịch song song vì không thể khôi phục kết nối. Bây giờ người kia đang nghe giọng thật của bạn.",
+  "Simultaneous interpretation stopped because microphone capture could not resume.": "Đã dừng phiên dịch song song vì không thể tiếp tục thu micrô.",
+  "Simultaneous interpretation stopped because the connection could not be restored.": "Đã dừng phiên dịch song song vì không thể khôi phục kết nối.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "Kết nối phiên dịch song song đã bị ngắt và đang kết nối lại. Lời nói trong thời gian này sẽ không được phiên dịch.",
   "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "Dịch không thành công nên không có gì được gửi. Bạn có thể thử dịch lại từ bản ghi."
 }

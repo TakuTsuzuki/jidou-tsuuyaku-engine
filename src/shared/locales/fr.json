@@ -1016,8 +1016,8 @@
   "End": "Terminer",
   "The meeting seems to have ended and a different conversation is being captured.": "La réunion semble terminée et une autre conversation est en cours de capture.",
   "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "La reprise a pris trop de temps : une partie de l’audio n’a pas pu être transcrite. La réunion continue.",
-  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "L’interprétation simultanée s’est arrêtée, car la capture du micro n’a pas pu reprendre. Votre voix naturelle est maintenant transmise à l’autre partie.",
-  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "L’interprétation simultanée s’est arrêtée, car la connexion n’a pas pu être rétablie. Votre voix naturelle est maintenant transmise à l’autre partie.",
+  "Simultaneous interpretation stopped because microphone capture could not resume.": "L’interprétation simultanée s’est arrêtée, car la capture du micro n’a pas pu reprendre.",
+  "Simultaneous interpretation stopped because the connection could not be restored.": "L’interprétation simultanée s’est arrêtée, car la connexion n’a pas pu être rétablie.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "La connexion de l’interprétation simultanée a été coupée et se reconnecte. Les propos tenus pendant ce temps ne sont pas interprétés.",
   "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "La traduction a échoué, rien n’a donc été envoyé. Vous pouvez relancer la traduction depuis la transcription."
 }

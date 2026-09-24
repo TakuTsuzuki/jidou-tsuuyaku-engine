@@ -95,7 +95,7 @@ export class LiveInterpreter {
       onError: (message) => this.deps.onMessage?.(`同時通訳マイク: ${message}`),
       onInputLost: () => this.reportLiveLost(
         'live-input-lost',
-        '⚠ 同時通訳のマイク取り込みを再開できないため、同時通訳を停止しました(いまは生声が相手に届いています)'
+        '⚠ 同時通訳のマイク取り込みを再開できないため、同時通訳を停止しました'
       )
     })
     this.transcriptAgent = new TranscriptAgent({

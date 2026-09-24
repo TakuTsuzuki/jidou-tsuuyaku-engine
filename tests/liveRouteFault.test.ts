@@ -38,18 +38,23 @@ describe('AP-114 同時通訳中の経路 fault は live を停止する', () =>
     vi.clearAllMocks()
   })
 
-  it('external_drift で live を閉じ、生声が届いていることを知らせる', async () => {
+  it('Astra V5: external_driftでliveを閉じ、復元前に生声の送達を断定しない', async () => {
     const { controller, onMessage } = makeSpeakController()
     await controller.startLive('simul')
     expect(controller.phaseNow()).toBe('live')
 
+    let restore!: () => void
+    routeOff.mockImplementation(() => new Promise<void>(resolve => { restore = resolve }))
     publishRouteView({ kind: 'fault', reason: 'audio_route_external_drift' })
 
-    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
     expect(simulSessions[0].closed).toBe(true)
     expect(routeOff).toHaveBeenCalled()
     const messages = onMessage.mock.calls.map(([message]) => String(message))
-    expect(messages.some((message) => message.includes('同時通訳を停止') && message.includes('生声'))).toBe(true)
+    expect(messages.some((message) => message.includes('同時通訳を停止'))).toBe(true)
+    expect(messages.join(' ')).not.toContain('生声が相手に届いています')
+    restore()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
     expect(messages).not.toContain('同時通訳OFF: 生声のみに戻しました')
   })
 

@@ -289,7 +289,7 @@ export class SpeakController {
         this.lastRouteFault = view.reason
         this.handleLiveLost(
           view.reason,
-          `⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}。同時通訳を停止しました(いまは生声が相手に届いています)`
+          `⚠ 通訳の音声経路: ${routeFaultMessage(view.reason)}。同時通訳を停止しました`
         )
         return
       }

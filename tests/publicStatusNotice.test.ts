@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { UI_LANGUAGES } from '../src/shared/uiLanguage'
+import type { UiLanguage } from '../src/shared/types'
+import { UI_LANGUAGES, UI_MESSAGES } from '../src/shared/uiLanguage'
 import { operationalNoticeText } from '../src/shared/uiMessages'
 import { toPublicStatusNotice } from '../src/main/publicStatusNotice'
 
@@ -56,5 +57,17 @@ describe('renderer-facing operational notice boundary', () => {
     const result = toPublicStatusNotice(raw, 456)
     expect(result).toMatchObject({ code: 'meeting', severity: 'success', messageId: 'minutes-saved' })
     expect(JSON.stringify(result)).not.toContain('/Users/')
+  })
+})
+
+
+describe('Astra V5: 喪失理由の全UI言語は復元成功を含めない', () => {
+  it.each(['ja', 'en', ...Object.keys(UI_MESSAGES)] as UiLanguage[])('%s: 入力/接続喪失の停止理由だけを伝える', (language) => {
+    for (const id of ['simultaneous-input-lost', 'simultaneous-connection-lost'] as const) {
+      const text = operationalNoticeText(id, language)
+      expect(text).not.toMatch(/生声|natural voice|原声|본인 목소리|voz natural|voix naturelle|natürliche Stimme|voz natural|असली आवाज़|suara asli|giọng thật|صوتك الطبيعي/i)
+      expect(text.length).toBeGreaterThan(10)
+      if (language !== 'en') expect(text).not.toBe(operationalNoticeText(id, 'en'))
+    }
   })
 })

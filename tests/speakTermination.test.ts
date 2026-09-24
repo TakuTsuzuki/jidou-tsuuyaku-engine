@@ -30,6 +30,8 @@ import { resetTtsMock } from './helpers/ttsMock'
 import { resetSettingsMock } from './helpers/settingsMock'
 import { lastVoiceAgentOptions, resetVoiceAgentMock, voiceAgentStarts } from './helpers/voiceAgentMock'
 import { cleanupSpeakControllers, makeSpeakController } from './helpers/speakController'
+import { toPublicStatusNotice } from '../src/main/publicStatusNotice'
+import { operationalNoticeText } from '../src/shared/uiMessages'
 import { SpeakPlayback } from '../src/main/speak/playback'
 import type { NinjaMicWriterDiagnosticsV1 } from '../src/main/audio/NinjaMicWriterDiagnostics'
 
@@ -418,5 +420,30 @@ describe('Astra V4/S14-2: liveの受領数で再生停滞を隠さない', () =>
       expect(playbackPlayers).toHaveLength(2)
       expect(playbackPlayers[1].written.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('Astra V5: 復元待ち・復元失敗を生声の復元成功と通知しない', () => {
+  it('入力喪失通知は復元promiseの保留中もreject後も成功を断定しない', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onMessage } = makeSpeakController()
+    expect(await controller.startLive()).toBe(true)
+    let rejectRestore!: (error: Error) => void
+    routeOff.mockImplementation(() => new Promise<void>((_, reject) => { rejectRestore = reject }))
+    onMessage.mockClear()
+    lastVoiceAgentOptions()?.onInputLost?.('input lost')
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
+    const notices = () => onMessage.mock.calls.map(([raw]) => {
+      const notice = toPublicStatusNotice(raw)
+      return notice ? operationalNoticeText(notice.messageId, 'ja') : raw
+    })
+    expect(notices().join(' ')).toContain('マイク取り込みを再開できない')
+    expect(notices().join(' ')).not.toContain('生声が相手に届いています')
+    expect(onMessage.mock.calls.flat().join(' ')).not.toContain('生声が相手に届いています')
+    rejectRestore(new Error('restore failed'))
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('同時通訳の停止に失敗')))
+    expect(notices().join(' ')).not.toContain('生声が相手に届いています')
+    expect(notices().join(' ')).not.toContain('生声に戻しました')
   })
 })
