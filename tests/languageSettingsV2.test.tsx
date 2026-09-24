@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +10,8 @@ import {
   LanguagePreferencesProvider,
   useLanguagePreferences
 } from '../src/renderer/src/language/LanguagePreferencesProvider'
+import { localProcessing } from '@shared/processingState'
+import { HeaderBar } from '../src/renderer/src/components/HeaderBar'
 import { HeaderLanguageControls } from '../src/renderer/src/components/language/HeaderLanguageControls'
 import { SettingsLanguageEditor } from '../src/renderer/src/components/language/SettingsLanguageEditor'
 import { LanguagePreferenceNotices } from '../src/renderer/src/components/language/LanguagePreferenceNotices'
@@ -266,7 +266,7 @@ describe('Language Settings V2 Phase 5 UI', () => {
     expect(screen.queryByText(/会議開始時の機能|おすすめ|地域|ステップ|次へ|設定を完了/u)).toBeNull()
   })
 
-  it('shows read error in the cockpit and keeps each nonmodal notice singular', async () => {
+  it('Astra V7: read_errorでも実HeaderBarの開始を押せて、通知は重複しない', async () => {
     const current = snapshot({
       hydration: 'read_error',
       issue: 'migration_review_required',
@@ -275,8 +275,18 @@ describe('Language Settings V2 Phase 5 UI', () => {
     const cockpit = installCockpit(current)
     let resolveSnapshot!: (value: { ok: true; snapshot: LanguagePreferencesSnapshot }) => void
     vi.mocked(window.cockpit!.languagePreferencesSnapshot).mockImplementationOnce(() => new Promise(resolve => { resolveSnapshot = resolve }))
+    const onToggleListen = vi.fn()
+    const user = userEvent.setup()
     const view = render(
       <LanguagePreferencesProvider>
+        <HeaderBar
+          status={{ listening: false, sttEngine: 'test', sttReady: true, translatorReady: false, processingState: localProcessing({ kind: 'checking' }) }}
+          ticketLabel={null} speakPhase="idle" sidebarVisible rightVisible
+          onToggleSidebar={vi.fn()} onToggleRight={vi.fn()} onOpenMenu={vi.fn()}
+          onToggleListen={onToggleListen} onNewNote={vi.fn()} onTogglePerformance={vi.fn()}
+          onToggleSimultaneous={vi.fn()} onOpenIssue={vi.fn()} onOpenSettings={vi.fn()}
+          onOpenBilling={vi.fn()} billingBadge={{ label: '料金', accessibleName: '料金', tone: 'neutral' }}
+        />
         <LanguagePreferenceNotices />
       </LanguagePreferencesProvider>
     )
@@ -290,12 +300,11 @@ describe('Language Settings V2 Phase 5 UI', () => {
       'read-error'
     )
     expect(await screen.findByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')).toBeTruthy()
-    // L1: 言語設定の読込失敗でも開始は止めない。監査 2026-09-24(B4): 旧検査はテストが自前で描いた
-    // <button> を見ていた。本物のヘッダーの開始ボタンが言語の状態で無効化されない構造を確かめる
-    const header = readFileSync(join(process.cwd(), 'src/renderer/src/components/HeaderBar.tsx'), 'utf8')
-    const startButton = header.slice(header.indexOf('className={`listen-toggle'), header.indexOf("t('● 開始', '● Start')"))
-    expect(startButton).toContain('onClick={onToggleListen}')
-    expect(startButton).not.toMatch(/disabled/u)
+    // 実DOMで無効化を検出し、clickがcallbackへ届くところまで検査する。
+    const startButton = screen.getByRole('button', { name: '● 開始' })
+    expect(startButton).toBeEnabled()
+    await user.click(startButton)
+    expect(onToggleListen).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog', { name: /言語/u })).toBeNull()
     cockpit.push(current)
     cockpit.push(current)

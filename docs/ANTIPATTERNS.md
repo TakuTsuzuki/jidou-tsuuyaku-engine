@@ -3287,3 +3287,11 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **症状・原因**(2026-09-24 Astra V6): `requestOff → stopping → stopLive失敗 → throw` により終端公開へ到達しなかった。
 - **対処**: 停止/Listen復帰の結果を回収後、所有が有効ならoffを公開してから元の例外を返す。offは通訳の意図と動作の停止であり、既定入力の復元成功を意味しない。
 - **同性質の箇所・前提**: Personal(降格不要)/Commercial(降格あり)、利用者OFF/障害による静かな停止で共通処理を使う。会議・意図の世代を失った旧停止はoffを上書きしない。`meetingProcessingMode.test.ts`で双方の終端と世代guardを確認。
+
+## AP-123
+
+### ボタンの属性を文字列の一部分だけで検査し、disabledを見落とした
+
+- **症状・原因**(2026-09-24 Astra V7): `className`以降だけを読む検査は、その前へ追加されたdisabled属性を見なかった。callbackの記述があってもクリック可能とは限らない。
+- **対処**: read_errorの実LanguagePreferencesProvider内で本物のHeaderBarを描画し、有効性とクリックによるonToggleListen呼出しを検査する。disabled追加/callback無効化でそれぞれ失敗する。
+- **同性質の箇所・前提**: この開始ボタンの静的検査を置換し、既存headerPerformanceModeの実DOM検査と揃える。製品コードの挙動変更はない。JS DOMによるUI検査であり実Electronの証拠ではない。
