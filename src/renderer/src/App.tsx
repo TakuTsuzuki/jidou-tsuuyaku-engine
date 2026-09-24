@@ -70,7 +70,7 @@ import type {
 import { parseMoneySnapshot } from './billing/types'
 import { billingModeForSpeakPhase, quotaBadgePresentation } from './billing/format'
 import { resolveResponsivePanels, type CompactPanel } from './responsiveLayout'
-import { boostSelected, effectiveProcessingMode, type BoostAction } from '@shared/processingState'
+import { boostSelected, effectiveProcessingMode, simultaneousMenuState, type BoostAction } from '@shared/processingState'
 import {
   LIVE_MINUTES_DEFAULT_DETAIL,
   isMinutesDetail,
@@ -1128,9 +1128,10 @@ function AppContent(): React.JSX.Element {
   const openOverflowMenu = useCallback(() => {
     const listening = status?.listening ?? false
     const recording = status?.recordingEnabled ?? false
-    const live = speakState.phase === 'live'
-    const liveAvailable = listening && status?.processingState.kind === 'boost_active'
-    const liveRequiresBoost = listening && !live && !liveAvailable
+    // D-4/CORE-7: ヘッダーのスイッチと同じ selector(開始ゲート込み)から導く
+    const { live, liveAvailable, liveRequiresBoost } = status
+      ? simultaneousMenuState(status.processingState, status.simultaneousGuard, { listening, live: speakState.phase === 'live' })
+      : { live: false, liveAvailable: false, liveRequiresBoost: false }
     void window.cockpit?.headerMenu?.({
       hasTranscript,
       exporting,

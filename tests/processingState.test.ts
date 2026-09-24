@@ -11,6 +11,7 @@ import {
   localProcessing,
   meetingScope,
   processingPresentation,
+  simultaneousMenuState,
   type MeetingProcessingState
 } from '../src/shared/processingState'
 
@@ -143,5 +144,34 @@ describe('AP-103: 同時通訳スイッチの有効表示は開始ゲートと�
     expect(view.simultaneousEnabled).toBe(false)
     expect(view.simultaneousGuardAction).toBe('select_other_language')
     expect(view.simultaneousReason).toContain('相手の言語と自分の言語が同じ')
+  })
+})
+
+describe('D-4/CORE-7: オーバーフローメニューの同時通訳もヘッダーと同じ selector から導く', () => {
+  const active: MeetingProcessingState = {
+    kind: 'boost_active', scope: { generation: 3, meetingId: 'm' }, meeting: 'active',
+    lanes: { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'cloud' },
+    simultaneous: 'off', intentId: 'i', allowance: { remainingSeconds: null }
+  } as MeetingProcessingState
+
+  it('開始ゲートが拒否する間は、ヘッダーのスイッチと同じくメニューも押せず、Boost 導線へも誘導しない', () => {
+    const guard = { available: false as const, reason: 'other_language_missing' as const, action: 'select_other_language' as const }
+    expect(processingPresentation(active, 'ja', guard).simultaneousEnabled).toBe(false)
+    expect(simultaneousMenuState(active, guard, { listening: true, live: false }))
+      .toEqual({ live: false, liveAvailable: false, liveRequiresBoost: false })
+  })
+
+  it('Boost 選択中でゲートが通れば開始でき、Boost 未選択なら Boost 導線を出す', () => {
+    expect(simultaneousMenuState(active, { available: true }, { listening: true, live: false }))
+      .toEqual({ live: false, liveAvailable: true, liveRequiresBoost: false })
+    expect(simultaneousMenuState(localProcessing({ kind: 'checking' }), undefined, { listening: true, live: false }))
+      .toEqual({ live: false, liveAvailable: false, liveRequiresBoost: true })
+  })
+
+  it('会議外は何もできず、live 中は停止だけ', () => {
+    expect(simultaneousMenuState(active, { available: true }, { listening: false, live: false }))
+      .toEqual({ live: false, liveAvailable: false, liveRequiresBoost: false })
+    expect(simultaneousMenuState(active, { available: true }, { listening: true, live: true }))
+      .toEqual({ live: true, liveAvailable: true, liveRequiresBoost: false })
   })
 })

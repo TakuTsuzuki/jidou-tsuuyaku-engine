@@ -401,6 +401,25 @@ export function processingPresentation(
   }
 }
 
+/**
+ * D-4/CORE-7: オーバーフローメニューの「同時通訳」項目。ヘッダーのスイッチと同じ selector(processingPresentation)から導く。
+ * - liveAvailable: いま開始できる(Boost 選択中かつ開始ゲートを通る)
+ * - liveRequiresBoost: Boost が未選択で、項目は Boost の入場導線を開く(ゲートの拒否を Boost 導線へすり替えない)
+ */
+export function simultaneousMenuState(
+  state: MeetingProcessingState,
+  guard: TranslationFeatureAvailability | undefined,
+  context: { readonly listening: boolean; readonly live: boolean }
+): { live: boolean; liveAvailable: boolean; liveRequiresBoost: boolean } {
+  const view = processingPresentation(state, 'ja', guard)
+  const liveAvailable = context.listening && (context.live || (view.simultaneousVisible && view.simultaneousEnabled))
+  return {
+    live: context.live,
+    liveAvailable,
+    liveRequiresBoost: context.listening && !context.live && !view.simultaneousVisible
+  }
+}
+
 function processingPresentationWithoutGuard(
   state: MeetingProcessingState,
   language: Language = 'ja'
