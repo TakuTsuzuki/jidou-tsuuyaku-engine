@@ -29,7 +29,7 @@ describe('S16-3 sentenceEnd: 文末記号の単一定義', () => {
     const consumers = [
       'src/shared/simul/sentenceChunk.ts',
       'src/main/pipeline/simul/IncrementalTranslator.ts',
-      'src/shared/contextDigest.ts'
+      'src/main/pipeline/context/contextDigest.ts'
     ]
 
     for (const path of consumers) {

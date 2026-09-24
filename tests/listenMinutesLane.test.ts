@@ -88,7 +88,7 @@ describe('S30-13/S13-1: 議事録LLMのレーン固定とスレッド初期化',
     expect(minutesMock.instances).toHaveLength(1)
     expect(minutesMock.instances[0].llm).toBe(minutesLlm)
 
-    pipeline.resetThread('next-thread')
+    await pipeline.resetThread('next-thread')
 
     expect(minutesMock.instances).toHaveLength(2)
     expect(minutesMock.instances[1].llm).toBe(minutesLlm)
@@ -115,7 +115,7 @@ describe('S30-13/S13-1: 議事録LLMのレーン固定とスレッド初期化',
     await flush()
     expect(getLlm).toHaveBeenCalledWith('live-minutes', true)
 
-    expect(() => pipeline.resetThread('while-refreshing')).not.toThrow()
+    await expect(pipeline.resetThread('while-refreshing')).resolves.toBeUndefined()
     expect(minutesMock.instances).toHaveLength(1)
 
     resolveMinutes(null)
@@ -131,7 +131,7 @@ describe('S30-13/S13-1: 議事録LLMのレーン固定とスレッド初期化',
     await flush()
     minutesMock.instances[0].previous = 'previous meeting state'
 
-    pipeline.resetThread('fresh-thread')
+    await pipeline.resetThread('fresh-thread')
 
     expect(minutesMock.instances).toHaveLength(2)
     expect(minutesMock.instances[1]).not.toBe(minutesMock.instances[0])
