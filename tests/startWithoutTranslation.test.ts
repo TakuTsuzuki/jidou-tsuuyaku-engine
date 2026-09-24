@@ -161,6 +161,36 @@ describe('LF-14 Start core: STTは録音の必須gateではない', () => {
     }
   )
 
+  it('L2/CORE-2(監査 2026-09-24): 相手chのtapはBoostのsettle(afterCapture)を待たずに起動し、開始はsettle後に返る', async () => {
+    const order: string[] = []
+    let settle!: () => void
+    const settled = new Promise<void>((resolve) => { settle = resolve })
+    let resolved = false
+    let listening = false
+    const starting = startRecordingCore(coreInput, {
+      currentStatus: () => status(listening),
+      ensurePermission: vi.fn().mockResolvedValue(true),
+      prepareMeeting: vi.fn(),
+      startListen: vi.fn(async () => { order.push('listen'); listening = true; return status(true) }),
+      startTap: vi.fn(async () => { order.push('tap'); return { ok: true as const, changed: true } }),
+      afterCapture: vi.fn(async () => { order.push('settle-wait'); await settled }),
+      announceTapFailure: vi.fn(),
+      rollback: vi.fn()
+    }).then((result) => { resolved = true; return result })
+    await vi.waitFor(() => expect(order).toEqual(['listen', 'tap', 'settle-wait']))
+    expect(resolved).toBe(false)
+    settle()
+    await expect(starting).resolves.toMatchObject({ listening: true })
+  })
+
+  it('L2: 本番のStartはBoostのsettleをtap起動より前に待たない', () => {
+    const source = readFileSync(join(process.cwd(), 'src/main/runtime/AudioRuntime.ts'), 'utf8')
+    const startListen = source.slice(source.indexOf('      startListen: async () => {'), source.indexOf('      startTap: async () => {'))
+    expect(startListen).toContain('meetingStartedForBoost()')
+    expect(startListen).not.toMatch(/await meetingStartedForBoost\(\)/u)
+    expect(source).toMatch(/afterCapture: \(\) => boostMeetingStart/u)
+  })
+
   it('listening中の再Startはproduction owner内でno-op', async () => {
     const ensurePermission = vi.fn()
     const result = await startRecordingCore(coreInput, {

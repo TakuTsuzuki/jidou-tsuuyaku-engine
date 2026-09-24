@@ -693,6 +693,8 @@ export const startListening = async (): Promise<unknown> => {
     )
     return meetingRuntime.start(async ({ activate, canCommit, stop }) => {
       if (standaloneSpeechTransition) throw new Error('speech-record-transition-pending')
+      // L2: Boost の入場確認〜session 確立の settle(最大30秒)は取込の起動後に待つ
+      let boostMeetingStart: Promise<void> = Promise.resolve()
       standaloneSpeechTransition = true
       try {
       await stopStandaloneSpeech()
@@ -768,14 +770,17 @@ export const startListening = async (): Promise<unknown> => {
           return listen.getStatus()
         }
         // 会議開始の事実。Boost 選択済みなら調停が fresh な入場確認→provider 切替→session 確立→boost_active を導く
-        // (root 状態モデル §8 MEETING_STARTED / ENTRY_RECHECK_READY / SESSION_READY)。
-        await meetingStartedForBoost()
+        // (root 状態モデル §8 MEETING_STARTED / ENTRY_RECHECK_READY / SESSION_READY)。事実は即時に渡し、
+        // settle は tap 起動後(afterCapture)に待つ(監査 L2: 旧実装は待つ間 相手ch を取り込まなかった=CORE-2)
+        boostMeetingStart = meetingStartedForBoost()
+        boostMeetingStart.catch(() => undefined)
         return listen.getStatus()
       },
       startTap: async () => {
         const result = await listenTapLifecycle?.start()
         return result ?? { ok: false, reason: 'tap_start_failed' }
       },
+      afterCapture: () => boostMeetingStart,
       announceTapFailure: () => listen.announceMessage(
         '会議音声の取得を開始できませんでした。システムオーディオ録音の許可を確認して再度開始してください'
       ),
