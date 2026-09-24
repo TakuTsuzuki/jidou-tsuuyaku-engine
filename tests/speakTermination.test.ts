@@ -206,3 +206,28 @@ describe('S-A4/R7/S33-4b: 再生の準備中に届いた終了要求で、受け
     expect(terminal).not.toContain('undelivered')
   })
 })
+
+describe('G-2: 1発話・1異常ごとに戻すべき状態を持ち越さない', () => {
+  it('長押しの発話が終わった後、タップで始めた録音は無関係な「離す」操作で確定しない', async () => {
+    const { controller } = makeSpeakController()
+    controller.onPointerHoldStart()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    controller.onPointerHoldEnd()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'), { timeout: 5_000 })
+
+    controller.onHotkeyTap() // タップ(トグル)で録音開始
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    controller.onPointerHoldEnd() // 押していない通訳ボタンの pointerup
+    expect(controller.phaseNow()).toBe('recording')
+  }, 10_000)
+
+  it('経路の異常は、いったん復旧した後に同じ理由で再発したらもう一度知らせる', async () => {
+    const { controller, onMessage } = makeSpeakController()
+    void controller
+    const { publishRouteView } = await import('./helpers/routeMock')
+    publishRouteView({ kind: 'fault', reason: 'external_drift' })
+    publishRouteView({ kind: 'idle', inputUID: 'built-in' })
+    publishRouteView({ kind: 'fault', reason: 'external_drift' })
+    expect(onMessage.mock.calls.filter(([m]) => String(m).includes('通訳の音声経路'))).toHaveLength(2)
+  })
+})

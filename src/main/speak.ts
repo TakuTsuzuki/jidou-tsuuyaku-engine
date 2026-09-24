@@ -277,7 +277,11 @@ export class SpeakController {
     })
     // 経路の異常は購読 1 箇所で可視化する(通知を呼び出し箇所ごとに増やさない)
     this.unsubscribeRoute = this.route.subscribe((view) => {
-      if (view.kind !== 'fault') return
+      if (view.kind !== 'fault') {
+        // 復旧した(idle/active)ら通知の抑制を解く。解かないと同じ理由の再発が二度と知らされない
+        if (view.kind === 'idle' || view.kind === 'active') this.lastRouteFault = null
+        return
+      }
       // AP-114: 同時通訳は仮想マイクが安全境界そのもの。成立後に経路を失ったら(外部奪取の予算切れ・
       // リース喪失等)live を ON のまま残さない。残すと生声が相手へ届いているのに「AI訳を送出中」に見える
       if (this.phaseNow() === 'live') {
@@ -1157,6 +1161,8 @@ export class SpeakController {
       this.utterStartedWallMs = null
       this.utterEndedWallMs = null
       this.aiAudio.discardUtterance()
+      // 長押しは1発話の押し方。次の発話(タップ開始など)へ持ち越すと、無関係な「離す」で確定・取消が起きる
+      this.holdMode = false
     }
     if (s.phase === 'idle') this.live.clearReconnect()
     if (s.phase !== 'live') this.live.stopContextRefresh()
