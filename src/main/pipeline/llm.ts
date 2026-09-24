@@ -49,8 +49,10 @@ export interface ManagedCloudLlmProvider {
 const cachedByLane = new Map<LlmLane, Llm | null>()
 let detectGeneration = 0
 let managedCloudLlmProvider: ManagedCloudLlmProvider | null = null
+// S61: 起動時の実効モードは常に端末内(Boost は会議単位の意図)。boot 前に読まれても cloud に倒れない
+// (監査 2026-09-24 D-5: 旧既定は cloud で、BillingRuntime の boot が local へ上書きするまでの間だけ食い違っていた)
 let processingMode: ProcessingMode =
-  process.env.JIDO_PROCESSING_MODE === 'local' ? 'local' : 'cloud'
+  process.env.JIDO_PROCESSING_MODE === 'cloud' ? 'cloud' : 'local'
 
 export type LlmPlan = 'openai' | 'apple-fm'
 
