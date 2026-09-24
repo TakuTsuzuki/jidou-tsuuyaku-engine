@@ -15,8 +15,8 @@ const MANAGED_MINUTES_LANE_SET = new Set<LlmLane>(MANAGED_MINUTES_LANES)
 const COMPLETION_TIMEOUT_MS = 30_000
 
 // Read the current configuration when a managed request is prepared.
-// Pricing policy currently approves Terra as the single normal-path model.
-const commercialMinutesModel = (): string => config.listen.translator.model
+// D-6/CORE-1: Personal と同じ1つの品質モデル(root 料金policy の baseline)。翻訳 model を借りない
+const commercialMinutesModel = (): string => config.llm.qualityModel
 
 export interface ManagedLlmEffectLease {
   isCurrent(): boolean
@@ -180,7 +180,7 @@ export class CommercialManagedLlmProvider implements ManagedCloudLlmProvider {
       }),
       fastModel: commercialMinutesModel(),
       qualityModel: commercialMinutesModel(),
-      label: "Cloud Cloud",
+      label: 'Cloud',
       local: false,
       provider: 'commercial-metered'
     }

@@ -1,3 +1,4 @@
+import { MINUTES_CLOUD_BASELINE_MODEL } from '@shared/minutesModelPolicy'
 import { join } from 'node:path'
 import { PCM_SAMPLE_RATE } from '@shared/pcm'
 import { VIRTUAL_MIC_CANDIDATES } from '@shared/virtualMic'
@@ -410,9 +411,13 @@ export const config = {
   profile: {
     promptMaxTokens: 300
   },
-  /** 議事録・過去会議プロファイル蒸留に使う品質優先モデル */
+  /**
+   * 議事録・過去会議プロファイル蒸留に使う cloud model。Personal(BYOK)と Commercial(relay)で同じ1つの値
+   * (CORE-1: レーン規則は edition で同一、違いは輸送だけ)。値は root 料金policy の modelQualification
+   * (baseline=Terra、Sol は品質gate不合格の証拠なしに通常経路で使わない)を投影した minutesModelPolicy が正本。
+   */
   llm: {
-    qualityModel: 'gpt-5.6-sol'
+    qualityModel: MINUTES_CLOUD_BASELINE_MODEL
   },
   /** TTS(逐次通訳ローカルレーンとSpeakバー直接発話) */
   tts: {
