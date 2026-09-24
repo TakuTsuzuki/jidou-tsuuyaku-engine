@@ -239,6 +239,9 @@ export class BoostReconciler {
         meeting: facts.meeting === 'ending' ? 'idle' : facts.meeting,
         entry: { kind: 'checking' } // 離脱後の入場証拠は引き直す(AP-93)
       }
+      // 引き直しは離脱(外部の合図)の帰結として1回だけ要求する。効果の完了で走る調停は判定を要求しないため、
+      // ここで要求しないと local/checking のまま判定が飛ばず止まる(explore:boost O1、2026-09-24 監査)
+      this.entryRequested = true
       this.sessionEpoch += 1
     }
   }

@@ -122,7 +122,8 @@ for (const p of srcFiles.filter((f) => /src\/main\/boost\//.test(f))) {
     if (!handled.has(action) && !byDefault.has(action)) err(`wiring: BoostAction '${action}' を renderer のどの case も扱っていない(AP-97 ④: ボタンが別の意味の操作へ落ちる)`)
   }
   const header = readFileSync(join(root, 'src/renderer/src/components/HeaderBar.tsx'), 'utf8')
-  if (!/onBoostReasonAction\s*\?\s*onBoostReasonAction\(processing\.boostReason!?\.action\)/.test(header)) {
+  // HeaderBar は processing.boostReason をローカルの boostReason へ受けてから渡す形もとる
+  if (!/onBoostReasonAction\s*\?\s*onBoostReasonAction\((?:processing\.)?boostReason!?\.action\)/.test(header)) {
     err('wiring: HeaderBar の理由ボタンが boostReason.action を onBoostReasonAction へ渡していない(AP-97 ④)')
   }
   if (!/onBoostReasonAction=\{/.test(app)) err('wiring: App.tsx が HeaderBar に onBoostReasonAction を渡していない')
