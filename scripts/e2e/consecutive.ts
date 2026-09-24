@@ -14,12 +14,12 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import type { AppStatus, Lang, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
+import { requireAppleSpeech } from './lib/speechPreflight'
 
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
-const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const monitorBin = join(root, 'vendor/bin/audio-monitor')
 const baseUrl = 'http://127.0.0.1:8299'
 const virtualMic = resolveScriptVirtualMic(root)
@@ -93,7 +93,7 @@ class VmicMeter {
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(modelPath)) throw new Error(`model missing: ${modelPath}`)
+  await requireAppleSpeech([...new Set(COMBOS.flatMap((combo) => [combo.my, combo.meeting]))] as Lang[])
   if (!existsSync(monitorBin)) {
     execFileSync('swiftc', ['-O', join(root, 'scripts/audio-monitor.swift'), '-o', monitorBin], {
       stdio: 'inherit'

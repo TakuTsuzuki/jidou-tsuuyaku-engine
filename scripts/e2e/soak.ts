@@ -7,16 +7,18 @@
  *   me セグメントが生成されることを確認(文言は未知のため件数のみ)
  *
  * usage: tsx scripts/e2e/soak.ts [maxFiles] [secondsPerFile]
+ * 相手言語は JIDO_SOAK_MEETING_LANG(既定 en)。認識は明示 locale だけ(CORE-4。旧 'auto' は撤去済み)
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
+import type { AppStatus, Lang, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
+import { requireAppleSpeech } from './lib/speechPreflight'
 
 const root = resolve(__dirname, '../..')
-const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
+const meetingLang = (process.env.JIDO_SOAK_MEETING_LANG ?? 'en') as Lang
 const playBin = join(root, 'vendor/bin/audio-play')
 const recordingsDir = join(homedir(), 'Library/Application Support/自動通訳くん/recordings')
 const baseUrl = 'http://127.0.0.1:8299'
@@ -42,7 +44,7 @@ let devLog = ''
 const results: CheckResult[] = []
 
 async function main(): Promise<void> {
-  if (!existsSync(modelPath)) throw new Error(`model missing: ${modelPath}`)
+  await requireAppleSpeech([meetingLang, 'ja'])
   if (!existsSync(playBin)) throw new Error(`audio-play missing: ${playBin} (run test:e2e:mic once)`)
   const files = pickRecordings()
   if (files.length === 0) throw new Error(`no usable recordings in ${recordingsDir}`)
@@ -63,7 +65,7 @@ async function main(): Promise<void> {
   dev.stdout?.on('data', collectDevLog)
   dev.stderr?.on('data', collectDevLog)
   await waitForState(60_000)
-  await postJson('/listen-start', { meetingLang: 'auto', myLang: 'ja' })
+  await postJson('/listen-start', { meetingLang, myLang: 'ja' })
   await delay(5_000)
 
   // --- 会議chソーク: リアルタイムペースで注入し、健全性を毎秒確認 ---

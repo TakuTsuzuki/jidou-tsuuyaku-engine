@@ -22,10 +22,10 @@ import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptRealMicLoopback } from '../lib/virtualMic'
+import { requireAppleSpeech } from './lib/speechPreflight'
 
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
-const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const playSrc = join(root, 'scripts/audio-play.swift')
 const playBin = join(root, 'vendor/bin/audio-play')
 const baseUrl = 'http://127.0.0.1:8299'
@@ -44,9 +44,7 @@ let dev: ChildProcess | null = null
 let devLog = ''
 
 async function main(): Promise<void> {
-  if (!existsSync(modelPath)) {
-    throw new Error(`required model is missing: ${modelPath} (run npm run setup:models)`)
-  }
+  await requireAppleSpeech(['en', 'ja'])
   ensurePlayBuilt()
   const wav = generateFixture()
   await assertDebugPortFree()

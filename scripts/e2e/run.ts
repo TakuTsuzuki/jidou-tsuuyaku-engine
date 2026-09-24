@@ -11,13 +11,13 @@ import { config } from '../../src/main/config'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
 import { DevApp, E2E_BASE_URL, startDevApp } from './lib/dev-app'
+import { requireAppleSpeech } from './lib/speechPreflight'
 import { checkName, resolveE2eProfile } from './profile'
 import { budgetReviewFixtures, matchesBudgetReviewFixture } from './translation-fixture'
 
 const execFileAsync = promisify(execFile)
 const root = resolve(__dirname, '../..')
 const fixturesDir = join(root, 'scripts/e2e/fixtures')
-const modelPath = join(root, 'data/models/ggml-large-v3-turbo.bin')
 const audioPlayPath = join(root, 'vendor/bin/audio-play')
 const baseUrl = E2E_BASE_URL
 const virtualMic = resolveScriptVirtualMic(root)
@@ -102,14 +102,12 @@ const results: CheckResult[] = []
 
 async function main(): Promise<void> {
   const offlineProofPassed = await verifyOfflineEgress()
-  console.log('[preflight] checking local models and Apple FM')
-  if (!existsSync(modelPath)) {
-    throw new Error(`required model is missing: ${modelPath} (run npm run setup:models)`)
-  }
+  console.log('[preflight] checking on-device speech assets and Apple FM')
+  // V1/V11 が使う相手言語と自分の言語(en/zh → ja)
+  await requireAppleSpeech(['en', 'zh', 'ja'])
   if (!existsSync(audioPlayPath)) {
     throw new Error(`required helper is missing: ${audioPlayPath}`)
   }
-  console.log(`[preflight] model ✅ ${modelPath}`)
 
   if (profile.kind === 'local') {
     // S30-1: localのLLMはApple Foundation Models。probeで可用性を前提確認する
