@@ -64,10 +64,11 @@ describe('S-A2/R25-4: 停止境界は既定入力の復元失敗を返す(Local 
     await expect(controller.stopForLocalMode()).rejects.toThrow()
   })
 
-  it('stopForMeetingEnd: 復元できなければ reject する', async () => {
-    const { controller } = makeSpeakController()
+  it('stopForMeetingEnd: 会議終了・新しいノートは復元失敗で止めず、経路の異常は利用者へ知らせる', async () => {
+    const { controller, onMessage } = makeSpeakController()
     routeOff.mockRejectedValueOnce(new Error('restore failed'))
-    await expect(controller.stopForMeetingEnd()).rejects.toThrow()
+    await expect(controller.stopForMeetingEnd()).resolves.toBeUndefined()
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('通訳の音声経路'))
   })
 
   it('復元できたなら従来どおり resolve する', async () => {

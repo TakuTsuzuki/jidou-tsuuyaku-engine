@@ -617,7 +617,9 @@ export class SpeakController {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
-        Promise.all([this.disableRecordingPersistence(), this.restoreRouteOrThrow()]).then(() => undefined),
+        // 会議終了・新しいノートは既定入力の復元失敗で止めない。復元責務は Route の journal が保持して再試行し、
+        // 失敗は経路の購読(route.subscribe の fault)が利用者へ通知する。Local 化(Boost OFF)だけが失敗を返す
+        Promise.all([this.disableRecordingPersistence(), this.requestRouteOff()]).then(() => undefined),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('speak-stop-timeout')), maximumMs)
         })
