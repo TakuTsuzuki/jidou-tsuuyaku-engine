@@ -3,6 +3,7 @@ import {
   DeliveryTracker,
   resolveDelivery,
   DELIVERY_NOTE_INTERRUPTED,
+  DELIVERY_NOTE_PARTIAL,
   DELIVERY_NOTE_UNDELIVERED
 } from '@shared/speakDelivery'
 import type { SpeakMarker } from '@shared/playbackPosition'
@@ -135,6 +136,51 @@ describe('S4-6 DeliveryTracker: 発話1件の追跡と決着(一度だけ)', () 
     })
     // barge-in後にwatchdog等が重ねて決着させても二重補正しない
     expect(t.settle('stalled')).toBeNull()
+  })
+
+  it('C9: 途中の背圧で一部を送出できなかった発話は、後の再生完了で「完了」に上書きせず一部未送出として決着する', () => {
+    for (const completion of [
+      { kind: 'playback-completed', playbackGeneration: 1, playedFrames: 48_000, routeProof: 'diagnostics-unavailable' },
+      {
+        kind: 'driver-progress-observed', playbackGeneration: 1, playedFrames: 48_000, ownerClientId: 1, ownerGeneration: 1,
+        ownerProcessId: 1, committedFrameCounterBefore: '0', committedFrameCounterAfter: '48000',
+        committedFramesObserved: '48000', confirmation: 'payload-uncorrelated'
+      }
+    ] as const) {
+      const t = new DeliveryTracker()
+      begin(t)
+      t.notePosition(96_000)
+      t.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+      t.noteTerminal(completion)
+      expect(t.settle('drained')).toEqual({
+        id: 'me-u1',
+        source: 'こんにちは',
+        text: `First sentence. Second sentence.${DELIVERY_NOTE_PARTIAL}`
+      })
+      expect(t.takeTerminalPublication()?.outcome).toEqual({
+        effectKey: 'me-u1', kind: 'undelivered', lastFact: 'playback-completed', reason: 'backpressure'
+      })
+    }
+  })
+
+  it('C9 negative control: 背圧の無い発話の再生完了は完了のまま(補正しない)', () => {
+    const t = new DeliveryTracker()
+    begin(t)
+    t.notePosition(96_000)
+    t.noteTerminal({ kind: 'playback-completed', playbackGeneration: 1, playedFrames: 48_000, routeProof: 'diagnostics-unavailable' })
+    expect(t.settle('drained')).toBeNull()
+    expect(t.takeTerminalPublication()?.outcome.kind).toBe('playback-completed')
+  })
+
+  it('C9: 前の発話の背圧は次の発話へ持ち越さない', () => {
+    const t = new DeliveryTracker()
+    begin(t)
+    t.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+    t.settle('drained')
+    begin(t)
+    t.notePosition(96_000)
+    t.noteTerminal({ kind: 'playback-completed', playbackGeneration: 2, playedFrames: 48_000, routeProof: 'diagnostics-unavailable' })
+    expect(t.settle('drained')).toBeNull()
   })
 
   it('再生位置は単調最大で保持する(プレイヤー世代交代の0リセットで後退しない)', () => {

@@ -5,6 +5,7 @@ import type { NinjaMicWriterDiagnosticsV1 } from '../src/main/audio/NinjaMicWrit
 import type { PlaybackTerminalFact } from '@shared/speechOutcome'
 import type { NinjaMicWriteReceiptV2 } from '../src/main/audio/NinjaMicWriteReceiptV2'
 import type { PcmWriteAdmission } from '../src/main/audio/pcmPlayer'
+import { config } from '../src/main/config'
 import {
   shouldAcceptSpeakChunk,
   SpeakPlayback,
@@ -165,9 +166,33 @@ describe('S33-4b SpeakPlayback: ストリームレーン(realtime/live)', () => 
     expect(h.players[0].written).toHaveLength(3)
   })
 
+  it('C2: 逐次通訳の最長発話(録音上限の1.5倍)ぶんの訳音声が再生より速く届いても、途中を捨てず順序どおり流す', async () => {
+    const h = makeHarness()
+    h.playback.pushStreamChunk(chunk(1))
+    await flush()
+    const player = h.players[0]
+    // 以後はヘルパーのリングが満杯で背圧を返し続ける(生成が再生より速い)
+    let blocked = true
+    const admit = player.write.bind(player)
+    player.write = (frame) => (blocked ? { kind: 'backpressure' as const } : admit(frame))
+    // 上限ちょうど(最後の1秒は背圧解除後に届く)
+    const seconds = Math.ceil((config.speak.phaseTimeoutMs.recording * 1.5) / 1000) - 1
+    for (let i = 0; i < seconds; i++) {
+      expect(h.playback.pushStreamChunk(new Int16Array(24_000).fill(i + 2).buffer).accepted).toBe(true)
+    }
+    expect(h.terminalFacts.filter((fact) => fact.kind === 'undelivered')).toEqual([])
+    expect(h.onMessage).not.toHaveBeenCalled()
+    // 背圧が解けても、onWritableのflushより先に届いたchunkが保留分を追い越さない
+    blocked = false
+    h.playback.pushStreamChunk(new Int16Array(24_000).fill(9_999).buffer)
+    player.handlers.onWritable()
+    const fills = player.written.map((frame) => new Int16Array(frame.buffer, frame.byteOffset, 1)[0])
+    expect(fills).toEqual([1, ...Array.from({ length: seconds }, (_, i) => i + 2), 9_999])
+  })
+
   it('sink解決待ちqueueは有限で、上限超過chunkをeffect0+明示的undeliveredにする', () => {
     const h = makeHarness()
-    const oversized = new Int16Array(24_000 * 30 + 1).buffer
+    const oversized = new Int16Array(24_000 * Math.ceil((config.speak.phaseTimeoutMs.recording * 1.5) / 1000) + 1).buffer
     const result = h.playback.pushStreamChunk(oversized)
     const repeated = h.playback.pushStreamChunk(oversized)
     expect(result).toEqual({ accepted: false, routedToMeeting: false, admission: 'backpressure' })

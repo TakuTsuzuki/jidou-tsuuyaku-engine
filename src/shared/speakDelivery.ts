@@ -38,6 +38,8 @@ export interface DeliveryResolution {
 export const DELIVERY_NOTE_INTERRUPTED = '(送出中断)'
 /** ログ上で「相手に1バイトも届いていない」ことを示す注記(AP-19の可視化) */
 export const DELIVERY_NOTE_UNDELIVERED = '(⚠未送出)'
+/** ログ上で「再生は終わったが途中の音声を送出できなかった」ことを示す注記(背圧による欠落) */
+export const DELIVERY_NOTE_PARTIAL = '(⚠一部未送出)'
 
 export function resolveDelivery(obs: DeliveryObservation): DeliveryResolution {
   if (obs.end === 'drained') {
@@ -78,22 +80,28 @@ export interface DeliveryCorrection {
  * - 位置は**単調最大**(abortでプレイヤー世代が進み位置カウンタが0へ巻き戻っても後退しない)
  * - 追跡開始前・追跡外(liveレーン)の位置・決着イベントには反応しない
  * - 新しいbeginは前の追跡を丸ごと破棄する(位置を引き継がない)
+ * - 途中で音声を送出できなかった(背圧)事実は、後の再生完了で上書きしない
  */
 export class DeliveryTracker {
   private pending: (PendingDelivery & { playedBytes: number }) | null = null
   private terminalFact: PlaybackTerminalFact | null = null
+  /** 追跡中の発話で一部のchunkを送出できなかった */
+  private partialLoss = false
   private terminalOutcome: SpeechTerminalOutcome | null = null
   private terminalPublication: { id: string; source: string; spoken: string; outcome: SpeechTerminalOutcome } | null = null
 
   begin(delivery: PendingDelivery): void {
     this.pending = { ...delivery, markers: [...delivery.markers], playedBytes: 0 }
     this.terminalFact = null
+    this.partialLoss = false
     this.terminalOutcome = null
     this.terminalPublication = null
   }
 
   noteTerminal(fact: PlaybackTerminalFact): void {
-    if (this.pending) this.terminalFact = fact
+    if (!this.pending) return
+    if (fact.kind === 'undelivered' && fact.reason === 'backpressure') this.partialLoss = true
+    this.terminalFact = fact
   }
 
   notePosition(playedBytes: number): void {
@@ -117,11 +125,18 @@ export class DeliveryTracker {
       : resolved.status === 'interrupted'
         ? { kind: 'cancelled', playbackGeneration: 0 }
         : { kind: 'failed', retryable: true, reason: 'diagnostics-invalid' }
-    this.terminalOutcome = bindSpeechTerminalOutcome(pending.id, this.terminalFact ?? fallback)
-    this.terminalPublication = { id: pending.id, source: pending.source, spoken: resolved.text, outcome: this.terminalOutcome }
+    // 監査 2026-09-24 C9: 途中の背圧で欠けた発話を、後から届いた再生完了で「完了」にしない
+    const partial = this.partialLoss && resolved.status === 'playback-completed'
+    const fact: PlaybackTerminalFact = partial
+      ? { kind: 'undelivered', lastFact: 'playback-completed', reason: 'backpressure' }
+      : this.terminalFact ?? fallback
+    const text = partial ? `${resolved.text}${DELIVERY_NOTE_PARTIAL}` : resolved.text
+    this.terminalOutcome = bindSpeechTerminalOutcome(pending.id, fact)
+    this.terminalPublication = { id: pending.id, source: pending.source, spoken: text, outcome: this.terminalOutcome }
     this.terminalFact = null
-    if (resolved.text === pending.spoken) return null
-    return { id: pending.id, source: pending.source, text: resolved.text }
+    this.partialLoss = false
+    if (text === pending.spoken) return null
+    return { id: pending.id, source: pending.source, text }
   }
 
   takeTerminalOutcome(): SpeechTerminalOutcome | null {

@@ -5,6 +5,7 @@ import type { PcmPlayerPosition, PcmWriteAdmission } from '../audio/pcmPlayer'
 import type { NinjaMicWriterDiagnosticsV1 } from '../audio/NinjaMicWriterDiagnostics'
 import type { PlaybackTerminalFact } from '@shared/speechOutcome'
 import type { NinjaMicPayloadCorrelation } from '../audio/NinjaMicWriteReceiptV2'
+import { config } from '../config'
 
 /**
  * S33-4b: AI音声再生の所有者(mainプロセス)。
@@ -27,8 +28,13 @@ import type { NinjaMicPayloadCorrelation } from '../audio/NinjaMicWriteReceiptV2
 export const STREAM_INPUT_RATE = 24_000
 /** done直後の遅延chunkを破棄する猶予(旧renderer DONE_CHUNK_GUARD_MS) */
 const DONE_CHUNK_GUARD_MS = 500
-/** sink解決待ちの保留チャンク上限(約30秒分。リング容量と同じ意味) */
-const PENDING_MAX_BYTES = STREAM_INPUT_RATE * 2 * 30
+/**
+ * sink解決待ち・背圧中の保留チャンク上限。逐次通訳の訳音声は再生より速く届くため、
+ * 最長発話(録音上限)の訳が訳文の伸びを含めて丸ごと収まる量にする(監査 2026-09-24 C2:
+ * 旧30秒はヘルパーのリング30秒と合わせても約60秒で、長い発話の訳の途中を黙って捨てていた)。
+ * 上限は暴走の歯止めであって、通常の発話で到達してはならない
+ */
+const PENDING_MAX_BYTES = STREAM_INPUT_RATE * 2 * Math.ceil((config.speak.phaseTimeoutMs.recording * 1.5) / 1_000)
 const SINK_RETRY_MS = 1_000
 
 /** done後の遅延チャンクが孤児プレイヤーを作らないための純関数(旧rendererから移設)。 */
@@ -141,7 +147,14 @@ export class SpeakPlayback {
       if (a > this.pushPeak) this.pushPeak = a
     }
     const frame = Buffer.from(pcm)
-    if (this.stream?.isRunning()) {
+    if (this.stream?.isRunning() && this.pending.length > 0) {
+      // 保留分がある間の新しいchunkは後ろへ並べる(背圧が解けた直後に保留分を追い越さない)
+      if (!this.queuePending(frame)) {
+        this.reportBackpressure()
+        return { accepted: false, routedToMeeting: false, admission: 'backpressure' }
+      }
+      this.flushPendingToPlayer(this.stream)
+    } else if (this.stream?.isRunning()) {
       const admission = this.stream.write(frame)
       if (admission.kind !== 'admitted') {
         const queued = this.queuePending(frame)
