@@ -123,7 +123,6 @@ export type BoostDegradedReason =
   | 'account_blocked'
   | 'provider_unavailable'
   | 'minutes_unavailable'
-  | 'stt_forced_local'
   /** S66-3: the platform cannot extend the forwarding reservation (cost ceiling / exposure gate). */
   | 'cost_ceiling'
   /** S66-3: transient reservation failure on the server; it announces recovery itself. */
@@ -181,7 +180,7 @@ export type MeetingProcessingState =
       readonly reason: BoostDegradedReason
       readonly lanes: CoreLaneSnapshot
       readonly simultaneous: Exclude<SimultaneousRuntime, 'hidden'>
-      readonly recovery: 'automatic_bounded' | 'after_user_action' | 'next_meeting' | 'none'
+      readonly recovery: 'automatic_bounded' | 'after_user_action' | 'none'
       readonly intentId: string
     }
   | {
@@ -328,8 +327,6 @@ function degradedBlockedCopy(
       return { message: t('現在の利用条件への同意が必要です', 'The current terms must be accepted'), action: 'retry', actionLabel: t('条件を確認', 'Review terms') }
     case 'account_blocked':
       return { message: t('アカウントの確認が必要です', 'Your account needs attention'), action: 'contact_support', actionLabel: t('サポートへ', 'Contact support') }
-    case 'stt_forced_local':
-      return { message: t('クラウド文字起こしをこの会議では停止しました', 'Cloud transcription is disabled for this meeting'), ...leave }
     case 'provider_unavailable':
       // AP-97: BYOK/relay の provider 失敗は利用者が「再接続」で引き直せる。サポート導線は account_blocked 専用
       return { message: t('クラウド処理を利用できません', 'The cloud provider is unavailable'), ...(state.recovery === 'after_user_action' ? retry : leave) }

@@ -5,8 +5,6 @@ import { vi } from 'vitest'
  * `vi.mock('../src/main/audioSetup', () => import('./helpers/audioSetupMock'))`
  * として使い、アサーションはこのモジュールをimportして行う。
  */
-export const interpreterOn = vi.fn()
-export const interpreterOff = vi.fn()
 export const isVirtualMicInUse = vi.fn()
 export const audioStatus = vi.fn()
 
@@ -15,18 +13,11 @@ export class AudioStatusReader {
   stop = vi.fn()
 }
 
-let defaultInput = 'mic'
+// 既定入力の切替は audioRoute(routeMock / ghost 試験台)が持つ。旧 interpreterOn/Off は撤去済み
+const defaultInput = 'mic'
 
 /** beforeEach用: 既定の成功応答を仕込む */
 export function resetAudioSetupMock(): void {
-  defaultInput = 'mic'
-  interpreterOn.mockReset().mockImplementation(async () => {
-    defaultInput = 'vmic'
-    return { ok: true, realMicName: 'Built-in Mic' }
-  })
-  interpreterOff.mockReset().mockImplementation(async () => {
-    defaultInput = 'mic'
-  })
   isVirtualMicInUse.mockReset().mockResolvedValue(true)
   audioStatus.mockReset().mockImplementation(async () => ({
     defaultInput,

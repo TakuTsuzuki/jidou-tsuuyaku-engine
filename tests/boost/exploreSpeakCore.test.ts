@@ -94,9 +94,7 @@ class MinimalListen {
   getStatus(): never { return { ...(this.status as object), listening: this.listening } as never }
   getLangs(): { meetingLang: string; myLang: string } { return { meetingLang: 'en', myLang: 'ja' } }
   onCoreLanesChanged?: () => void
-  setProcessingDegradedSink(): void { /* noop */ }
   setProcessingState(state: unknown): void { (this.status as { processingState: unknown }).processingState = state }
-  setBoostDegraded(): void { /* noop */ }
   currentMeetingId(): string | null { return this.listening ? 'meeting-speak' : null }
   announceMessage(): void { /* noop */ }
   logMeetingMeta(): void { /* noop */ }

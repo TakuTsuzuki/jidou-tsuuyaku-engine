@@ -69,18 +69,6 @@ export function resolveAppleLocale(
   return locales[language] ?? null
 }
 
-export function decideLocalSttEngine(input: {
-  engine: 'auto' | 'appleSpeech' | 'localWhisper'
-  language: string
-  appleReadiness: AppleSpeechReadiness
-}): 'appleSpeech' | 'localWhisper' {
-  if (input.engine === 'appleSpeech') return 'appleSpeech'
-  if (input.engine === 'localWhisper') return 'localWhisper'
-  return input.language !== 'auto' && input.appleReadiness === 'installed'
-    ? 'appleSpeech'
-    : 'localWhisper'
-}
-
 export function parseAppleSpeechProbe(
   stdout: string,
   locale: string

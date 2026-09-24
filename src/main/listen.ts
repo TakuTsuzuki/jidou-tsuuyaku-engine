@@ -20,7 +20,6 @@ import type {
 import {
   IDLE_LOCAL_LANES,
   localProcessing,
-  type BoostDegradedReason,
   type CoreLaneSnapshot,
   type MeetingProcessingState
 } from '@shared/processingState'
@@ -323,7 +322,6 @@ export class ListenPipeline {
   private threadGeneration = 0
   private status: AppStatus
   private readonly sessionsDir: () => string
-  private processingDegradedSink: ((reason: BoostDegradedReason) => void) | null = null
   /**
    * root 状態モデル §10: Boost の公開前に cloud effect を起こさない。認識・字幕翻訳は両モードとも端末内なので
    * 保留するのは cloud になり得る議事録(LiveMinutes)だけ。STT への音声投入と字幕翻訳は止めない(字幕を凍らせない)。
@@ -451,15 +449,6 @@ export class ListenPipeline {
     return this.store
   }
 
-  /** S61: 入場後の lane 障害は事実として Boost 調停(sink)へ渡す。listen は処理状態を導出しない。 */
-  setBoostDegraded(reason: BoostDegradedReason): void {
-    this.processingDegradedSink?.(reason)
-  }
-
-  /** Production composition routes lane facts to the main processing-state owner. */
-  setProcessingDegradedSink(sink: (reason: BoostDegradedReason) => void): void {
-    this.processingDegradedSink = sink
-  }
 
   /**
    * R12: 会議ブリーフ(議題・参加者・用語集)を反映する(設定UI・起動時復元から)。

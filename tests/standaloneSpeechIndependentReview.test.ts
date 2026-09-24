@@ -42,7 +42,6 @@ vi.mock('../src/main/credentials', () => ({}))
 vi.mock('../src/main/helperProcesses', () => ({
   getMtLane: () => ({ name: 'local-test', async *translateStream() { yield 'translated' } })
 }))
-vi.mock('../src/main/speak/audioRoute', () => ({}))
 vi.mock('../src/main/audio/diagnostics', () => ({}))
 vi.mock('../src/main/language/LanguageBootstrap', () => ({}))
 vi.mock('../src/main/language/translationFeatureStart', () => ({}))

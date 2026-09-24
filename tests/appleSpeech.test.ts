@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   AppleSttEventMapper,
   NdjsonBuffer,
-  decideLocalSttEngine,
   parseAppleSpeechProbe,
   resolveAppleLocale
 } from '../src/main/pipeline/stt/appleSpeech'
@@ -10,31 +9,10 @@ import {
 const LOCALES = { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN' }
 
 describe('S62-1 Apple SpeechAnalyzer local provider selection', () => {
-  it('explicit locale + installed asset uses Apple, without reinterpreting the language', () => {
+  // 監査 2026-09-24(C3): Whisper への退避を期待値にしていた判断関数は実験スクリプトへ移した(製品の認識は Apple だけ)
+  it('explicit locale maps without reinterpreting the language, and auto has no Apple locale', () => {
     expect(resolveAppleLocale('ja', LOCALES)).toBe('ja-JP')
-    expect(decideLocalSttEngine({
-      engine: 'auto', language: 'ja', appleReadiness: 'installed'
-    })).toBe('appleSpeech')
-  })
-
-  it('auto, unsupported, unknown, and supported-but-not-installed all keep Whisper available', () => {
-    for (const appleReadiness of ['unsupported', 'unknown', 'supported'] as const) {
-      expect(decideLocalSttEngine({ engine: 'auto', language: 'ja', appleReadiness }))
-        .toBe('localWhisper')
-    }
-    expect(decideLocalSttEngine({
-      engine: 'auto', language: 'auto', appleReadiness: 'installed'
-    })).toBe('localWhisper')
     expect(resolveAppleLocale('auto', LOCALES)).toBeNull()
-  })
-
-  it('the explicit benchmark escape hatches remain strict', () => {
-    expect(decideLocalSttEngine({
-      engine: 'appleSpeech', language: 'zh', appleReadiness: 'unsupported'
-    })).toBe('appleSpeech')
-    expect(decideLocalSttEngine({
-      engine: 'localWhisper', language: 'ja', appleReadiness: 'installed'
-    })).toBe('localWhisper')
   })
 
   it('probe parsing is closed and does not promote merely-supported assets', () => {
@@ -66,8 +44,6 @@ describe('S62-1 Apple SpeechAnalyzer local provider selection', () => {
         installed: { 'zh-CN': true }
       }), 'zh-CN')
       expect(appleReadiness).toBe('installed')
-      expect(decideLocalSttEngine({ engine: 'auto', language: 'zh', appleReadiness }))
-        .toBe('appleSpeech')
     }
   )
 

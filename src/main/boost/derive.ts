@@ -48,7 +48,6 @@ export function recoveryFor(reason: BoostDegradedReason, retry: 'automatic' | 'n
   // AP-97: provider_unavailable は Personal では OpenAI probe の一時失敗や STT 再起動中にも出る。
   // 「復旧なし(サポートへ)」は account_blocked だけ。それ以外は port の再試行方針に従う
   if (reason === 'account_blocked') return 'none'
-  if (reason === 'stt_forced_local') return 'next_meeting'
   return retry === 'automatic' ? 'automatic_bounded' : 'after_user_action'
 }
 

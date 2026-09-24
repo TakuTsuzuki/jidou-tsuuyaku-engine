@@ -210,7 +210,6 @@ function recoveryForReason(
   // S66-3: the server emits degraded(recovered) when the reservation streak closes.
   if (reason === 'cost_ceiling' || reason === 'reserve_failed') return 'automatic_bounded'
   if (reason === 'quota_exhausted' || reason === 'consent_required') return 'after_user_action'
-  if (reason === 'stt_forced_local') return 'next_meeting'
   return 'none'
 }
 

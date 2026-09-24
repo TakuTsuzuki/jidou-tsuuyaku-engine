@@ -210,8 +210,6 @@ const ports: BoostPorts = {
 export function bootBoostRuntime(dependencies: BoostRuntimeInit): void {
   init = dependencies
   reconciler = new BoostReconciler(ports, { laneReadiness, settleTimeoutMs: 30_000 })
-  // listen 内部の縮退事実(stt_forced_local 等)は session 事実として報告する
-  listen.setProcessingDegradedSink((reason) => reportSessionFailure(reason, 'none'))
   // lane(sttReady / 議事録 LLM)は pull の事実。変わった側が kick しないと、稼働中に STT session が落ちても
   // 公開状態が古いまま残る(実行時探索器 T3 で検出)。Personal の settle 監視はこの hook に相乗りする
   const owner = reconciler

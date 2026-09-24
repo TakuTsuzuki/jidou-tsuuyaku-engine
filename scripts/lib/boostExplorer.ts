@@ -53,7 +53,7 @@ export const ENTRY_CATALOG: Record<string, BoostEntry> = {
 }
 export const REASONS = [
   'connection_failed', 'service_unavailable', 'quota_exhausted', 'consent_required', 'account_blocked',
-  'provider_unavailable', 'minutes_unavailable', 'stt_forced_local', 'cost_ceiling', 'reserve_failed'
+  'provider_unavailable', 'minutes_unavailable', 'cost_ceiling', 'reserve_failed'
 ] as const
 const RETRIES = ['automatic', 'none'] as const
 /** derive が区別する等価クラス: off / on(=starting) / それ以外(stopping=recovery_required) */

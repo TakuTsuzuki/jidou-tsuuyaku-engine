@@ -25,9 +25,7 @@ const WRITERS = [
   'reportSessionFailure', 'reportEntryFact', 'reportPersonalCloudHealth', 'publishSimultaneousRuntime', 'setBoostAllowance',
   'onRelayAttemptReady', 'onRelayAttemptFailed', 'onRelayLaneStopped', 'onAccountInvalidated', 'onAuthorityLossStarted',
   'onAccountCleanupFailed', 'handleManagedLlmFailure', 'checkBoostEntry', 'refreshBoostEntry', 'setMeetingProcessingMode',
-  'meetingStartedForBoost', 'restoreDefaultProcessingMode', 'applyPendingProcessingMode',
-  // listen 内部の縮退事実
-  'setBoostDegraded', 'processingDegradedSink'
+  'meetingStartedForBoost', 'restoreDefaultProcessingMode', 'applyPendingProcessingMode'
 ] as const
 const ASYNC_MARKERS: Array<[RegExp, string]> = [
   [/setTimeout\s*\(/u, 'timer'], [/setInterval\s*\(/u, 'timer'], [/\.then\s*\(/u, 'then'], [/\.catch\s*\(/u, 'catch'],
@@ -116,7 +114,7 @@ function main(): void {
   const producedReasons = new Set<string>()
   const producedEntry = new Set<string>()
   for (const s of sites) {
-    if (/reportSession|reportSessionFailure|setBoostDegraded|processingDegradedSink|handleManagedLlmFailure|onRelayLaneStopped/u.test(s.writer)) {
+    if (/reportSession|reportSessionFailure|handleManagedLlmFailure|onRelayLaneStopped/u.test(s.writer)) {
       for (const lit of s.literals) if ((REASONS as readonly string[]).includes(lit)) producedReasons.add(lit)
     }
     if (/reportEntry|reportEntryFact|reportPersonalCloudHealth/u.test(s.writer)) {

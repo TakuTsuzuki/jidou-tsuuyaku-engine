@@ -40,7 +40,7 @@ const base = (processingState: MeetingProcessingState = boostActiveState()): App
 })
 
 describe('音声セットアップのruntime表示', () => {
-  it.each([localProcessing(boostEntry), boostActiveState(), degradeBoost(boostActiveState(), 'stt_forced_local')])('処理モードを変えてもApple音声認識を表示する', processingState => {
+  it.each([localProcessing(boostEntry), boostActiveState(), degradeBoost(boostActiveState(), 'provider_unavailable')])('処理モードを変えてもApple音声認識を表示する', processingState => {
     for (const language of ['ja', 'en'] as const) {
       const summary = audioRuntimeSummary({ ...base(processingState), listening: true, sttReady: true, sttEngine: 'Apple SpeechAnalyzer' }, language)
       expect(summary.stt.title).toBe('Apple SpeechAnalyzer')

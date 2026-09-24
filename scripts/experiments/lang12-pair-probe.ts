@@ -14,8 +14,8 @@ import { config } from '../../src/main/config'
 import { readPcm16 } from '../lib/fixtures'
 import {
   AppleSpeechStt,
-  decideLocalSttEngine,
-  probeAppleSpeechReadiness
+  probeAppleSpeechReadiness,
+  type AppleSpeechReadiness
 } from '../../src/main/pipeline/stt/appleSpeech'
 import { LocalWhisperStt, stopWhisperServer } from '../../experimental/whisper/localWhisper'
 import { whisperConfig } from '../../experimental/whisper/config'
@@ -25,6 +25,22 @@ import { AppleTranslator, probeApplePairReadiness } from '../../src/main/pipelin
 import { LlmTranslator } from '../../src/main/pipeline/translate/openai'
 import { usesLocalBoostStt } from '../../src/shared/boostSttPolicy'
 import type { Lang } from '../../src/shared/types'
+
+/**
+ * 実験専用: Apple 資産が無い言語を Whisper で測るための振り分け。製品の認識は Apple だけ(S62-1)で、
+ * この判断は製品コードに置かない(監査 2026-09-24 C3 で src/main から移した)。
+ */
+function decideLocalSttEngine(input: {
+  engine: 'auto' | 'appleSpeech' | 'localWhisper'
+  language: string
+  appleReadiness: AppleSpeechReadiness
+}): 'appleSpeech' | 'localWhisper' {
+  if (input.engine === 'appleSpeech') return 'appleSpeech'
+  if (input.engine === 'localWhisper') return 'localWhisper'
+  return input.language !== 'auto' && input.appleReadiness === 'installed'
+    ? 'appleSpeech'
+    : 'localWhisper'
+}
 
 type Route = 'local' | 'cloud'
 type Probe = 'vi' | 'id' | 'zh'

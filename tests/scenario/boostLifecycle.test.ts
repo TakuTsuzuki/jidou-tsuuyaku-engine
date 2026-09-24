@@ -81,10 +81,13 @@ const IDLE: CoreLaneSnapshot = { remoteStt: 'unavailable', myStt: 'unavailable',
 /** 会議の lane は「listening かつ 実効 cloud」なら cloud、それ以外は local。 */
 class FakeListen {
   status: AppStatus = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
-  restartFailures = 0
+  /**
+   * provider の張り直し(refreshProviders)を失敗させる回数。監査 2026-09-24(C2): 旧 fake は処理モード切替
+   * (applyProcessingModeChange)が例外を投げ STT を止めるという撤去済みのモデルで失敗を作っていた。
+   * 本物の applyProcessingModeChange は投げず STT にも触れない。失敗しうるのは provider の張り直しの側
+   */
+  providerRefreshFailures = 0
   sttReady = true
-  /** AP-97: cloud への再起動後、STT ready が遅れて立つまでの時間(0=即時) */
-  sttReadyDelayMs = 0
   /** AP-97: 議事録 lane が cloud になるか(OpenAI probe 失敗の模擬) */
   minutesCloud = true
   onCoreLanesChanged?: () => void
@@ -93,29 +96,21 @@ class FakeListen {
   messages: string[] = []
   getStatus(): AppStatus { return { ...this.status } }
   getLangs(): { meetingLang: string; myLang: string } { return { meetingLang: 'en', myLang: 'ja' } }
-  setProcessingDegradedSink(): void { /* 事実の sink は runtime が登録する */ }
   setProcessingState(state: MeetingProcessingState): void { this.status = { ...this.status, processingState: state } }
   setBoostEntry(): void { /* owner 経由でのみ更新する(production と同じ) */ }
-  setBoostDegraded(): void { /* 同上 */ }
   currentMeetingId(): string | null { return this.status.listening ? 'meeting-1' : null }
   announceMessage(message: string): void { this.messages.push(message) }
   logMeetingMeta(): void { /* noop */ }
-  async refreshProviders(): Promise<void> { /* noop */ }
+  async refreshProviders(): Promise<void> {
+    if (this.providerRefreshFailures > 0) {
+      this.providerRefreshFailures -= 1
+      throw new Error('synthetic provider refresh failure')
+    }
+  }
   async refreshMinutesProvider(): Promise<boolean> { return harness.mode === 'cloud' && this.minutesCloud }
+  /** 本物と同じく投げず、STT にも触れない(S62-1: 処理モードで認識器を張り直さない) */
   async applyProcessingModeChange(options: { deferAudioUntilProcessingCommit?: boolean } = {}): Promise<void> {
     this.modeChanges.push({ mode: harness.mode, defer: options.deferAudioUntilProcessingCommit })
-    if (this.restartFailures > 0) {
-      this.restartFailures -= 1
-      this.sttReady = false
-      throw new Error('synthetic processing-mode change failure')
-    }
-    if (this.sttReadyDelayMs > 0 && harness.mode === 'cloud') {
-      // cloud 切替の直後に STT ready が立っていない状況(他要因の認識準備中)を模擬する。自動復帰で lane 事実が変わる
-      this.sttReady = false
-      setTimeout(() => { this.sttReady = true; this.onCoreLanesChanged?.() }, this.sttReadyDelayMs)
-      return
-    }
-    this.sttReady = true
   }
   holdProviderEffectsUntilProcessingCommit(): void { /* noop */ }
   releaseProviderEffectsAfterProcessingCommit(): void { /* noop */ }
@@ -166,8 +161,8 @@ beforeEach(async () => {
   harness.mode = 'local'
   harness.hydrate = null
   listen.status = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
-  listen.restartFailures = 0
-  listen.sttReadyDelayMs = 0
+  listen.providerRefreshFailures = 0
+  listen.sttReady = true
   listen.minutesCloud = true
   listen.onCoreLanesChanged = undefined
   listen.modeChanges = []
@@ -262,7 +257,7 @@ describe('R8/B7: 停止 cleanup 失敗 → 「停止を再試行」で端末内�
     expect(kind()).toBe('boost_active')
 
     listen.status = { ...listen.status, listening: false }
-    listen.restartFailures = 1
+    listen.providerRefreshFailures = 1
     await expect(restoreDefaultProcessingMode()).rejects.toThrow()
     expect(snapshot()).toMatchObject({ kind: 'boost_leaving', cleanup: 'retry_required', cause: 'meeting_ended' })
     expect(busy()).toBe(false) // 「停止を再試行」ボタンは押せる
@@ -293,7 +288,9 @@ describe('R10/B5: Keychain 再試行の成功は cloud health を新キーで引
 describe('AP-97: Personal の session 確立は一回きりの判定でなく lane 事実の settle を待つ', () => {
   it('cloud 切替直後に STT ready が立っていなくても、自動復帰が届けば boost_active になる', async () => {
     await startMeetingLocal()
-    listen.sttReadyDelayMs = 80
+    // 切替の時点で認識が準備中(他要因。処理モードの切替は STT に触れない)。80ms 後に自動復帰が届く
+    listen.sttReady = false
+    setTimeout(() => { listen.sttReady = true; listen.onCoreLanesChanged?.() }, 80)
     await setMeetingProcessingMode('cloud')
     // 判定の瞬間は未確立=starting(busy)。degraded/サポートへ に固定されない
     expect(kind()).toBe('boost_starting')

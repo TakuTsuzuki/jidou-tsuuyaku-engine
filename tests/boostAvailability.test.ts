@@ -41,7 +41,7 @@ const ENTRY_BLOCKERS: ReadonlyArray<readonly [BoostEntry, string]> = [
 
 const DEGRADED_REASONS: readonly BoostDegradedReason[] = [
   'connection_failed', 'service_unavailable', 'quota_exhausted', 'consent_required',
-  'account_blocked', 'provider_unavailable', 'minutes_unavailable', 'stt_forced_local',
+  'account_blocked', 'provider_unavailable', 'minutes_unavailable',
   'cost_ceiling', 'reserve_failed'
 ]
 

@@ -229,7 +229,6 @@ export function bootListenPipeline(): void {
  * SpeakController with its Listen cross wiring. Runs after bootProcessingStateOwner.
  */
 export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettings): void {
-  // 縮退の事実(stt_forced_local 等)は Boost runtime が session 事実として受け取る(BoostRuntime.bootBoostRuntime)
   // S64: system tapをfar-end、実マイクをnear-endとしてWebRTC AEC3へ投入する。
   // STT lane gainはAEC後だけに掛け、録音・相関証拠はraw micを保持する。
   acousticEcho = createAcousticEchoSession('listen', {

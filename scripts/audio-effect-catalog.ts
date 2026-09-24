@@ -96,7 +96,7 @@ function collect(): Site[] {
       // X3: 枯渇の分岐。近傍に利用者通知や事実公開があるか
       if (EXHAUSTION.test(line) && /\bif\s*\(/u.test(line)) {
         const window = lines.slice(index, Math.min(lines.length, index + 8)).join(' ')
-        const announced = /onMessage|onError|announceMessage|sendStatus|setState|onTerminalFact|setBoostDegraded|report/u.test(window)
+        const announced = /onMessage|onError|announceMessage|sendStatus|setState|onTerminalFact|report/u.test(window)
         sites.push({
           file: rel, line: index + 1, kind: 'X3-exhaustion', code: trimmed.slice(0, 160),
           note: `${where} / ${announced ? '通知あり' : '**通知なし**'}`

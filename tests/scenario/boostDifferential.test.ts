@@ -46,18 +46,18 @@ import { setOpenAiCredentialAccessBlocked, setStoredOpenAiApiKey } from '../../s
 const IDLE: CoreLaneSnapshot = { remoteStt: 'unavailable', myStt: 'unavailable', translation: 'local', minutes: 'unavailable' }
 class FakeListen {
   status: AppStatus = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
-  restartFailures = 0
+  /** 監査 2026-09-24(C2): 失敗は provider の張り直しで作る(本物の applyProcessingModeChange は投げず STT にも触れない) */
+  providerRefreshFailures = 0
   sttReady = true
   getStatus(): AppStatus { return { ...this.status } }
   getLangs() { return { meetingLang: 'en', myLang: 'ja' } }
-  setProcessingDegradedSink(): void {}
   setProcessingState(state: MeetingProcessingState): void { this.status = { ...this.status, processingState: state } }
-  setBoostEntry(): void {} setBoostDegraded(): void {}
+  setBoostEntry(): void {}
   currentMeetingId(): string | null { return this.status.listening ? 'meeting-1' : null }
   announceMessage(): void {} logMeetingMeta(): void {}
-  async refreshProviders(): Promise<void> {}
+  async refreshProviders(): Promise<void> { if (this.providerRefreshFailures > 0) { this.providerRefreshFailures -= 1; throw new Error('synthetic') } }
   async refreshMinutesProvider(): Promise<boolean> { return harness.mode === 'cloud' }
-  async applyProcessingModeChange(): Promise<void> { if (this.restartFailures > 0) { this.restartFailures -= 1; this.sttReady = false; throw new Error('synthetic') } this.sttReady = true }
+  async applyProcessingModeChange(): Promise<void> {}
   holdProviderEffectsUntilProcessingCommit(): void {} releaseProviderEffectsAfterProcessingCommit(): void {}
   processingLaneSnapshot(): CoreLaneSnapshot {
     if (!this.status.listening) return IDLE
@@ -90,7 +90,7 @@ const adapter: TraceHarness = {
   stopMeeting: async () => { listen.status = { ...listen.status, listening: false }; await restoreDefaultProcessingMode() },
   probe: async (ok) => { fetchOk = ok; getCloudHealth().noteApiFailure(); await vi.waitFor(() => expect(getCloudHealth().isActive()).toBe(ok)) },
   refresh: async () => { getCloudHealth().refresh(); await vi.waitFor(() => expect(getCloudHealth().isActive()).toBe(fetchOk)) },
-  failNextRestart: () => { listen.restartFailures = 1 },
+  failNextRestart: () => { listen.providerRefreshFailures = 1 },
   settle: async () => { await settle(); await settle() }
 }
 
@@ -116,7 +116,7 @@ describe('R15 差分検査: 旧 BillingRuntime と新 reconciler', () => {
     for (const run of legacy) {
       fetchOk = true; harness.mode = 'local'
       listen.status = { listening: false, processingState: localProcessing({ kind: 'checking' }) } as AppStatus
-      listen.restartFailures = 0; listen.sttReady = true
+      listen.providerRefreshFailures = 0; listen.sttReady = true
       setStoredOpenAiApiKey('sk-scenario'); setOpenAiCredentialAccessBlocked(false)
       bootProcessingStateOwner(); bootCloudAuthority()
       getCloudHealth().refresh()

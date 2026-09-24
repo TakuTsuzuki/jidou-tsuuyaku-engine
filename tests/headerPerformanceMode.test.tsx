@@ -234,12 +234,13 @@ describe("S66-1 Cloud不可理由はCloudの隣に常時、一文+一actionで�
     }
   })
 
-  it('入場後の縮退も同じ場所へ理由を出す(STT縮退はこの会議中は再入場不可)', () => {
-    const degraded = degradeBoost(boostActiveState(), 'stt_forced_local')
+  // 監査 2026-09-24(C1): 旧版は撤去済みの cloud STT の縮退(stt_forced_local)を表示していた。発生源は無い
+  it('入場後の縮退も同じ場所へ理由を出す', () => {
+    const degraded = degradeBoost(boostActiveState(), 'service_unavailable')
     render(<HeaderBar {...props} status={status(degraded)} onTogglePerformance={vi.fn()} />)
     const reason = screen.getByRole('status', { name: "クラウドを使えない理由" })
-    expect(reason).toHaveAttribute('data-boost-blocker', 'degraded:stt_forced_local')
-    expect(reason).toHaveTextContent('クラウド文字起こしをこの会議では停止しました')
+    expect(reason).toHaveAttribute('data-boost-blocker', 'degraded:service_unavailable')
+    expect(reason).toHaveTextContent('クラウドサービスを利用できず端末内処理で続けています')
   })
 
   it('利用可能・準備済み・稼働中では理由を出さない', () => {
