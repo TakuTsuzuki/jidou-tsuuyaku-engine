@@ -360,10 +360,11 @@ export class ConsecutiveInterpreter {
             }
             break
           case 'error':
-            // C3(監査 2026-09-24): 相手へまだ何も流れていなければ、原文を再試行できる失敗として残す。
-            // 流れた後の失敗は cancel 側の flushInterruptedUtterance が途中までの訳を記録する
-            if (!this.rtAudioSentToPlayer && this.recordRealtimeFailure(scope, new Error(ev.message))) {
-              this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
+            // 訳音声が先着しても、訳文の無い原文は失敗として残す。訳文があればcancel側で回収する。
+            if ((!this.rtAudioSentToPlayer || !this.rtSpoken.trim()) && this.recordRealtimeFailure(scope, new Error(ev.message))) {
+              this.deps.onMessage?.(this.rtAudioSentToPlayer
+                ? '翻訳中にエラーが発生しました。発言ログから翻訳を再試行できます'
+                : '翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
             } else {
               this.deps.onMessage?.(`リアルタイム通訳エラー: ${ev.message}`)
             }

@@ -360,3 +360,33 @@ describe('Astra V1/S4-6: 全文確定前の送出失敗を最終ログへ引き�
     expect(recorded?.[0]).toBe(onSpoken.mock.calls[0][0])
   })
 })
+
+describe('Astra V3/S66-2: 訳音声だけ先着したerrorでも原文を失わない', () => {
+  it.each(['pending', 'playing'] as const)('%s: 出力transcript無しでも再試行元はちょうど1件', async (sink) => {
+    vi.useFakeTimers()
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const device = deferred<{ devices: Array<{ name: string; inputs: number; outputs: number }>; defaultInput: string }>()
+    const { controller, onSpoken, onMessage, playbackPlayers } = makeSpeakController({
+      playbackDeviceStatus: sink === 'pending' ? () => device.promise : undefined
+    })
+    controller.onHotkeyTap()
+    await vi.advanceTimersByTimeAsync(0)
+    sessions[0].emit({ kind: 'inputTranscript', delta: '音声が先に届いた原文' })
+    controller.onHotkeyTap()
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(48_000) })
+    await vi.advanceTimersByTimeAsync(0)
+    if (sink === 'playing') expect(playbackPlayers[0].written).toHaveLength(1)
+    else expect(playbackPlayers).toHaveLength(0)
+    sessions[0].emit({ kind: 'error', message: 'socket hang up' })
+    sessions[0].emit({ kind: 'error', message: 'duplicate' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(controller.phaseNow()).toBe('idle')
+    expect(onSpoken).toHaveBeenCalledTimes(1)
+    expect(onSpoken.mock.calls[0].slice(1, 3)).toEqual(['音声が先に届いた原文', ''])
+    expect(onSpoken.mock.calls[0][5]).toEqual({ kind: 'failed', retryable: true, reason: 'adapter-failed' })
+    expect(onMessage.mock.calls.flat().join(' ')).not.toContain('送話しませんでした')
+    device.resolve({ devices: [], defaultInput: 'mic' })
+    await vi.advanceTimersByTimeAsync(0)
+  })
+})
