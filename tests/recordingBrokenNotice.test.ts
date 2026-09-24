@@ -81,6 +81,10 @@ vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+vi.mock('../src/main/pipeline/translate/appleMt', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/main/pipeline/translate/appleMt')>(),
+  AppleTranslator: (await import('./helpers/translatorMock')).LlmTranslator
+}))
 vi.mock('../src/main/pipeline/minutes/LiveMinutesGenerator', () => ({
   LiveMinutesGenerator: class {
     async update(): Promise<object> {
