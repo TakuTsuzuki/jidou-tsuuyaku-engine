@@ -27,6 +27,7 @@ updated: 2026-09-24
 | Personal β配布の署名・公証・staple・clean Mac導入 | 判定は[root Release Plan](../../docs/operations/RELEASE-PLAN.md)を参照する | 製品リリースowner |
 | Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | U5で専用Stripe test向けの正規staging区分とローカル生成CLIを実装。mockによる入場経路を検証し、実アプリは未確認。[起動手順と検証範囲](../test-results/u5-staging-authority-20260923/REPORT.md)。旧platform向けsandbox提案はDEC-45で前提が消えsuperseded | PM / owner(実アプリ確認) |
 | NinjaMic署名済みpkg | 配布・導入・資格ABIの確認状態は[driver正本](../../drivers/README.md)と[root互換性表](../../docs/contracts/COMPATIBILITY.md)を参照する | drivers / 製品リリースowner |
+| コア機能監査(2026-09-24)後の実機E2E | 単体テストの層では直した(3582 pass・typecheck 0)。音声経路の E2E(test:e2e・consecutive・mic・同時通訳ガード)は未実施。確かめる点・オーナー裁定5件・先送り項目は[コア機能の全体監査](audits/CORE-AUDIT-2026-09-24.md) ④ | engine(利用者の承認後に実機) / owner(裁定) |
 | Live議事録の有用性 | **2026-09-20 minutes-incomplete を根治**(AP-105: 端末内 MT の言語誤判定と言い直し。replay before 4/4 incomplete → after 4/4 complete、[runlog](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md))。残=実 app での長時間試験 | engine(長時間) |
 | S63 OWNER端末での実コーパスgate | **2026-09-20 Apple 経路で GREEN**(`apple-corpus-replay.ts`。認識器の非決定性により transcript digest は record-only、入力 SHA・件数帯・leak・drops・latency を gating。[runlog](runlogs/RUNLOG-LOCAL-CORPUS-APPLE-2026-09-20.md)。配布 build は gate 込みの正規手順で作成) | 完了(owner の目視確認事項は runlog §3) |
 | S64 実スピーカー+本人同時発話 | 9/8再発を修正し同一音声replayで改善。更新package・長時間/同時発話は未検証 = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |

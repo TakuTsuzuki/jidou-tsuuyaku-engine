@@ -159,3 +159,14 @@ renderer の既存 ambient 宣言だけを明示的に取り込み、src の独�
 | `scripts/simul-replay.ts` | `SourceTracker` の必須 source language を `--lang`(既定 ja)で渡す |
 | `scripts/e2e/cloud-credential-start.ts` / `language-v2-rollback-roundtrip.ts` | 旧 `processingMode/cloudActive` を `processingState.kind` へ。旧 build の settings IPC へ legacy 形式で書く箇所は意図を注記して型を合わせた |
 | `scripts/experiments/**` | 監査・runlog の根拠として残す凍結済み実験(削除済みモジュールを import するものを含む)。`tsconfig.test.json` の対象外とし理由を注記。`audio-aec-wav-replay.ts` の vad import だけは移設先へ直した |
+
+## 監査第2段の後の全体検証(2026-09-24、PM=Claude)
+
+要件の対応表で見つかった欠陥(L2/L5/L13/C2/C3/C7/C9/M2/S3)と、仕様と逆・空振り・撤去済みを検査していたテストを直した後の結果。
+記録と処置の一覧は [コア機能の全体監査](../audits/CORE-AUDIT-2026-09-24.md) を正とする。
+
+- `npx vitest run`: **3582 passed / 9 skipped / 4 failed(361 files)**。4件はいずれも時間切れ(`acousticEcho`・`packaging`・`streamingSession`・`uiCopyCoverage`)で、Astra の検証が並行してテストを回していた負荷下の実行。4ファイルを単独で再実行して **101 passed**。
+- `npm run typecheck`(src+tests/scripts/experimental): **0 件**。
+- `npm run check:docs`: OK(server/ 配下の2ホップ外 WARN は既存)。
+- `npm run check:state-machines`: **13 passed**、design-check 15要件でエラー0件。
+- 音声経路の実機 E2E は未実施(既定入力の切替と音声再生を伴うため、利用者の承認待ち)。
