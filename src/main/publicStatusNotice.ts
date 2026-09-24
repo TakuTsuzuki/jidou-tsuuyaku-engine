@@ -55,8 +55,6 @@ export function toPublicStatusNotice(
     mapped = notice('cloud', 'warning', 'allowance-exhausted')
   } else if (value.includes('クラウド利用枠') && value.includes('回復')) {
     mapped = notice('cloud', 'success', 'allowance-recovered')
-  } else if (value.includes('ローカル文字起こしへ切り替え')) {
-    mapped = notice('audio', 'warning', 'cloud-stt-local-fallback')
   } else if (value.includes('クラウド') || value.includes('relay') || value.includes('OpenAI')) {
     mapped = notice('cloud', 'warning', 'cloud-unavailable')
   } else if (value.includes('録音の書き込みに失敗')) {

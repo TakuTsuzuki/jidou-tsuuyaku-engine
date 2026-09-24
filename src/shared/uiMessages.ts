@@ -11,7 +11,6 @@ const OPERATIONAL_NOTICE_TEXT: Record<AppOperationalNotice['messageId'], Localiz
   'boost-login-required': { ja: "クラウドにはCommercialアカウントへのログインが必要です。", en: "Sign in to your Commercial account to use Cloud." },
   'allowance-exhausted': { ja: 'クラウド利用枠がありません。料金と利用状況を確認してください。', en: 'No cloud allowance remains. Review plans and usage.' },
   'allowance-recovered': { ja: 'クラウド利用枠が回復しました。', en: 'Cloud allowance is available again.' },
-  'cloud-stt-local-fallback': { ja: 'クラウド文字起こしに連続して失敗したため、この会議はローカル文字起こしへ切り替えました。', en: 'Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.' },
   'cloud-unavailable': { ja: 'クラウド処理を利用できません。会議は端末内処理で継続しています。', en: 'Cloud processing is unavailable. The meeting is continuing on-device.' },
   'meeting-storage-low': { ja: '保存先の空き容量が500MB未満です。会議は継続しています。不要な会議音声を削除してください。', en: 'Less than 500MB of storage remains. The meeting continues. Delete unneeded meeting audio.' },
   'meeting-log-create-failed': { ja: '会議ログを作成できないため、会議を開始できませんでした。空き容量と保存先の書き込み権限を確認し、もう一度お試しください。', en: 'The meeting could not start because its log could not be created. Check disk space and write permissions, then try again.' },

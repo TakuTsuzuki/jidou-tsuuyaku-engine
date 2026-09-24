@@ -614,7 +614,6 @@
   "Sign in to your Commercial account to use Cloud.": "Melde dich für die Cloud-Nutzung mit deinem Commercial-Konto an.",
   "No cloud allowance remains. Review plans and usage.": "Cloud-Guthaben aufgebraucht. Sieh dir Tarife und Verbrauch an.",
   "Cloud allowance is available again.": "Cloud-Guthaben ist wieder verfügbar.",
-  "Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.": "Cloud-Transkription ist wiederholt gescheitert. Dieses Meeting nutzt jetzt lokale Transkription.",
   "Cloud processing is unavailable. The meeting is continuing on-device.": "Cloud-Verarbeitung ist nicht verfügbar. Das Meeting läuft lokal weiter.",
   "Audio recording stopped because the file could not be written. Transcription is continuing.": "Audioaufnahme gestoppt: Die Datei konnte nicht geschrieben werden. Die Transkription läuft weiter.",
   "The meeting log could not be written. Check available disk space.": "Meeting-Verlauf konnte nicht geschrieben werden. Prüfe den freien Speicherplatz.",

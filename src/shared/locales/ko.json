@@ -614,7 +614,6 @@
   "Sign in to your Commercial account to use Cloud.": "클라우드를 사용하려면 Commercial 계정에 로그인하세요.",
   "No cloud allowance remains. Review plans and usage.": "클라우드 잔여 사용량이 없습니다. 요금제 및 사용량을 확인하세요.",
   "Cloud allowance is available again.": "클라우드 사용량을 다시 사용할 수 있습니다.",
-  "Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.": "클라우드 녹취가 반복해서 실패하여 이 회의는 기기 내 녹취로 전환되었습니다.",
   "Cloud processing is unavailable. The meeting is continuing on-device.": "클라우드 처리가 사용할 수 없습니다. 회의는 기기에서 계속 진행됩니다.",
   "Audio recording stopped because the file could not be written. Transcription is continuing.": "파일을 쓸 수 없어 오디오 녹음이 중지되었습니다. 녹취는 계속됩니다.",
   "The meeting log could not be written. Check available disk space.": "회의 로그를 작성할 수 없습니다. 사용 가능한 디스크 공간을 확인하세요.",

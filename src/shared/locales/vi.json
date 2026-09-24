@@ -614,7 +614,6 @@
   "Sign in to your Commercial account to use Cloud.": "Đăng nhập tài khoản Commercial để dùng Đám mây.",
   "No cloud allowance remains. Review plans and usage.": "Đã hết hạn mức đám mây. Xem gói dịch vụ và mức sử dụng.",
   "Cloud allowance is available again.": "Hạn mức đám mây lại khả dụng.",
-  "Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.": "Việc chép lời đám mây đã thất bại lặp đi lặp lại, vì vậy cuộc họp này đã chuyển sang chép lời trên thiết bị.",
   "Cloud processing is unavailable. The meeting is continuing on-device.": "Quá trình xử lý đám mây không khả dụng. Cuộc họp vẫn tiếp tục trên thiết bị.",
   "Audio recording stopped because the file could not be written. Transcription is continuing.": "Việc ghi âm đã dừng lại vì tệp không thể được ghi. Việc chép lời vẫn đang tiếp tục.",
   "The meeting log could not be written. Check available disk space.": "Không thể ghi nhật ký cuộc họp. Kiểm tra dung lượng đĩa có sẵn.",

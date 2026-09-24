@@ -614,7 +614,6 @@
   "Sign in to your Commercial account to use Cloud.": "登录 Commercial 账号以使用云端功能。",
   "No cloud allowance remains. Review plans and usage.": "云端额度已用完。请查看套餐与用量。",
   "Cloud allowance is available again.": "云端额度已恢复可用。",
-  "Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.": "云转写多次失败，因此本次会议切换到设备端转写。",
   "Cloud processing is unavailable. The meeting is continuing on-device.": "云处理不可用。会议将在设备上继续进行。",
   "Audio recording stopped because the file could not be written. Transcription is continuing.": "音频录音停止了，因为无法写入文件。转写仍在继续。",
   "The meeting log could not be written. Check available disk space.": "无法写入会议日志。请检查可用磁盘空间。",

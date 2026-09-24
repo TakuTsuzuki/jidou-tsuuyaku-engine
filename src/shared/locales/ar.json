@@ -614,7 +614,6 @@
   "Sign in to your Commercial account to use Cloud.": "سجّل الدخول إلى حساب Commercial لاستخدام السحابة.",
   "No cloud allowance remains. Review plans and usage.": "نفد رصيد السحابة. راجع الخطط والاستخدام.",
   "Cloud allowance is available again.": "رصيد السحابة متاح مجددًا.",
-  "Cloud transcription repeatedly failed, so this meeting switched to on-device transcription.": "فشل التفريغ السحابي مرارًا، لذا انتقل هذا الاجتماع إلى التفريغ على الجهاز.",
   "Cloud processing is unavailable. The meeting is continuing on-device.": "المعالجة السحابية غير متاحة. يستمر الاجتماع على الجهاز.",
   "Audio recording stopped because the file could not be written. Transcription is continuing.": "توقف تسجيل الصوت لتعذّر كتابة الملف. يستمر التفريغ.",
   "The meeting log could not be written. Check available disk space.": "تعذّرت كتابة سجل الاجتماع. تحقّق من مساحة القرص المتاحة.",

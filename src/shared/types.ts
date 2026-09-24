@@ -342,7 +342,6 @@ export interface AppOperationalNotice {
     | 'boost-login-required'
     | 'allowance-exhausted'
     | 'allowance-recovered'
-    | 'cloud-stt-local-fallback'
     | 'cloud-unavailable'
     | 'meeting-storage-low'
     | 'meeting-log-create-failed'
