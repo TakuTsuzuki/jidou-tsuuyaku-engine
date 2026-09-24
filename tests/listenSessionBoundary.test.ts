@@ -15,7 +15,7 @@ const electronMock = vi.hoisted(() => {
 
 const calendarMock = vi.hoisted(() => ({
   run: vi.fn(async () => ({ authorization: 'fullAccess' })),
-  listOverlappingEvents: vi.fn(async () => [] as Array<Record<string, unknown>>)
+  listOverlappingEvents: vi.fn(async (..._args: Parameters<typeof import('../src/main/calendarSync').listOverlappingEvents>) => [] as Array<Record<string, unknown>>)
 }))
 
 vi.mock('electron', () => ({
@@ -69,7 +69,7 @@ afterEach(() => {
 })
 
 describe('S72: ノート=停止→再開を跨ぐ会議の単位', () => {
-  const emitFinal = (session: { emit: (e: object) => void }, id: string, text: string, startMs: number): void =>
+  const emitFinal = (session: Pick<(typeof listenSessions)[number], 'emit'>, id: string, text: string, startMs: number): void =>
     session.emit({ utteranceId: id, text, isFinal: true, lang: 'en', startMs, endMs: startMs + 900 })
   const journalOf = (stamp: string): { seq: number; kind: string; meta?: { event?: string } }[] =>
     readFileSync(join(electronMock.userDataDir, 'sessions', stamp, 'segments.jsonl'), 'utf8')

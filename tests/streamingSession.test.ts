@@ -120,6 +120,8 @@ describe('S1-10: inference dispatch stays outside audio ingestion', () => {
     immediateInference = true
     const encode = vi.spyOn(wavCodec, 'pcm16ToWav')
     const set = vi.spyOn(Int16Array.prototype, 'set')
+    // Vitest erases receiver types; this spy observes the Int16Array copies exercised below.
+    const receivers = set.mock.contexts as Int16Array[]
     try {
       const { session, events } = makeSession()
       const pcm = frame(1000)
@@ -129,11 +131,11 @@ describe('S1-10: inference dispatch stays outside audio ingestion', () => {
       pcm.fill(0) // caller buffer may be reused after ingestion
       expect(encode).not.toHaveBeenCalled()
       expect(inferCalls).toHaveLength(0)
-      expect(set.mock.contexts.filter(target => target.length > FRAME_SAMPLES)).toHaveLength(0)
+      expect(receivers.filter(target => target.length > FRAME_SAMPLES)).toHaveLength(0)
       await draining
       expect(inferCalls).toHaveLength(1)
       expect(inferCalls[0].wav.subarray(44)).toEqual(expected)
-      expect(set.mock.contexts.filter(target => target.length > FRAME_SAMPLES)).toHaveLength(240)
+      expect(receivers.filter(target => target.length > FRAME_SAMPLES)).toHaveLength(240)
       expect(events.map(event => event.isFinal)).toEqual([true])
       await session.close()
     } finally {

@@ -350,7 +350,7 @@ describe('OWNER 2026-09-10: 翻訳失敗で原文を自動送話しない', () =
       const { controller, onSpoken, onMessage, playbackPlayers } = makeSpeakController()
       controller.onHotkeyTap()
       await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
-      sttSessions[0].emit({ text: 'これを勝手に送らない', lang: 'ja', isFinal: true })
+      sttSessions[0].emit({ utteranceId: 'test-utterance', startMs: 0, text: 'これを勝手に送らない', lang: 'ja', isFinal: true })
       controller.onHotkeyTap()
       await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'))
       expect(synthesize).not.toHaveBeenCalled()
@@ -378,7 +378,7 @@ describe('S43-6: 発話取消を翻訳providerへ伝える', () => {
     const { controller, onSpoken, playbackPlayers } = makeSpeakController()
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
-    sttSessions[0].emit({ text: '取り消す発話', lang: 'ja', isFinal: true })
+    sttSessions[0].emit({ utteranceId: 'test-utterance', startMs: 0, text: '取り消す発話', lang: 'ja', isFinal: true })
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('translating'))
     await vi.waitFor(() => expect(signal?.aborted).toBe(false))
@@ -426,7 +426,7 @@ describe('A-16: cancelled utterance ABA', () => {
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     const first = sttSessions[0]
-    first.emit({ text: '前の発話', lang: 'ja', isFinal: true, startMs: 0, endMs: 100 })
+    first.emit({ utteranceId: 'test-utterance', text: '前の発話', lang: 'ja', isFinal: true, startMs: 0, endMs: 100 })
     first.close.mockReturnValue(oldClose.promise)
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(first.close).toHaveBeenCalled())
@@ -467,7 +467,7 @@ describe('A-16: cancelled utterance ABA', () => {
 
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
-    sttSessions[0].emit({ text: 'old source', isFinal: true, lang: 'ja' })
+    sttSessions[0].emit({ utteranceId: 'test-utterance', startMs: 0, text: 'old source', isFinal: true, lang: 'ja' })
     controller.onHotkeyTap()
     await started[0].promise
     expect(controller.phaseNow()).toBe('translating')
@@ -475,7 +475,7 @@ describe('A-16: cancelled utterance ABA', () => {
     controller.cancel()
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(sttSessions).toHaveLength(2))
-    sttSessions[1].emit({ text: 'new source', isFinal: true, lang: 'ja' })
+    sttSessions[1].emit({ utteranceId: 'test-utterance', startMs: 0, text: 'new source', isFinal: true, lang: 'ja' })
     controller.onHotkeyTap()
     await started[1].promise
     newDelta.resolve('NEW')
@@ -607,7 +607,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     const stt = sttSessions[0]
-    stt.emit({ text: 'まだ確定していない', lang: 'ja', isFinal: false })
+    stt.emit({ utteranceId: 'test-utterance', startMs: 0, text: 'まだ確定していない', lang: 'ja', isFinal: false })
     stt.flush.mockImplementation(() => {
       if (failure === 'throw') throw new Error('flush failed')
       return Promise.reject(new Error('flush failed'))
@@ -624,7 +624,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     const { controller } = makeSpeakController({ win: false })
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
-    sttSessions[0].emit({ text: 'old partial', lang: 'ja', isFinal: false })
+    sttSessions[0].emit({ utteranceId: 'test-utterance', startMs: 0, text: 'old partial', lang: 'ja', isFinal: false })
     sttSessions[0].flush.mockImplementation(() => { throw new Error('old failure') })
     controller.onHotkeyTap()
     controller.cancel()
@@ -651,7 +651,7 @@ describe('S60-8 standalone speech and terminal state', () => {
     const pcm = new Int16Array([1, 100, -100, 0])
     controller.pushAudio({ speakInput16: pcm.buffer, realtimeInput24: new Int16Array(6).buffer })
     expect(sttSessions[0].sendAudio).toHaveBeenCalledWith(Buffer.from(pcm.buffer))
-    sttSessions[0].emit({ text: '请确认明天的会议。', lang: 'zh', isFinal: true })
+    sttSessions[0].emit({ utteranceId: 'test-utterance', startMs: 0, text: '请确认明天的会议。', lang: 'zh', isFinal: true })
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(playbackPlayers).toHaveLength(1))
     expect(synthesize).toHaveBeenCalledWith('en訳:请确认明天的会议。', { lang: 'en' })
@@ -725,14 +725,14 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     const stt = sttSessions[0]
-    stt.emit({ text: 'まだ確定していない', lang: 'ja', isFinal: false })
+    stt.emit({ utteranceId: 'test-utterance', startMs: 0, text: 'まだ確定していない', lang: 'ja', isFinal: false })
     controller.onHotkeyTap()
     controller.pushAudio({ speakInput16: new Int16Array(800).buffer, realtimeInput24: new Int16Array(1_200).buffer })
     expect.soft(stt.sendAudio).not.toHaveBeenCalled()
     controller.onHotkeyTap()
     expect.soft(controller.phaseNow()).toBe('idle')
     expect.soft(stt.flush).toHaveBeenCalledOnce()
-    stt.emit({ text: '取り消した旧確定', lang: 'ja', isFinal: true })
+    stt.emit({ utteranceId: 'test-utterance', startMs: 0, text: '取り消した旧確定', lang: 'ja', isFinal: true })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(synthesize).not.toHaveBeenCalled()
     expect(playbackPlayers).toHaveLength(0)
@@ -939,7 +939,7 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
   it('仮想マイクへ切り替えられない時はliveを公開せずrelayをListenへ戻す', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
-    routeOn.mockResolvedValueOnce({ ok: false, reason: 'route unavailable' })
+    routeOn.mockResolvedValueOnce({ ok: false, realMicName: null, reason: 'route unavailable' })
     const relay = {
       configured: () => true,
       available: () => true,

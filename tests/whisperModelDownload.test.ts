@@ -1,3 +1,4 @@
+import { localProcessing } from '../src/shared/processingState'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,7 @@ function sha256(bytes: Uint8Array): string {
 }
 
 function response(bytes: Uint8Array, status = 200): Response {
-  return new Response(bytes, {
+  return new Response(Uint8Array.from(bytes), {
     status,
     headers: status === 206 ? { 'content-range': `bytes 4-${bytes.length + 3}/${bytes.length + 4}` } : {}
   })
@@ -336,7 +337,7 @@ describe('OD-4 whisper model background download', () => {
       sttEngine: '-',
       sttReady: false,
       translatorReady: false,
-      processingMode: 'local'
+      processingState: localProcessing({ kind: 'checking' })
     }
 
     const started = await startRecordingCore(

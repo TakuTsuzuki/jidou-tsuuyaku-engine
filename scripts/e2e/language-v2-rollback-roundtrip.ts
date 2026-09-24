@@ -31,8 +31,8 @@ const forbiddenFixtureVariables = [
   'JIDO_BILLING_FIXTURE'
 ] as const
 
-function cleanEnvironment(): NodeJS.ProcessEnv {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+function cleanEnvironment(): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined).filter(([name]) =>
     !forbiddenFixtureVariables.includes(name as typeof forbiddenFixtureVariables[number]) &&
     !/(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/iu.test(name)))
   return { ...env, NODE_ENV: 'production', JIDO_EDITION: 'personal' }
@@ -46,7 +46,7 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)
 }
 
-function buildCurrent(env: NodeJS.ProcessEnv): void {
+function buildCurrent(env: Record<string, string>): void {
   execFileSync(join(root, 'node_modules/.bin/electron-vite'), ['build'], {
     cwd: root,
     env,
@@ -54,7 +54,7 @@ function buildCurrent(env: NodeJS.ProcessEnv): void {
   })
 }
 
-function buildOld(env: NodeJS.ProcessEnv, oldRoot: string): void {
+function buildOld(env: Record<string, string>, oldRoot: string): void {
   const archive = join(oldRoot, 'old.tar')
   execFileSync('git', ['archive', '--format=tar', oldCommit, '-o', archive], { cwd: root })
   execFileSync('tar', ['-xf', archive, '-C', oldRoot])
@@ -70,7 +70,7 @@ function buildOld(env: NodeJS.ProcessEnv, oldRoot: string): void {
 async function launch(
   main: string,
   userData: string,
-  env: NodeJS.ProcessEnv,
+  env: Record<string, string>,
   netlog: string
 ): Promise<{ app: ElectronApplication; page: Page; rendererNetworkCalls: string[] }> {
   const rendererNetworkCalls: string[] = []
@@ -94,7 +94,7 @@ async function launch(
 async function saveOldPair(
   main: string,
   userData: string,
-  env: NodeJS.ProcessEnv,
+  env: Record<string, string>,
   pair: { readonly myLang: 'ja' | 'en' | 'ko'; readonly meetingLang: 'ja' | 'en' | 'ko' },
   label: string
 ): Promise<{ rendererNetworkCalls: string[]; settings: unknown }> {
@@ -115,7 +115,7 @@ async function saveOldPair(
 
 async function launchV2(
   userData: string,
-  env: NodeJS.ProcessEnv,
+  env: Record<string, string>,
   label: string
 ): Promise<{
   app: ElectronApplication

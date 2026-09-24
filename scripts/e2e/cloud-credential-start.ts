@@ -66,7 +66,7 @@ async function main(): Promise<void> {
   try {
     // Runtime fixture injection is accepted only under the three-part gate:
     // JIDO_E2E=1 && NODE_ENV=test && !app.isPackaged.
-    const runtimeEnv = {
+    const runtimeEnv: Record<string, string> = {
       ...process.env,
       NODE_ENV: 'test',
       JIDO_E2E: '1',

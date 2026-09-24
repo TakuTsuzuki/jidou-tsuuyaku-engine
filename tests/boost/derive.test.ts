@@ -18,7 +18,7 @@ function facts(patch: Partial<BoostFacts> = {}): BoostFacts {
     scope: meetingScope(3, patch.meeting === 'idle' || patch.meeting === undefined ? null : 'm-1'),
     meeting: 'idle', entry: READY, entryResolving: false, session: { kind: 'absent' },
     lanes: IDLE_LOCAL_LANES, providerMode: 'local', speakIdle: true, simultaneous: 'off',
-    cleanup: 'not_started', accountEpoch: 0, allowance: { remainingSeconds: null, computedAt: null }, ...patch
+    minutesRetry: 'automatic', cleanup: 'not_started', accountEpoch: 0, allowance: { remainingSeconds: null, computedAt: null }, ...patch
   }
 }
 const admitted: BoostIntent = { kind: 'admitted', intentId: 'i1', proof: { revision: 'p1', checkedAt: READY.kind === 'ready' ? READY.checkedAt : '' } }

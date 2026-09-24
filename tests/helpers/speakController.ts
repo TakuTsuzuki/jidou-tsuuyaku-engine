@@ -4,7 +4,7 @@ import type { ContextStore } from '../../src/main/pipeline/context/ContextStore'
 import { SpeakController } from '../../src/main/speak'
 import type { RouteBoundary } from '../../src/main/audioRoute'
 import { fakeRoute } from './routeMock'
-import { SpeakPlayback, type SpeakPlayerHandlers } from '../../src/main/speak/playback'
+import { SpeakPlayback, type SpeakPlayerLike, type SpeakPlayerHandlers } from '../../src/main/speak/playback'
 import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
 import type { SpeakPlaybackPosition } from '../../src/shared/playbackPosition'
 import type { ListenOptions } from '../../src/shared/types'
@@ -24,7 +24,7 @@ export interface FakePlaybackPlayer {
   aborted: boolean
   running: boolean
   start(device: string): void
-  write(frame: ArrayBuffer | Buffer): boolean
+  write: SpeakPlayerLike['write']
   end(): void
   abort(): void
   isRunning(): boolean

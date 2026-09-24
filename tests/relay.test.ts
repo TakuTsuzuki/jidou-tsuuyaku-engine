@@ -1,3 +1,4 @@
+import { fakeCommercialRuntimeConfig } from './helpers/commercialRuntimeConfig'
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -144,6 +145,7 @@ function coordinatorFixture(
   clients: FakeCoordinatorClient[]
   messages: string[]
   availability: Array<{ available: boolean; reason: string | null }>
+  cloudLaneStopped: ReturnType<typeof vi.fn>
   recovered: ReturnType<typeof vi.fn>
   readyEpochs: number[]
   failedEpochs: Array<{ activeEpoch: number; retryable: boolean }>
@@ -173,11 +175,7 @@ function coordinatorFixture(
       relayAccessToken: vi.fn(async () => 'test-token')
     } as unknown as CommercialController,
     {
-      runtimeConfig: () => ({
-        apiUrl: 'https://api.example',
-        supabaseUrl: 'https://project.supabase.example',
-        supabaseAnonKey: 'anon-key'
-      }),
+      runtimeConfig: () => fakeCommercialRuntimeConfig(),
       createApi: () => api,
       createClient: (clientOptions) => {
         const client = new FakeCoordinatorClient(clientOptions, fixtureOptions.autoReady ?? true)
@@ -1250,7 +1248,7 @@ describe('S11-6/S11-7 relay activeEpoch transaction', () => {
 
     fixture.coordinator.stopForExternalFailure('quota_exhausted')
     stt.sendAudio(Buffer.from('after'))
-    stt.flush()
+    stt.flush!() // Relay STT supports flushing; SttSession also permits providers without it.
 
     expect(fixture.clients[0]!.stopped).toBe(true)
     expect(fixture.clients[0]!.audio).toHaveLength(1)

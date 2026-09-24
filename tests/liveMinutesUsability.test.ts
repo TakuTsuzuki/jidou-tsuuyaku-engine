@@ -1,3 +1,4 @@
+import OpenAI from 'openai'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@edition/main', () => { throw new Error('Shared model configuration must not import an edition runtime') })
 vi.mock('electron', () => { throw new Error('Pure minutes tests must not load Electron') })
@@ -6,7 +7,12 @@ import type { Llm } from '../src/main/pipeline/llm'
 import type { TranscriptSegment } from '../src/shared/types'
 const brief = { agenda: '', participants: '', myRole: '', glossary: [] }
 const seg = (id: string, text: string, startMs = 0): TranscriptSegment => ({ id, text, startMs, speaker: 'S1', lang: 'ja', isFinal: true })
-const model = (reply: unknown): Llm => ({ local: true, fastModel: 'test', qualityModel: 'test', label: 'test', client: { chat: { completions: { create: async () => ({ choices: [{ message: { content: JSON.stringify(reply) } }] }) } } } } as Llm)
+const model = (reply: unknown): Llm => ({
+  local: true, fastModel: 'test', qualityModel: 'test', label: 'test',
+  client: new OpenAI({ apiKey: 'test', fetch: async () => Response.json({
+    choices: [{ message: { content: JSON.stringify(reply) } }]
+  }) })
+})
 const section = (title: string, ids: string[]) => ({ title, synopsis: `${title}について検討した。`, summary: `${title}の条件を確認した。`, evidenceIds: ids })
 describe('S49 meeting understanding instead of a transcript list', () => {
   it('相づちだけを論点・未要約・アクションへ昇格しない', async () => {

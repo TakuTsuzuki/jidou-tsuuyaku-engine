@@ -17,7 +17,7 @@ describe('S74-1(v2) minutes.json store', () => {
     const value: MinutesFile = {
       formatVersion: 2,
       structured: {
-        sections: [{ title: '交付方案', summaries: ['周五交付。'], evidenceIds: ['E1'], details: [] }],
+        sections: [{ title: '交付方案', summaries: ['周五交付。'], synopses: [], evidenceIds: ['E1'], details: [] }],
         actions: [{ text: '确认交付内容。', speaker: 'S1', speakerInferred: false, owner: 'S1', ownerInferred: false, deadline: '周五', deadlineInferred: false, evidenceIds: ['E1'] }],
         decisions: [], questions: [], participants: [], evidenceIds: ['E1']
       },

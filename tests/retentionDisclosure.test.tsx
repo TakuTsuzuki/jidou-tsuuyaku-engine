@@ -34,8 +34,10 @@ function renderHeader(recordingEnabled: boolean): void {
     onOpenMenu={noop}
     onToggleListen={noop}
     onTogglePerformance={noop}
-    onToggleRecording={noop}
-    onToggleLive={noop}
+    onNewNote={noop}
+    onToggleSimultaneous={noop}
+    onOpenIssue={noop}
+    ticketLabel={null}
     onOpenSettings={noop}
     onOpenBilling={noop}
     billingBadge={{ label: '残高', accessibleName: '残高', tone: 'neutral' }}

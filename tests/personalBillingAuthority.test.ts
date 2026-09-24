@@ -78,6 +78,7 @@ describe('S37-3/T136 Personal main billing presentation authority', () => {
         now: () => new Date('2026-08-21T00:00:00Z')
       })
       for (const document of presentation.legal_documents) {
+        if (document.kind !== 'commercial_transactions' && document.kind !== 'terms' && document.kind !== 'privacy' && document.kind !== 'refund_policy') throw new Error('unexpected legal document kind')
         await expect(authority.openLegalDocument(document.kind, document.version)).resolves.toEqual({
           opened: true,
           userMessage: null

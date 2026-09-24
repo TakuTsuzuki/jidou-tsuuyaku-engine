@@ -1,9 +1,9 @@
+import { fakeCommercialRuntimeConfig } from './helpers/commercialRuntimeConfig'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildStartSessionRequest, decodeRelayStartedSessionReference, type StartSessionInput } from '../src/main/commercial/relay/protocol'
 import { RelaySessionApi } from '../src/main/commercial/relay/http'
 import { CommercialRelayCoordinator } from '../src/main/commercial/relay/coordinator'
 import type { RelayClientOptions } from '../src/main/commercial/relay/client'
-import type { CommercialRuntimeConfig } from '../src/main/commercial/config'
 import type { CommercialController } from '../src/main/commercial/auth'
 import { origin, dedicatedResponse, attempt } from './helpers/relayDedicatedFixture'
 
@@ -77,7 +77,7 @@ describe('S39-U3b dedicated relay', () => {
     vi.useFakeTimers()
     const start = vi.fn(async () => { throw Error(code) }), events = vi.fn(), stopped = vi.fn()
     const coordinator = new CommercialRelayCoordinator({} as CommercialController, {
-      runtimeConfig: () => ({ apiUrl: origin, relayUrl: origin, relayOrigins: [] }) as unknown as CommercialRuntimeConfig,
+      runtimeConfig: () => fakeCommercialRuntimeConfig({ apiUrl: origin, relayUrl: origin, relayOrigins: [] }),
       createApi: () => ({ start, end: async () => {} }), createClient: vi.fn()
     })
     coordinator.setHooks({ onMessage() {}, onUiEvent: events, onAvailability() {}, onCloudLaneStopped: stopped })
@@ -91,10 +91,10 @@ describe('S39-U3b dedicated relay', () => {
   it('coordinator pins source, forwards stop reason and does not start another operation automatically', async () => {
     vi.useFakeTimers()
     const start = vi.fn(async (request: StartSessionInput) => decodeRelayStartedSessionReference(dedicatedResponse(request.billingSource), origin, [], true))
-    const end = vi.fn(async () => {}), events = vi.fn(), stopped = vi.fn(), failed = vi.fn(), createApi = vi.fn(() => ({ start, end }))
+    const end = vi.fn(async () => {}), events = vi.fn(), stopped = vi.fn(), failed = vi.fn(), createApi = vi.fn((_options: ConstructorParameters<typeof RelaySessionApi>[0]) => ({ start, end }))
     let client!: RelayClientOptions
     const coordinator = new CommercialRelayCoordinator({ relayAccessToken: async () => 'test' } as unknown as CommercialController, {
-      runtimeConfig: () => ({ apiUrl: 'https://old.example', relayUrl: origin, relayOrigins: [origin] }) as CommercialRuntimeConfig,
+      runtimeConfig: () => fakeCommercialRuntimeConfig({ apiUrl: 'https://old.example', relayUrl: origin, relayOrigins: [origin] }),
       createApi, createClient: options => { client = options; return { start: async () => options.onReady?.(), stop() {}, sendAudio() {}, flush() {} } }
     })
     coordinator.setHooks({ onMessage() {}, onUiEvent: events, onAvailability() {}, onCloudLaneStopped: stopped, onCloudAttemptReady: () => true, onCloudAttemptFailed: failed })

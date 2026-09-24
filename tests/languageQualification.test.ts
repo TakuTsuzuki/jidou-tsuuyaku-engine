@@ -12,7 +12,7 @@ describe('S11-9 release qualification publication gate', () => {
 
     const released = LANGUAGE_CAPABILITIES.pair_capabilities.filter(
       (capability) =>
-        capability.status === 'release_available' || capability.status === 'business_verified'
+        ['release_available', 'business_verified'].includes(capability.status)
     )
     for (const language of SELECTABLE_LANGUAGE_IDS) {
       const paths = released.filter(

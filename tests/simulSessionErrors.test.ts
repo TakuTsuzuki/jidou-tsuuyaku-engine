@@ -29,7 +29,7 @@ function makeSession(stt: SttProvider): { events: LiveInterpreterEvent[]; sessio
   const session = new SimulSession(
     { stt, translate: noopTranslate, tts: noopTts },
     cfg,
-    { targetLang: 'en', context: '' },
+    { sourceLang: 'ja', targetLang: 'en', context: '' },
     { onEvent: (ev) => events.push(ev) }
   )
   return { events, session }

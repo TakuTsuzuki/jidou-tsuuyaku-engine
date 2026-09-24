@@ -13,8 +13,8 @@ describe('S11-3/S11-7 Speak language phrase boundary', () => {
         stopLiveInput: vi.fn(),
         cancelUnsentLive: vi.fn(),
         drainCommittedLive: vi.fn(async () => undefined),
-        applySelection: vi.fn(async (epoch) => calls.push(`apply:${epoch}`)),
-        resumeLive: vi.fn(async () => calls.push('resume'))
+        applySelection: vi.fn(async (epoch) => { calls.push(`apply:${epoch}`) }),
+        resumeLive: vi.fn(async () => { calls.push('resume') })
       })
       const swapping = boundary.swap(2)
       expect(calls).toEqual([])
@@ -31,9 +31,9 @@ describe('S11-3/S11-7 Speak language phrase boundary', () => {
       waitUntilIdle: vi.fn(async () => undefined),
       stopLiveInput: vi.fn(() => calls.push('stop-input')),
       cancelUnsentLive: vi.fn(() => calls.push('cancel-unsent')),
-      drainCommittedLive: vi.fn(async () => calls.push('drain')),
-      applySelection: vi.fn(async (epoch) => calls.push(`apply:${epoch}`)),
-      resumeLive: vi.fn(async () => calls.push('resume'))
+      drainCommittedLive: vi.fn(async () => { calls.push('drain') }),
+      applySelection: vi.fn(async (epoch) => { calls.push(`apply:${epoch}`) }),
+      resumeLive: vi.fn(async () => { calls.push('resume') })
     })
     const token = await boundary.swap(4)
     expect(calls).toEqual(['stop-input', 'cancel-unsent', 'drain', 'apply:4'])
@@ -49,9 +49,9 @@ describe('S11-3/S11-7 Speak language phrase boundary', () => {
       waitUntilIdle: vi.fn(async () => undefined),
       stopLiveInput: vi.fn(() => calls.push('stop-input')),
       cancelUnsentLive: vi.fn(() => calls.push('cancel-unsent')),
-      drainCommittedLive: vi.fn(async () => calls.push('drain')),
-      applySelection: vi.fn(async (epoch) => calls.push(`apply:${epoch}`)),
-      resumeLive: vi.fn(async () => calls.push('resume'))
+      drainCommittedLive: vi.fn(async () => { calls.push('drain') }),
+      applySelection: vi.fn(async (epoch) => { calls.push(`apply:${epoch}`) }),
+      resumeLive: vi.fn(async () => { calls.push('resume') })
     })
 
     await boundary.deactivate()
@@ -88,7 +88,7 @@ describe('S11-3/S11-7 Speak language phrase boundary', () => {
       stopLiveInput: vi.fn(),
       cancelUnsentLive: vi.fn(),
       drainCommittedLive: vi.fn(async () => undefined),
-      applySelection: vi.fn(async (epoch) => applied.push(epoch)),
+      applySelection: vi.fn(async (epoch) => { applied.push(epoch) }),
       resumeLive: vi.fn(async () => undefined)
     })
     const first = boundary.swap(2)

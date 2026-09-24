@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Fixtures intentionally retain unused locals for scenario readability.
+    "noUnusedLocals": false,
+    "allowImportingTsExtensions": true,
+    // Side-effect-only entrypoints such as bootstrap.ts are modules when loaded by tests.
+    "moduleDetection": "force",
+    // Infer contracts from existing .mjs helpers imported by TypeScript tests.
+    "allowJs": true
+  },
+  "include": ["tests", "scripts", "experimental", "src/renderer/src/env.d.ts"],
+  // These tests cover the legacy purchase/quota implementation scheduled for deletion.
+  "exclude": ["tests/billingPurchase.test.ts", "tests/commercialQuotaState.test.ts"]
+}

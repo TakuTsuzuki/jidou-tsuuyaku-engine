@@ -82,7 +82,7 @@ describe('P23 integer streaming resampler and five-credit mixer', () => {
     const deferred: Array<{ frame: Buffer; resolve(ack: NinjaMicHelperAckV1): void }> = []
     let cursor = 0n
     const transport: NinjaMicDescriptorTransport = {
-      exchange: vi.fn(async (frame: Buffer) => {
+      exchange: vi.fn(async (frame: Buffer): Promise<NinjaMicHelperAckV1> => {
         const kind = frame.readUInt16LE(6)
         const sequence = frame.readBigUInt64LE(24)
         if (kind === 1) return readyAck(sequence)

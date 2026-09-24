@@ -140,9 +140,10 @@ describe('S55 v2 Personal startup credential isolation', () => {
 
   it('parent waits for stdio close instead of accepting a truncated exit-time response', async () => {
     const child = new EventEmitter() as unknown as ChildProcessWithoutNullStreams
+    const stdout = new PassThrough()
     Object.assign(child, {
       stdin: new PassThrough(),
-      stdout: new PassThrough(),
+      stdout,
       stderr: new PassThrough(),
       kill: vi.fn()
     })
@@ -152,7 +153,7 @@ describe('S55 v2 Personal startup credential isolation', () => {
     // Node may report process exit before delivering the final stdout chunk.
     child.emit('exit', 0)
     const boundaryKey = '\\'.repeat(16_384)
-    child.stdout.end(JSON.stringify({ ok: true, apiKey: boundaryKey }))
+    stdout.end(JSON.stringify({ ok: true, apiKey: boundaryKey }))
     child.emit('close', 0)
 
     await expect(result).resolves.toBe(boundaryKey)

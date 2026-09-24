@@ -9,7 +9,7 @@ it('S32-5 prepares only on Whisper start and never loads the server before prepa
   const prepareModel = vi.fn(() => false)
   const provider = new LocalWhisperStt({ ...whisperConfig, serverBin: '/missing-whisper-test', prepareModel })
   expect(prepareModel).not.toHaveBeenCalled()
-  const options = { language: 'ja', sampleRate: 16000, onEvent: vi.fn(), onError: vi.fn() }
+  const options = { language: 'ja' as const, sampleRate: 16000, onEvent: vi.fn(), onError: vi.fn() }
   await expect(provider.start(options)).rejects.toThrow('Whisperモデルを準備しています')
   expect(prepareModel).toHaveBeenCalledOnce()
   expect(ensureServer).not.toHaveBeenCalled()

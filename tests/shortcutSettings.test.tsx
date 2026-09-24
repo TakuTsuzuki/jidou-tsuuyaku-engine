@@ -17,7 +17,7 @@ function setup(initial: unknown = snapshot) {
     getShortcuts: vi.fn(async () => initial), setShortcut, beginShortcutCapture: begin, endShortcutCapture: end,
     setLaunchAtLogin: vi.fn(async () => ({ ok: false, reason: 'save-failed', snapshot })),
     speakAssistShow: vi.fn(async () => {}), openPrivacySettings: vi.fn(async () => {}),
-    on: (channel, listener) => { listeners.set(channel, listener); return () => listeners.delete(channel) }
+    on: (channel: string, listener: (value: unknown) => void) => { listeners.set(channel, listener); return () => listeners.delete(channel) }
   } as any
   const view = render(<ShortcutSettings />)
   return { ...view, setShortcut, begin, end, push: (channel: string, value: unknown) => act(() => listeners.get(channel)?.(value)) }

@@ -32,7 +32,7 @@ async function post(path: string, body: Buffer | object): Promise<unknown> {
   const response = await fetch(`${E2E_BASE_URL}${path}`, {
     method: 'POST',
     headers: { 'content-type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' },
-    body: Buffer.isBuffer(body) ? body : JSON.stringify(body)
+    body: Buffer.isBuffer(body) ? Uint8Array.from(body) : JSON.stringify(body)
   })
   if (!response.ok) throw new Error(`${path} ${response.status} ${await response.text()}`)
   return response.json()

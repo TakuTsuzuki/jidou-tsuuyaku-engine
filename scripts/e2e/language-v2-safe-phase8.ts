@@ -52,8 +52,8 @@ interface OwnedEvidence {
   readonly diagnostic?: string
 }
 
-function cleanEnvironment(edition: 'personal' | 'commercial'): NodeJS.ProcessEnv {
-  const env = { ...process.env, NODE_ENV: 'production', JIDO_EDITION: edition }
+function cleanEnvironment(edition: 'personal' | 'commercial'): Record<string, string> {
+  const env: Record<string, string> = { ...process.env, NODE_ENV: 'production', JIDO_EDITION: edition }
   for (const key of forbiddenFixtureVariables) delete env[key]
   return env
 }
@@ -142,7 +142,7 @@ async function captureFresh(
   const startEnabled = await page.getByRole('button', { name: '● 開始', exact: true }).isEnabled()
   const visibleText = await page.locator('body').innerText()
   const controls = await page.locator('[data-language-shared-root="header"] select').count()
-  const assertions = id === 'LE2E-01'
+  const assertions: Record<string, boolean> = id === 'LE2E-01'
     ? {
         selfLanguageJa: language.preferences.selfLanguage === 'ja',
         otherLanguageEn: language.preferences.otherLanguage === 'en',
@@ -179,7 +179,7 @@ async function captureSticky(
   const persisted = readPreferences(userData)
   const screenshot = join(artifactRoot, `${id.toLowerCase()}.png`)
   await second.page.screenshot({ path: screenshot })
-  const assertions = id === 'LE2E-03'
+  const assertions: Record<string, boolean> = id === 'LE2E-03'
     ? {
         selfLanguageFr: second.language.preferences.selfLanguage === 'fr',
         osDidNotOverride: second.language.preferences.otherLanguage === 'en',
@@ -220,7 +220,7 @@ async function captureMigration(
   const oldRawUnchanged = readFileSync(v1Path).equals(legacy)
   const screenshot = join(artifactRoot, `${id.toLowerCase()}.png`)
   await second.page.screenshot({ path: screenshot })
-  const assertions = id === 'LE2E-10'
+  const assertions: Record<string, boolean> = id === 'LE2E-10'
     ? {
         v2Migrated: existsSync(join(userData, 'language-preferences-v2.json')),
         v1BytesUnchanged: oldRawUnchanged,

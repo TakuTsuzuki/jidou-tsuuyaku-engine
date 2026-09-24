@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url'
 const WORKER_FLAG = '--jido-commercial-credential-worker'
 const CHILD_TIMEOUT_MS = 10_000
 
-function sanitizedEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
+function sanitizedEnv(): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
   for (const key of Object.keys(env)) {
     if (key === 'OPENAI_API_KEY' || key.startsWith('JIDO_COMMERCIAL_')) delete env[key]
   }
@@ -85,7 +85,7 @@ function assertBuiltWorkerGuard(root: string): { bootstrap: string; worker: stri
 function runChild(
   executable: string,
   args: string[],
-  env: NodeJS.ProcessEnv,
+  env: Record<string, string>,
   timeoutMs = CHILD_TIMEOUT_MS
 ): Promise<{
   code: number | null

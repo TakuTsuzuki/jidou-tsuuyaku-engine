@@ -541,6 +541,7 @@ function closedWorkspaceRelativePath(value, label) {
   return parts
 }
 
+/** @param {NodeJS.ProcessEnv} baseEnvironment */
 export function commercial100AuthorityEnvironment(workspace, engineWorkspaceRoot, baseEnvironment = {}) {
   const authorityKeys = [
     'JIDO_COMMERCIAL_ROOT_AUTHORITY_PATH',

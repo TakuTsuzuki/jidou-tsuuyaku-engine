@@ -274,7 +274,7 @@ async function runBrokerStage(
     let buffered = Buffer.alloc(0)
     socket.on('data', (chunk) => {
       try {
-        buffered = Buffer.concat([buffered, chunk])
+        buffered = Buffer.concat([buffered, typeof chunk === 'string' ? Buffer.from(chunk) : chunk])
         while (buffered.length >= 4) {
           const length = buffered.readUInt32BE(0)
           if (buffered.length < length + 4) break
@@ -1010,12 +1010,12 @@ describe('S52-8 appPackagingEntries: 単体実行ヘルパーの署名entitlemen
       writeFileSync(join(app, 'Contents/Resources/vendor/bin/libwhisper.dylib'), Buffer.from('cffaedfe22222222', 'hex'))
       normalizeFixtureTree(app)
       const entries = appPackagingEntries(app)
-      const byPath = new Map(entries.map((entry: { path: string }) => [entry.path, entry]))
-      expect((byPath.get('Contents/Resources/vendor/bin/audio-feed') as { entitlementMode: string }).entitlementMode)
+      const byPath = new Map(entries.map((entry) => [entry.path, entry]))
+      expect(byPath.get('Contents/Resources/vendor/bin/audio-feed')!.entitlementMode)
         .toBe('exact-profile')
-      expect((byPath.get('Contents/Resources/vendor/bin/libwhisper.dylib') as { entitlementMode: string }).entitlementMode)
+      expect(byPath.get('Contents/Resources/vendor/bin/libwhisper.dylib')!.entitlementMode)
         .toBe('none')
-      expect((byPath.get('.') as { entitlementMode: string }).entitlementMode).toBe('exact-profile')
+      expect(byPath.get('.')!.entitlementMode).toBe('exact-profile')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

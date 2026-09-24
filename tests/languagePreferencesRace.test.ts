@@ -558,11 +558,11 @@ describe('S46: 同一言語ペア(議事録モード)', () => {
       kind: 'set_pair', selfLanguage: 'ja', otherLanguage, expectedRevision: 1
     })
     expect(result.ok).toBe(true)
-    expect(result.snapshot.preferences.selfLanguage).toBe('ja')
-    expect(result.snapshot.preferences.otherLanguage).toBe(otherLanguage)
+    expect(result.snapshot!.preferences.selfLanguage).toBe('ja')
+    expect(result.snapshot!.preferences.otherLanguage).toBe(otherLanguage)
     expect(transition).toHaveBeenCalledWith({
       selfLanguage: 'ja',
       otherLanguage
-    }, result.snapshot.preferences.revision)
+    }, result.snapshot!.preferences.revision)
   })
 })

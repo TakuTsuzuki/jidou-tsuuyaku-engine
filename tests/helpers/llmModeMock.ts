@@ -6,7 +6,8 @@
  * - getLlm は「plan」で結果を切り替える: cloud(OpenAI 相当) / local(probe 失敗→Apple FM 縮退) /
  *   delayed(仮想時計で delayMs 後に cloud) / none(LLM 無し)。実装の detect() が取りうる結果の等価クラス。
  */
-import type { Llm, LlmLane, ProcessingMode } from '../../src/main/pipeline/llm'
+import type { ProcessingMode } from '../../src/shared/types'
+import type { Llm, LlmLane } from '../../src/main/pipeline/llm'
 
 export type LlmPlanKnob = 'cloud' | 'local' | 'delayed' | 'none'
 
