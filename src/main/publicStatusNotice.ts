@@ -20,7 +20,18 @@ export function toPublicStatusNotice(
   if (!value) return undefined
 
   let mapped: NoticeWithoutTime
-  if (value === '無音が続いたため、入力を終了しました。') {
+  // 監査 2026-09-24: 下の汎用分岐(マイク/通訳/翻訳)へ溶けて意味を失っていた通知を先に固定文へ写す
+  if (value.includes('取りこぼしました')) {
+    mapped = notice('audio', 'warning', 'audio-journal-overflow')
+  } else if (value.includes('マイク取り込みを再開できない')) {
+    mapped = notice('translation', 'warning', 'simultaneous-input-lost')
+  } else if (value.includes('同時通訳の再接続に') && value.includes('失敗')) {
+    mapped = notice('translation', 'warning', 'simultaneous-connection-lost')
+  } else if (value.includes('同時通訳の接続が切れました')) {
+    mapped = notice('translation', 'warning', 'simultaneous-reconnecting')
+  } else if (value.includes('送話しませんでした')) {
+    mapped = notice('translation', 'warning', 'translation-failed-not-sent')
+  } else if (value === '無音が続いたため、入力を終了しました。') {
     mapped = notice('meeting', 'info', 'meeting-idle-stopped')
   } else if (value.includes('空き容量が500MB未満')) {
     mapped = notice('meeting', 'warning', 'meeting-storage-low')

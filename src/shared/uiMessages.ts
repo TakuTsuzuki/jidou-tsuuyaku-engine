@@ -37,6 +37,11 @@ const OPERATIONAL_NOTICE_TEXT: Record<AppOperationalNotice['messageId'], Localiz
   'minutes-saved': { ja: '議事録を保存しました。', en: 'Minutes saved.' },
   'meeting-updated': { ja: '会議データを更新しました。', en: 'Meeting data updated.' },
   'translation-checking': { ja: '翻訳・通訳の状態を確認しています。会議は継続しています。', en: 'Checking translation and interpretation. The meeting is continuing.' },
+  'audio-journal-overflow': { ja: '復帰が長引いたため、音声の一部を文字起こしできませんでした。会議は継続しています。', en: 'Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.' },
+  'simultaneous-input-lost': { ja: '同時通訳のマイク取り込みを再開できないため、同時通訳を停止しました。いまは生声が相手に届いています。', en: 'Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.' },
+  'simultaneous-connection-lost': { ja: '同時通訳の接続を回復できないため、同時通訳を停止しました。いまは生声が相手に届いています。', en: 'Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.' },
+  'simultaneous-reconnecting': { ja: '同時通訳の接続が切れたため再接続しています。この間の発話は通訳されません。', en: 'The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.' },
+  'translation-failed-not-sent': { ja: '翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます。', en: 'Translation failed, so nothing was sent. You can retry the translation from the transcript.' },
   'system-check-failed': { ja: '一部の処理を確認できませんでした。設定から状態を確認してください。', en: 'Some processing status could not be confirmed. Check the status in Settings.' }
 }
 

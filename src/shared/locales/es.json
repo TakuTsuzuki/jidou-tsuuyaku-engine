@@ -1015,5 +1015,10 @@
   "Retry ending the meeting": "Reintentar finalizar la reunión",
   "End meeting": "Finalizar reunión",
   "End": "Finalizar",
-  "The meeting seems to have ended and a different conversation is being captured.": "Parece que la reunión terminó y se está capturando otra conversación."
+  "The meeting seems to have ended and a different conversation is being captured.": "Parece que la reunión terminó y se está capturando otra conversación.",
+  "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "La recuperación tardó demasiado y parte del audio no se pudo transcribir. La reunión continúa.",
+  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "Se detuvo la interpretación simultánea porque no se pudo reanudar la captura del micrófono. Ahora la otra persona escucha tu voz natural.",
+  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "Se detuvo la interpretación simultánea porque no se pudo restablecer la conexión. Ahora la otra persona escucha tu voz natural.",
+  "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "La conexión de la interpretación simultánea se cortó y se está reconectando. Lo que se diga mientras tanto no se interpreta.",
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "La traducción falló, así que no se envió nada. Puedes volver a intentar la traducción desde la transcripción."
 }

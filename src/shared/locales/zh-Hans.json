@@ -1015,5 +1015,10 @@
   "Retry ending the meeting": "重试结束会议",
   "End meeting": "结束会议",
   "End": "结束",
-  "The meeting seems to have ended and a different conversation is being captured.": "会议似乎已经结束，正在记录的是另一段对话。"
+  "The meeting seems to have ended and a different conversation is being captured.": "会议似乎已经结束，正在记录的是另一段对话。",
+  "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "恢复耗时过长，部分音频未能转写。会议仍在继续。",
+  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "无法恢复同声传译的麦克风采集，已停止同声传译。现在对方听到的是你的原声。",
+  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "无法恢复同声传译的连接，已停止同声传译。现在对方听到的是你的原声。",
+  "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "同声传译连接已断开，正在重新连接。在此期间的发言不会被翻译。",
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "翻译失败，因此没有发送。可以在发言记录中重试翻译。"
 }

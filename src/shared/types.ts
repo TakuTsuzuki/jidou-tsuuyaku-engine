@@ -368,6 +368,11 @@ export interface AppOperationalNotice {
     | 'minutes-saved'
     | 'meeting-updated'
     | 'translation-checking'
+    | 'audio-journal-overflow'
+    | 'simultaneous-input-lost'
+    | 'simultaneous-connection-lost'
+    | 'simultaneous-reconnecting'
+    | 'translation-failed-not-sent'
     | 'system-check-failed'
   occurredAt: number
 }

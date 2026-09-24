@@ -31,7 +31,13 @@ describe('renderer-facing operational notice boundary', () => {
     ['通訳モード: 別の通訳プロセスが仮想マイクを使用中のため、通訳を開始できません。(AI音声は相手に届きません)', 'vmic-lease-busy', 'warning'],
     ['通訳モード: 仮想マイクのドライバが古いため通訳を開始できません。更新してください。(AI音声は相手に届きません)', 'vmic-driver-outdated', 'warning'],
     ['通訳モード: 既定入力の切替が時間内に確認できませんでした(AI音声は相手に届きません)', 'interpretation-route-failed', 'warning'],
-    ['⚠ 通訳の音声経路: 既定入力が他のアプリ(Bluetooth通話・マイクテスト等)に奪われました', 'interpretation-route-failed', 'warning']
+    ['⚠ 通訳の音声経路: 既定入力が他のアプリ(Bluetooth通話・マイクテスト等)に奪われました', 'interpretation-route-failed', 'warning'],
+    // 監査 2026-09-24: 汎用の「マイク/翻訳/確認できません」へ溶けて意味を失っていた通知
+    ['⚠ 復帰が長引いたため約12秒分の音声を取りこぼしました', 'audio-journal-overflow', 'warning'],
+    ['⚠ 同時通訳のマイク取り込みを再開できないため、同時通訳を停止しました(いまは生声が相手に届いています)', 'simultaneous-input-lost', 'warning'],
+    ['同時通訳の再接続に3回連続で失敗しました: socket hang up', 'simultaneous-connection-lost', 'warning'],
+    ['同時通訳の接続が切れました。再接続しています(この間の発話は通訳されません)', 'simultaneous-reconnecting', 'warning'],
+    ['翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます', 'translation-failed-not-sent', 'warning']
   ] as const)('preserves actionable storage/finalization semantics across every display language: %s', (raw, messageId, severity) => {
     const result = toPublicStatusNotice(raw, 123)!
     expect(result).toMatchObject({ messageId, severity })

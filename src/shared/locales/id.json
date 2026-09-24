@@ -1015,5 +1015,10 @@
   "Retry ending the meeting": "Coba lagi mengakhiri rapat",
   "End meeting": "Akhiri rapat",
   "End": "Akhiri",
-  "The meeting seems to have ended and a different conversation is being captured.": "Rapat tampaknya sudah selesai dan percakapan lain sedang direkam."
+  "The meeting seems to have ended and a different conversation is being captured.": "Rapat tampaknya sudah selesai dan percakapan lain sedang direkam.",
+  "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "Pemulihan terlalu lama sehingga sebagian audio tidak dapat ditranskripsikan. Rapat tetap berlangsung.",
+  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "Penerjemahan simultan dihentikan karena pengambilan mikrofon tidak dapat dilanjutkan. Sekarang lawan bicara mendengar suara asli Anda.",
+  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "Penerjemahan simultan dihentikan karena koneksi tidak dapat dipulihkan. Sekarang lawan bicara mendengar suara asli Anda.",
+  "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "Koneksi penerjemahan simultan terputus dan sedang disambungkan kembali. Ucapan selama waktu ini tidak diterjemahkan.",
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "Terjemahan gagal, jadi tidak ada yang dikirim. Anda dapat mencoba menerjemahkan lagi dari transkrip."
 }

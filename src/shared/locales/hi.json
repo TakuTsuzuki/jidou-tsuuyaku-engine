@@ -1015,5 +1015,10 @@
   "Retry ending the meeting": "मीटिंग समाप्त करने की फिर से कोशिश करें",
   "End meeting": "मीटिंग समाप्त करें",
   "End": "समाप्त",
-  "The meeting seems to have ended and a different conversation is being captured.": "लगता है मीटिंग खत्म हो गई है और कोई दूसरी बातचीत कैप्चर हो रही है।"
+  "The meeting seems to have ended and a different conversation is being captured.": "लगता है मीटिंग खत्म हो गई है और कोई दूसरी बातचीत कैप्चर हो रही है।",
+  "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "रिकवरी में बहुत समय लगा, इसलिए ऑडियो का कुछ हिस्सा ट्रांसक्राइब नहीं हो सका। मीटिंग जारी है।",
+  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "माइक्रोफ़ोन कैप्चर फिर से शुरू नहीं हो सका, इसलिए साथ-साथ अनुवाद रोक दिया गया। अब सामने वाले को आपकी असली आवाज़ सुनाई दे रही है।",
+  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "कनेक्शन बहाल नहीं हो सका, इसलिए साथ-साथ अनुवाद रोक दिया गया। अब सामने वाले को आपकी असली आवाज़ सुनाई दे रही है।",
+  "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "साथ-साथ अनुवाद का कनेक्शन टूट गया है और फिर से जुड़ रहा है। इस दौरान कही गई बातों का अनुवाद नहीं होगा।",
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "अनुवाद विफल रहा, इसलिए कुछ भी नहीं भेजा गया। आप ट्रांसक्रिप्ट से अनुवाद फिर से आज़मा सकते हैं।"
 }

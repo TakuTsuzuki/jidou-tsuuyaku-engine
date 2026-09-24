@@ -1015,5 +1015,10 @@
   "Retry ending the meeting": "إعادة محاولة إنهاء الاجتماع",
   "End meeting": "إنهاء الاجتماع",
   "End": "إنهاء",
-  "The meeting seems to have ended and a different conversation is being captured.": "يبدو أن الاجتماع انتهى ويجري التقاط محادثة أخرى."
+  "The meeting seems to have ended and a different conversation is being captured.": "يبدو أن الاجتماع انتهى ويجري التقاط محادثة أخرى.",
+  "Recovery took too long, so part of the audio could not be transcribed. The meeting is continuing.": "استغرقت الاستعادة وقتًا طويلًا، لذا تعذّر تفريغ جزء من الصوت. الاجتماع مستمر.",
+  "Simultaneous interpretation stopped because microphone capture could not resume. Your natural voice is now reaching the other party.": "توقفت الترجمة الفورية لأنه تعذّر استئناف التقاط الميكروفون. يسمع الطرف الآخر صوتك الطبيعي الآن.",
+  "Simultaneous interpretation stopped because the connection could not be restored. Your natural voice is now reaching the other party.": "توقفت الترجمة الفورية لأنه تعذّرت استعادة الاتصال. يسمع الطرف الآخر صوتك الطبيعي الآن.",
+  "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "انقطع اتصال الترجمة الفورية وتجري إعادة الاتصال. لن تُترجَم الأحاديث خلال هذه المدة.",
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "فشلت الترجمة، لذا لم يُرسَل شيء. يمكنك إعادة محاولة الترجمة من سجل الحديث."
 }

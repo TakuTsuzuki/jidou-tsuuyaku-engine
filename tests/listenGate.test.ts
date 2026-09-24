@@ -29,6 +29,13 @@ function statusMessages(send: ReturnType<typeof vi.fn>): string[] {
     .filter((m): m is string => typeof m === 'string')
 }
 
+function noticeIds(send: ReturnType<typeof vi.fn>): string[] {
+  return send.mock.calls
+    .filter(([channel]) => channel === IPC.M2R.STATUS)
+    .map(([, status]) => (status as AppStatus).notice?.messageId as string | undefined)
+    .filter((id): id is string => typeof id === 'string')
+}
+
 async function startedPipeline(
   langs: { meetingLang: 'en' | 'zh'; myLang: 'ja' | 'ko' } = {
     meetingLang: 'en',
@@ -249,7 +256,34 @@ describe('S1-12/LF-14: STT自動復帰(有界バックオフ+ジャーナル追�
     const revived = listenSessions.at(-1)!
     expect(revived).not.toBe(listenSessions[0])
     expect(revived.sendAudio.mock.calls.length).toBeGreaterThanOrEqual(5)
-    expect(statusMessages(send).some((m) => m.includes('取りこぼしました'))).toBe(false)
+    // 監査 2026-09-24: 公開通知は固定文へ写されるため、生の文言ではなくmessageIdで否定する
+    expect(noticeIds(send)).not.toContain('audio-journal-overflow')
+  })
+
+  it('L5/S1-12: 容量超の障害で溢れた欠落は、汎用のマイク通知ではなく専用通知として1回だけ知らせる', async () => {
+    const { pipeline, send } = await startedPipeline()
+
+    setListenSttStartError(new Error('boom'))
+    listenSessions[0].fail(new Error('died'))
+    // 容量120秒=2400フレームを100フレーム(約5秒)超える
+    for (let i = 0; i < 2_500; i++) pipeline.pushAudio(frame())
+
+    setListenSttStartError(null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    const revived = listenSessions.filter((session) => session.opts.channel === 'remote').at(-1)!
+    expect(revived).not.toBe(listenSessions[0])
+    expect(revived.sendAudio).toHaveBeenCalledTimes(2_400)
+    expect(noticeIds(send).filter((id) => id === 'audio-journal-overflow')).toHaveLength(1)
+    expect(noticeIds(send)).not.toContain('audio-input-issue')
+    expect(statusMessages(send)).toContain(operationalNoticeText('audio-journal-overflow', 'ja'))
+
+    // 同じ会議中の2回目の溢れで通知を連発しない
+    setListenSttStartError(new Error('boom again'))
+    revived.fail(new Error('died again'))
+    for (let i = 0; i < 2_500; i++) pipeline.pushAudio(frame())
+    setListenSttStartError(null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(noticeIds(send).filter((id) => id === 'audio-journal-overflow')).toHaveLength(1)
   })
 
   it('final前にsessionが死んでも、最後のfinal以降の未確定tailだけをbyte-exact再送する', async () => {
