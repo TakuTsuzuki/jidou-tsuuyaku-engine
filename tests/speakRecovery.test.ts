@@ -953,7 +953,9 @@ describe('S8-10: startRecordingとstartLiveの競合', () => {
     expect(routeOn).not.toHaveBeenCalled()
   })
 
-  it('仮想マイクへ切り替えられない時はliveを公開せずrelayをListenへ戻す', async () => {
+  // relay を Listen へ戻すのは同時通訳の意図の調停(meetingProcessingMode の S3/AP-99)。ここは speak が
+  // simul 準備を1回だけ要求し、live を公開しないことを確かめる(旧名「relayをListenへ戻す」は確かめていなかった)
+  it('仮想マイクへ切り替えられない時はliveを公開せず、relayへはsimul準備を1回だけ要求する', async () => {
     process.env.OPENAI_API_KEY = 'test-key'
     resetLlmMock({ local: false })
     routeOn.mockResolvedValueOnce({ ok: false, realMicName: null, reason: 'route unavailable' })

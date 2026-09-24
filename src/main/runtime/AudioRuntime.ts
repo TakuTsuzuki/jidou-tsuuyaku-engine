@@ -279,10 +279,9 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
     (phase) => {
       listen.setSpeakPhase(phase)
       mic?.setPhase(phase)
-      if (phase === 'idle') {
-        applyPendingProcessingMode()
-        void relay?.setMode('listen')
-      }
+      // relay の lane(Listen/同時通訳)は同時通訳の意図の調停が cloud attempt で持つ(S3)。
+      // 旧 relay.setMode('listen') は mode を変えない no-op だったので置かない
+      if (phase === 'idle') applyPendingProcessingMode()
     },
     // 自分のAI発話も発言ログ・議事録へ記録
     // S4-6: idはSpeak側が採番。送達補正(同一idの再呼び出し)が同じセグメントを上書きする
