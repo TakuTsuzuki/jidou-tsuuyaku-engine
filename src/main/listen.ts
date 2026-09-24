@@ -249,7 +249,7 @@ export class ListenPipeline {
    * `sttDrain` は排水中だけ非 null(停止はこれを待ち、旧セッションの終端確定を取りこぼさない)。
    */
   private sttSwap: Promise<void> = Promise.resolve()
-  private sttDrain: Promise<void> | null = null
+  private sttDrain: Promise<unknown> | null = null
   /**
    * S11-7/CORE-2: 交換で外した旧セッションの世代と、その時点の言語。排水中だけ非 null。
    * 旧セッションの flush/close が返す終端確定は旧世代・旧言語のまま受理する(旧 selection で完走)
@@ -969,19 +969,41 @@ export class ListenPipeline {
     // S72/R17: Listen中は STT セッションを交換し、境界の瞬間に話していた発話の終端確定を旧ノートへ回収してから閉じる
     // (交換しないと旧セッションの遅着 final が新ノートへ混ざる)。境界後の音声は journal に溜まり、新セッションへ届く。
     let swapped = false
+    const boundaryIssues: MeetingFinalizationIssue[] = []
     if (this.status.listening) {
       const detached = this.detachSttSessions(this.langs)
       swapped = true
-      await this.enqueueSttSwap(() => this.drainDetachedSttSessions(detached))
+      await this.enqueueSttSwap(async () => {
+        boundaryIssues.push(...await this.drainDetachedSttSessions(detached))
+      })
     }
     // S72-3: Listen中に押されたときも、旧ノートの派生物(transcript/minutes)を停止時と同じ経路で残す。
     // 停止中は直前の停止で保存済み(セグメント集合は変わっていない)なので再生成しない
     const previousStamp = this.sessionStamp
-    const previousSegments = [...this.sessionSegments.values()]
     const previousDir = this.meetingDir
+    if (this.status.listening && previousStamp) {
+      // L13(監査 2026-09-24): 旧ノートの終了結果は停止と同じ事実から決める(旧: 固定の complete)。
+      // 境界の終端確定・積み残しの翻訳(有界に排水)・失敗した翻訳・書けなかったログ行
+      const translationTimeout = await this.drainTerminalTranslationJobs(5_000, boundaryIssues)
+      if (translationTimeout) boundaryIssues.push(translationTimeout)
+      const failedTranslations = this.failedTranslationKeys()
+      if (failedTranslations.length > 0) {
+        boundaryIssues.push({ stage: 'translation', kind: 'error', reason: `terminal-translation-failed:${failedTranslations.join(',')}` })
+      }
+      const unwritten = await this.flushMeetingLogs()
+      if (unwritten > 0) {
+        boundaryIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-unwritten:${unwritten}` })
+      }
+    }
+    const previousSegments = [...this.sessionSegments.values()]
     if (this.status.listening && previousStamp && previousSegments.length > 0) {
+      const finalization = this.finalizationOutcome(boundaryIssues)
+      this.logTerminalMeta({ meetingFinalization: finalization }, boundaryIssues)
+      if (finalization.kind !== 'complete') {
+        this.sendStatus({ message: '会議の終了処理に未完了があります。保存済みの範囲を履歴で確認できます。' })
+      }
       try {
-        this.saveAutomaticArtifacts(previousStamp, previousSegments, previousDir, { kind: 'complete', issues: [] })
+        this.saveAutomaticArtifacts(previousStamp, previousSegments, previousDir, finalization)
       } catch (err) {
         // 永続化は補助機能(S35)。旧ノートの派生物が作れなくても新しいノートは開く
         this.sendStatus({ message: `文字起こしの自動保存に失敗: ${(err as Error).message}` })
@@ -1238,16 +1260,12 @@ export class ListenPipeline {
     terminalIssues.push(...await this.closePendingProviders())
     const translationTimeout = await this.drainTerminalTranslationJobs(5_000, terminalIssues)
     if (translationTimeout) terminalIssues.push(translationTimeout)
-    const failedTranslations = [...this.sessionSegments.values()].flatMap((segment) =>
-      Object.entries(segment.translationOutcomes ?? {})
-        .filter(([, outcome]) => outcome?.kind === 'failed')
-        .map(([lang]) => `${segment.id}:${lang}`)
-    )
+    const failedTranslations = this.failedTranslationKeys()
     if (failedTranslations.length > 0) {
       terminalIssues.push({
         stage: 'translation',
         kind: 'error',
-        reason: `terminal-translation-failed:${failedTranslations.sort().join(',')}`
+        reason: `terminal-translation-failed:${failedTranslations.join(',')}`
       })
     }
     this.logTerminalMeta({ meetingFinalization: this.finalizationOutcome(terminalIssues) }, terminalIssues)
@@ -1341,6 +1359,24 @@ export class ListenPipeline {
     ]
     this.sendStatus({ lastMeetingOutcome: this.finalizationOutcome(issues) })
     return this.status
+  }
+
+  /** 現在ノートで訳が失敗のまま残っている `segmentId:lang`(整列済み) */
+  private failedTranslationKeys(): string[] {
+    return [...this.sessionSegments.values()].flatMap((segment) =>
+      Object.entries(segment.translationOutcomes ?? {})
+        .filter(([, outcome]) => outcome?.kind === 'failed')
+        .map(([lang]) => `${segment.id}:${lang}`)
+    ).sort()
+  }
+
+  /** ノートを閉じずにログを書き切り、書けずに残った行数を返す(L13: 新しいノートの境界) */
+  private async flushMeetingLogs(): Promise<number> {
+    const log = this.meetingLog
+    const audioLog = this.audioLog
+    await audioLog?.flush()
+    await log?.flush()
+    return (audioLog?.unwrittenLines() ?? 0) + (log?.unwrittenLines() ?? 0)
   }
 
   private finalizationOutcome(issues: MeetingFinalizationIssue[]): MeetingFinalizationOutcome {
@@ -1464,20 +1500,24 @@ export class ListenPipeline {
    * それでも確定しなかった投入済みの音声を journal から新セッションへ戻す(障害復帰と同じ再投入)。
    * 確定済みの区間は戻さないので、旧確定と再投入が二重にならない。
    */
-  private drainDetachedSttSessions(detached: { remote: SttSession | null; my: SttSession | null }): Promise<void> {
-    if (!detached.remote && !detached.my) return Promise.resolve()
+  /** 交換で外した旧セッションの終端確定。未完了(timeout/失敗)は旧ノートの終了結果へ渡す(L13) */
+  private drainDetachedSttSessions(
+    detached: { remote: SttSession | null; my: SttSession | null }
+  ): Promise<MeetingFinalizationIssue[]> {
+    if (!detached.remote && !detached.my) return Promise.resolve([])
     const { remote, my } = detached
+    const terminal = async (
+      prefix: 'remote' | 'my',
+      session: SttSession
+    ): Promise<MeetingFinalizationIssue[]> => [
+      await this.awaitProviderTerminal(`${prefix}-flush`, () => session.flush?.(), 2_000),
+      await this.awaitProviderTerminal(`${prefix}-close`, () => session.close(), 2_000)
+    ].filter((issue): issue is MeetingFinalizationIssue => issue !== null)
     const drain = (async () => {
-      await Promise.all([
-        remote
-          ? this.awaitProviderTerminal('remote-flush', () => remote.flush?.(), 2_000)
-            .then(() => this.awaitProviderTerminal('remote-close', () => remote.close(), 2_000))
-          : undefined,
-        my
-          ? this.awaitProviderTerminal('my-flush', () => my.flush?.(), 2_000)
-            .then(() => this.awaitProviderTerminal('my-close', () => my.close(), 2_000))
-          : undefined
-      ])
+      const issues = (await Promise.all([
+        remote ? terminal('remote', remote) : [],
+        my ? terminal('my', my) : []
+      ])).flat()
       if (remote) {
         this.remoteDraining = null
         this.replayUnacknowledgedAudio('remote')
@@ -1488,6 +1528,7 @@ export class ListenPipeline {
         this.replayUnacknowledgedAudio('me')
         this.resetMySessionAudioClock()
       }
+      return issues
     })()
     this.sttDrain = drain
     return drain.finally(() => { if (this.sttDrain === drain) this.sttDrain = null })

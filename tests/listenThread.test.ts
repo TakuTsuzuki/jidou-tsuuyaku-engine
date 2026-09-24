@@ -220,6 +220,40 @@ describe('S11-2: 言語ライブ切替時の訳バックフィル', () => {
     expect(pipeline.getStore().finalSegments()).toEqual([
       expect.objectContaining({ text: 'identical source', translations: { ja: '新会議の訳' } })
     ])
+    // L13: 境界は旧ノートの訳を最大5秒待つ。これはその待ちが時間切れになった後の遅着
+  }, 12_000)
+
+  it('L13(監査 2026-09-24): 境界で走行中の旧ノートの訳は、有界の待ちの間に届けば旧ノートで確定する', async () => {
+    const send = vi.fn()
+    const win = { webContents: { send } } as unknown as BrowserWindow
+    const pipeline = new ListenPipeline(() => win)
+    await flush()
+
+    let releaseOld: (() => void) | undefined
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+    setTranslatorStreamFactory(() => (async function *translate(): AsyncGenerator<string> {
+      await oldGate
+      yield '旧ノートの訳'
+    })())
+
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    listenSessions[0].emit({ utteranceId: 'boundary-inflight', text: 'said just before the new note', isFinal: true,
+      lang: 'en', startMs: 0, endMs: 900 })
+    await vi.waitFor(() => expect(translateCalls).toHaveLength(1))
+
+    let settled = false
+    const reset = pipeline.resetThread('meeting-generation-2').then(() => { settled = true })
+    // STT交換の排水が済み、境界が訳の排水だけを待っている時点で解放する
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(settled).toBe(false)
+    releaseOld?.()
+    await reset
+
+    const translations = send.mock.calls
+      .filter(([channel]) => channel === IPC.M2R.TRANSLATION)
+      .map(([, payload]) => (payload as { text?: string }).text)
+    expect(translations).toContain('旧ノートの訳')
+    expect(pipeline.getStore().finalSegments()).toEqual([])
   })
 })
 

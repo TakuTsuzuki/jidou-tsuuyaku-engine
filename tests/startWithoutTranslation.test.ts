@@ -11,6 +11,11 @@ vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+// 字幕翻訳は常に端末内 Apple(S69-2)。本物の翻訳ヘルパーを起動しない(新しいノートの境界は訳の排水を待つ=L13)
+vi.mock('../src/main/pipeline/translate/appleMt', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/main/pipeline/translate/appleMt')>(),
+  AppleTranslator: (await import('./helpers/translatorMock')).LlmTranslator
+}))
 
 import {
   listenSessions,

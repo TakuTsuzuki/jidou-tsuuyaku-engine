@@ -19,6 +19,11 @@ vi.mock('../src/main/pipeline/stt', () => import('./helpers/listenSttMock'))
 vi.mock('../src/main/pipeline/llm', () => import('./helpers/llmMock'))
 vi.mock('../src/main/settings', () => import('./helpers/settingsMock'))
 vi.mock('../src/main/pipeline/translate/openai', () => import('./helpers/translatorMock'))
+// 字幕翻訳は常に端末内 Apple(S69-2)。本物の翻訳ヘルパーを起動しない(新しいノートの境界は訳の排水を待つ=L13)
+vi.mock('../src/main/pipeline/translate/appleMt', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/main/pipeline/translate/appleMt')>(),
+  AppleTranslator: (await import('./helpers/translatorMock')).LlmTranslator
+}))
 vi.mock('../src/main/inkdown', () => ({
   inkdownStatus: () => ({ available: false, vaultPath: null }),
   saveMinutesToFolder: vi.fn(),
@@ -349,4 +354,44 @@ describe('P20: terminal finalization is visible in persisted products', () => {
     await vi.waitFor(() => expect(existsSync(join(dir, 'minutes.md'))).toBe(true))
     expect(readFileSync(join(dir, 'minutes.md'), 'utf8')).toContain('会議終了処理: 失敗')
   })
+
+  it('L13(監査 2026-09-24): 会議中の「新しいノート」で閉じた旧ノートも、境界の終端確定の失敗を履歴と議事録に残す', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    const dir = pipeline.currentSessionDir()!
+    const stamp = basename(dir)
+    listenSessions[0].emit({
+      utteranceId: 'boundary-terminal-failure', text: '境界の終端確定テスト',
+      isFinal: true, lang: 'zh', startMs: 0, endMs: 500
+    })
+    await flush()
+    listenSessions[0].flush.mockRejectedValueOnce(new Error('terminal-stt-error'))
+
+    await pipeline.resetThread(`${Date.now()}-reset`)
+    expect(getHistorySession(stamp)?.finalization?.kind).toBe('failed')
+    await vi.waitFor(() => expect(existsSync(join(dir, 'minutes.md'))).toBe(true))
+    expect(readFileSync(join(dir, 'minutes.md'), 'utf8')).toContain('会議終了処理: 失敗')
+    await pipeline.stop()
+  })
+
+  it('L13 negative control: 境界の終端確定が成功した旧ノートは完了として残す', async () => {
+    const pipeline = newPipeline()
+    await flush()
+    await pipeline.start({ meetingLang: 'zh', myLang: 'ja' })
+    const dir = pipeline.currentSessionDir()!
+    const stamp = basename(dir)
+    listenSessions[0].emit({
+      utteranceId: 'boundary-terminal-ok', text: '境界の終端確定テスト',
+      isFinal: true, lang: 'zh', startMs: 0, endMs: 500
+    })
+    await flush()
+
+    await pipeline.resetThread(`${Date.now()}-reset`)
+    expect(getHistorySession(stamp)?.finalization?.kind).toBe('complete')
+    await vi.waitFor(() => expect(existsSync(join(dir, 'minutes.md'))).toBe(true))
+    expect(readFileSync(join(dir, 'minutes.md'), 'utf8')).not.toContain('会議終了処理')
+    await pipeline.stop()
+  })
 })
+
