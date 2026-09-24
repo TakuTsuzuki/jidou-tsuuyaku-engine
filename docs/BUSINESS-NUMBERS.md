@@ -1,9 +1,10 @@
 ---
 id: engine/business-numbers-pointer
 type: index
-status: active
+status: superseded
 tags: [business, billing]
-updated: 2026-08-18
+updated: 2026-09-24
+superseded_by: ../../docs/business/BUSINESS-NUMBERS.md
 ---
 
 # 事業数字台帳 — 転送

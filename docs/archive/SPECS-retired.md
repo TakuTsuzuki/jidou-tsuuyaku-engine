@@ -55,6 +55,8 @@
 | S20-7(廃止 2026-08-11) | Kokoro用G2PはS30-4で不要になり削除(kuromoji/pinyin-pro/phonemizer依存ごと) |
 | S20-8(廃止 2026-08-11) | Kokoroサンプル生成は削除。試聴は`scripts/experiments/tts-bench-apple.ts`(Apple声)で行う |
 | S20-11(廃止 2026-08-11) | simul-bench(llama/Kokoro計測)はスタック削除に伴い撤去 |
+| S52-2(後半・廃止 2026-09-24) | クラウドSTTの「確立後イベント0のエラー死」連続時にローカル whisper へ強制縮退する機構。認識が Local/Boost とも Apple のみ(S62-1)になり到達不能だったため listen から撤去。heartbeat の前半は S52-2 に残る |
+| S1-14(廃止 2026-09-24) | OpenAI 直結 STT の completed を安定化窓で並べ直す client 側 TranscriptAssembler。cloud STT が製品経路から外れ(S62-1)到達不能だったため listen から撤去。実装は `experimental/cloud-stt/transcriptAssembler.ts` |
 | S20-12(廃止 2026-08-11) | アプリ内モデルDL機構はS30-5(ダウンロードゼロ)で不要になり削除。Whisperモデルのみ`setup:models`責務のまま |
 | S20-13(廃止 2026-08-11) | モデル取得UIはS30-5で削除(ローカル選択時は「追加ダウンロード不要」の説明のみ) |
 | S20-14(廃止 2026-08-11) | llama/Kokoro資産診断はS30-5で削除。セットアップ画面はApple Intelligence有効化と高品質声のOS設定導線を案内する |

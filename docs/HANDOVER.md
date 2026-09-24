@@ -2,7 +2,7 @@
 id: engine/handover
 type: handover
 status: active
-updated: 2026-09-21
+updated: 2026-09-24
 ---
 
 # engine引き継ぎ
@@ -25,14 +25,14 @@ updated: 2026-09-21
 | gate | 現在地 | 誰が閉じるか |
 |---|---|---|
 | Personal β配布の署名・公証・staple・clean Mac導入 | 判定は[root Release Plan](../../docs/operations/RELEASE-PLAN.md)を参照する | 製品リリースowner |
-| Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | U5で専用Stripe test向けの正規staging区分とローカル生成CLIを実装。mockによる入場経路を検証し、実アプリは未確認。[起動手順と検証範囲](../test-results/u5-staging-authority-20260923/REPORT.md)。旧platform向けsandbox提案とは別経路 | PM / owner(実アプリ確認) |
+| Commercial staging 検証(B2 の C1〜C9 実測、LE2E-07b/08) | U5で専用Stripe test向けの正規staging区分とローカル生成CLIを実装。mockによる入場経路を検証し、実アプリは未確認。[起動手順と検証範囲](../test-results/u5-staging-authority-20260923/REPORT.md)。旧platform向けsandbox提案はDEC-45で前提が消えsuperseded | PM / owner(実アプリ確認) |
 | NinjaMic署名済みpkg | 配布・導入・資格ABIの確認状態は[driver正本](../../drivers/README.md)と[root互換性表](../../docs/contracts/COMPATIBILITY.md)を参照する | drivers / 製品リリースowner |
 | Live議事録の有用性 | **2026-09-20 minutes-incomplete を根治**(AP-105: 端末内 MT の言語誤判定と言い直し。replay before 4/4 incomplete → after 4/4 complete、[runlog](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md))。残=実 app での長時間試験 | engine(長時間) |
 | S63 OWNER端末での実コーパスgate | **2026-09-20 Apple 経路で GREEN**(`apple-corpus-replay.ts`。認識器の非決定性により transcript digest は record-only、入力 SHA・件数帯・leak・drops・latency を gating。[runlog](runlogs/RUNLOG-LOCAL-CORPUS-APPLE-2026-09-20.md)。配布 build は gate 込みの正規手順で作成) | 完了(owner の目視確認事項は runlog §3) |
 | S64 実スピーカー+本人同時発話 | 9/8再発を修正し同一音声replayで改善。更新package・長時間/同時発話は未検証 = [runlog](runlogs/RUNLOG-SPEAKER-ECHO-RECOVERY-2026-09-05.md) | engine(実機) |
 | S62 実会議corpus blind比較・60分×2 lane soak・signed artifact初回TCC | 日英5 fixtureまで。未評価localeへ外挿しない = [runlog](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | engine(実機) |
 | Phase 8 LE2E-06 | NinjaMic未導入の別物理Macが必要(現MacではNinjaMic実在のため再現不能) | 外部環境 |
-| Phase 8 LE2E-07b / 08 | 上記Commercial sandbox束縛の解消後に、正規test account・zero-balance accountを用意して再実測する。旧「前提解消済み」は9/17の発見で撤回 | **owner** |
+| Phase 8 LE2E-07b / 08 | U5の専用staging(S37-U5、Stripe test)で正規test account・zero-balance accountを用意して再実測する。旧kakigori向けsandbox束縛の解消待ちは前提ごと消えた(DEC-45) | **owner** |
 | Phase 8 LE2E-09 | phrase-boundary / PCM gap 0 / old callback 0 を一意観測するtelemetry契約が未裁定 | **owner裁定** |
 | TCC revoke/regrant、real-cloud network chaos | TCCの確認範囲は[root Track A](../../docs/operations/RELEASE-PLAN.md)。real-cloud chaosは未取得。旧Kimi指名レビューは履歴 | owner(TCC操作)+engine |
 | Phase 9 E2E再走 | 分割はmasterへ統合済み。ローカルE2Eの会議・通訳・同時発話・表示監査を再走しPASS。配布・cloud側の未取得条件は別gateとして残す。[最新結果](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md) | ローカル範囲は完了 |
@@ -42,7 +42,7 @@ updated: 2026-09-21
 
 ## 2. その他の未確認事項
 
-- [OPEN] [PRINCIPLES CORE-8](PRINCIPLES.md#core-8)の実Whisper gate表現と、[REQUIREMENTS R27-6](REQUIREMENTS.md)の現行Apple gate表現に不一致が残る。今回の入口整理では仕様本文を改訂・再検証していない。
+- 閉(2026-09-24): CORE-8のgate表現を実Apple SpeechAnalyzerへ改め、R27-6・S63-6と一致させた。
 
 - [OPEN] 9/20音声経路レビューのP2-9/P2-10と通知の意味喪失は [VMIC runlog](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md) で再開する。
 - [OPEN] 9/16のCommercial C-5・実機M項目は [状態機械監査](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md) の処遇を確認する。
@@ -108,7 +108,7 @@ updated: 2026-09-21
 ### 整理前: 2. ユーザー(owner)待ち — 催促しない
 
 1. notarytool 資格情報のKeychain profile登録(root OWNER-TODO O-6。証明書自体は取得済み)。profile 名は root `RELEASE-ENVIRONMENT-0.3.json#/apple/notaryKeychainProfileRef`=`jidotsuyaku-commercial-notary`。登録後は `xcrun notarytool submit <zip> --keychain-profile jidotsuyaku-commercial-notary --wait` → `xcrun stapler staple` → `spctl -a -vv` を engine が実走する
-1b. Commercial sandbox(staging)束縛の裁定と公開値 3 点(上表。[提案書](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) §3)
+1b. Commercial sandbox(staging)束縛の裁定と公開値 3 点(上表。[提案書](design/COMMERCIAL-SANDBOX-BINDING-2026-09-17.md) §3)。※2026-09-24: U5とDEC-45で前提が消えsuperseded
 2. LE2E-07b/08 の正規 staging account 作成(上表)
 3. LE2E-09 telemetry契約、P10-5、P10-7 の裁定(上表)
 4. 対応OSの製品方針: 実装は既に`mac.minimumSystemVersion=26.0`(S52-10)でmacOS 15以前を切っている。これをLP・利用規約・配布説明で「macOS 26以上のみ」と明文化してよいか(旧OS対応を将来約束しない判断)
@@ -140,8 +140,7 @@ T140: Boost STTを言語別に端末内/cloudへ切替(S62-1/S69-2/S39-10)。実
 | 2026-09-06 | S17-1 `StreamingResampler` carry保持を本番クラス抽出+swiftc harnessで検証(欠陥なし。変異注入で検出力確認) | SPECS S17-1 / `tests/streamingResampler.test.ts` |
 | 2026-09-05 | S63 OWNER同意済みローカル音声回帰gate(R27/CORE-8/AP-67。公開CI=synthetic、OWNER端末=`gate:local-corpus`) | SPECS S63 / root SECURITY-PRIVACY §4.4 / root LOCAL-AUDIO-CORPUS監査 |
 
-決済トラックのengine側責務と server 契約版(openapi 0.5.0 / asyncapi 0.4.0 / openapi-llm 1.3.0)は
-[BILLING.md](BILLING.md) と root [互換性表](../../docs/contracts/COMPATIBILITY.md) を正とし、ここに複製しない。
+決済のengine側責務は[BILLING.md](BILLING.md)(発売経路=root専用課金、DEC-45)と root [互換性表](../../docs/contracts/COMPATIBILITY.md) を正とし、ここに複製しない。
 
 ### 2026-09-10 OWNERローカル利用と統合
 

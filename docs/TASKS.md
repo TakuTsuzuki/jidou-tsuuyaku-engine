@@ -2,13 +2,14 @@
 id: engine/tasks
 type: handover
 status: active
-updated: 2026-09-21
+updated: 2026-09-24
 ---
 
 # タスクボード
 
 > **役割**: engineの着手候補と未完事項。仕様はSPECS、検証gateはHANDOVERが所有する。
 > **更新条件**: タスクの開始・完了時。T番号はbriefsと本書の双方で一意にする。
+> **既知の番号衝突**(改番しない): T143 = 投げ銭とおねだり(S70、2026-09-12に本書で採番)/ 料金モデルの切替(S71、[briefs/T143](briefs/T143-pricing-model-switch.md)、2026-09-14)。
 
 ## オープン
 
@@ -16,11 +17,12 @@ updated: 2026-09-21
 
 | # | 再開点 | 状態・正本 |
 |---|---|---|
-| T143 | おねだりの支払い接続・図鑑・言語文言 | [OPEN] 独立onedari移行後の残件。S70と[TIP-NUDGE](TIP-NUDGE.md)、[HANDOVERの9/14履歴](HANDOVER.md)を確認する |
+| T143(S70) | おねだりの支払い接続・図鑑・言語文言 | [OPEN] 独立onedari移行後の残件。S70と[TIP-NUDGE](TIP-NUDGE.md)、[HANDOVERの9/14履歴](HANDOVER.md)を確認する |
+| T149 | 会議の切り忘れを構造で防ぐ(無音判定の確定発話化・相手沈黙時の確認・字幕レール統合。根拠=9/18 runの相手沈黙116分) | ⬜ 指示書済み(2026-09-19)・未着手。指示書=[T149](briefs/T149-meeting-switch-off.md)。指示書中のS60-7 v2・S73-1〜3はSPECS未採番(S73はカレンダーで使用済み)のため、着手時に新IDを採番する |
 | T144 | 月次利用計測と上限到達の導線 | [OPEN] 9/14引き継ぎに記載。現行料金正本との照合後に着手。S71 |
 | T142 | 翻訳経路のUI残件 | [OPEN] [旧brief](briefs/T142-pair-route-ui.md)の未完範囲をS69と照合する。旧STT経路は再導入しない |
 | T141 | 字幕翻訳の品質比較 | [OPEN] [ベンチrunlog](runlogs/RUNLOG-TRANSLATE-BENCH-2026-09-12.md)の未取得条件 |
-| T139 | 購入画面の正式checkout配線 | [OPEN] S68と現行server契約で確認する。旧価格・旧catalogを仕様根拠にしない |
+| T139 | 購入画面の正式checkout配線 | [OPEN] DEC-45後はS38-U2と専用課金の[OpenAPI](../../billing/openapi.json)で確認する。旧価格・旧catalogを仕様根拠にしない |
 | T138 / T137 | 実スピーカー同時発話・長時間実会議 | [HANDOVER gate](HANDOVER.md)から再開。旧Whisper縮退は現行指示ではない |
 | T21 | 話者分離の実会議評価 | [OPEN] S10に対する複数話者の確認 |
 | T58 | FlowMonitorの誤発火 | [OPEN] 実地データで現行S14-2との関係を確認する |
@@ -51,7 +53,6 @@ T104〜T106の57言語着手計画は撤回済み。履歴の監査GOを現行�
 
 | # | タスク | 対象仕様 | 状態 |
 |---|---|---|---|
-| T149 | **会議の切り忘れを構造で防ぐ**: A 無音判定を RMS≥120 から確定発話ベースへ(S60-7 v2)+予告/続行/停止のジャーナル記録、B 相手沈黙 10 分×自分側発話ありで「切り忘れていませんか」を出し「相手の最後の発言以降の自分の発言を削除して終了」を提供(S73-1。自動停止しない)、C 36px リングを撤去し字幕レールに折りたたみ(ピル)状態+ヘッダー(ロゴ/経過/波形/停止)+背面時の自動表示を統合(S73-2/S73-3)。根拠=9/18 run で相手沈黙 116 分・自分側の私的会話 57 件を記録した実測。指示書=[T144](briefs/T149-meeting-switch-off.md) | S60-7v2 S73-1〜3 | ⬜ 指示書済み(2026-09-19)。Codex 未着手 |
 | T148 | **専用カレンダーの作り直しと専用色**(`appCalendarId` の 3 段規則、保存先消失時は現在の書き込み先へ作り直し、`#2AA7A0`)。指示書=[briefs/T148](briefs/T148-app-calendar-recovery-and-color.md) | S74-2 v3 | ✅ 統合済み・配布ビルド実機 B11 OK。パワーアップの内容(議事録スタジオ)を root pricing owner-14(暫定)とシート文言で整合 |
 | T147 | **議事録スタジオ P1b: 引き算と是正**(2 系統監査の統合。保存する事実を confirmedAt/linkedEvent の 2 つに、予定は `{eventId,calendarId}` で所有、ノート単位の直列キュー、許可ダイアログは request-access のみ、AP-106 entitlement)。指示書=[briefs/T147](briefs/T147-minutes-studio-p1b-subtraction.md) | S73 v3 / S74 v2-v3 | ✅ 統合済み・配布ビルド(Personal)実機 B1〜B6 OK・Commercial 起動 B7 OK([runlog §3b](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md))。残 = Commercial 配布パッケージ(owner の authority 入力)、専用色、削除された専用カレンダーの再作成 |
 | T146 | **議事録スタジオ P1**(確定シート→暫定予定を確定版へ更新、書き込み先カレンダー選択、`jido://`+loopback deep link、有料境界)。設計=[design/MINUTES-STUDIO](design/MINUTES-STUDIO-2026-09-21.md)、指示書=[briefs/T146](briefs/T146-minutes-studio-p1.md) | S74-0〜5 / S73 v2 / R28 | 🔶 **P1 全 packet 統合済み**(Codex gpt-5.6-sol 並列→PM 統合。unit 緑・build 緑)。**残 = owner 実機受け入れ** A1〜A9 = [runlog](runlogs/RUNLOG-MINUTES-STUDIO-P1-2026-09-21.md) §3 |

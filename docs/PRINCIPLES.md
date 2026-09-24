@@ -1,6 +1,6 @@
 # PRINCIPLES — 不変条件の完全形
 
-> **役割**: 「絶対に守る規則」の唯一のオーナー。CLAUDE.md の各不変条件はここへリンクする。
+> **役割**: 「絶対に守る規則」の唯一のオーナー。AGENTS.md(=CLAUDE.md)は入口だけを持ち、不変条件の本文はここにある。
 > **更新条件**: 原則を追加・変更・廃止するとき。個別仕様の変更では更新しない(それは SPECS.md)。
 > **読み方**: 実装前に該当する CORE を読む。全部読む必要はない。
 
@@ -58,7 +58,7 @@
 | 2 | whisper のch別プロセス化([AP-03](ANTIPATTERNS.md#ap-03)) | Apple FM は単一プロセスのまま | [AP-01](ANTIPATTERNS.md#ap-01) 翻訳 0.6s→**19.4s** |
 | 3 | 逐次翻訳をFMから退避(S30-9) | 議事録・LiveMinutes のFM共有は残置 | 構造的保証が無いまま → S30-15 で解消 |
 | 4 | 議事録を5分に1回へ低頻度化(S30-13) | プロセス分離という構造対処はせず | 症状の緩和のみ → S30-15 で解消 |
-| 5 | 有声長ゲート・適応VADをwhisperへ実装(S1-7/S1-11) | S27でApple STTを足したとき広げず | [AP-20](ANTIPATTERNS.md#ap-20) 相手chの幻覚(未対処) |
+| 5 | 有声長ゲート・適応VADをwhisperへ実装(S1-7/S1-11) | S27でApple STTを足したとき広げず | [AP-20](ANTIPATTERNS.md#ap-20) 相手chの幻覚(S32-3→S62でクラス解消) |
 
 3と4は 2026-08-11 に **S30-15 でクラス全体へ適用**された(`getLlm(lane)` を必須化し、
 FM を全レーンで分離)。**インスタンス修正がクラス修正へ昇格した最初の事例**。
@@ -133,11 +133,11 @@ code・文書・UIはそれを投影する。edition別の分岐を表やコー�
 | 聞く・相手ch | `stt-apple` session=`remote`、保存相手言語（未選択は自分言語）。自分言語を並走言語として同じsession内で認識し、その速報も即時表示して、聞き取れない区間だけ置き換える(S62-5) | 同じApple認識。Whisper/cloud STTへの切替なし | ✅ 専用session |
 | 聞く・自分ch | `stt-apple` session=`my`、保存自分言語。相手言語を並走言語とする(S62-5) | 同じApple認識 | ✅ 専用session |
 | 逐次通訳・STT | 共通factoryのApple、保存自分言語。auto/Whisper共用を撤去 | 音声→音声通訳の既存Boost輸送は維持。段階pipelineのSTTはApple | ✅ Apple session。録音とidle-meは排他 |
-| 字幕翻訳 | `translate-apple` lane=`listen` | 端末内Apple MT(相手/自分別lane)。非対応言語のCommercial relay STTは付随`translation_result`を使う(S69-2) | ✅ S30-3 / S30-9 / S39 |
+| 字幕翻訳 | `translate-apple` lane=`listen` | 端末内Apple MT(相手/自分別lane) | ✅ S30-3 / S30-9 |
 | 逐次通訳・翻訳 | `translate-apple` lane=`speak` | Personal/BYOK=OpenAI Rewriter / Commercial=relay mode=`consecutive`, `translation_result(my)` | ✅ S30-9 / S39 |
 | 逐次通訳・音声合成 | `tts-apple`(AVSpeech) | Personal/BYOK=OpenAI TTS(キー無し→Apple) / Commercial=relay `audio_out(my)` | ✅ 別ヘルパー / relay response |
 | 通訳音声の再生(S33-4b) | `audio-play --stream` session=`speak-tts`(逐次TTS) | 同左+session=`speak-stream`(realtime/live音声) | ✅ 別プロセス(main所有。旧rendererのHTMLAudio/AudioWorkletはS33-4bで撤去) |
-| 同時通訳 | `llm-apple` lane=`live`(※localは同時通訳を提供しない) | Personal/BYOK=`gpt-realtime-translate` / SimulEngine、Commercial=relay mode=`simul`, `audio_out(my)` | ✅ S30-15 / S39 |
+| 同時通訳 | 提供しない(S20-4/S30-6) | Personal/BYOK=`gpt-realtime-translate` / SimulEngine、Commercial=relay mode=`simul`, `audio_out(my)` | ✅ S30-15 / S39 |
 | LiveMinutes / 会議状態抽出 | `llm-apple` lane=`live-minutes`(同じ背景tick・同じLLM) | OpenAI LLM(同左) | ✅ S30-15 / S36-2 |
 | 議事録(確定) | `llm-apple` lane=`minutes` | OpenAI LLM | ✅ S30-15 |
 | 議事録の生成本文の言語修復 | `translate-apple` lane=`minutes`（必要時だけ。sourceと最終編集は共有し、字幕とは分離） | ローカル修復を使わない | ✅ S49 / 字幕・逐次通訳と別helper |
@@ -167,11 +167,11 @@ rendererに音声資産は残っておらず、段階4c(残渣掃除・CSP `blob
 
 | 種別 | 箇所 |
 |---|---|
-| **長命 `spawn()`(12)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `audio/micFeed.ts`(通常マイク)/ `audio/acousticEcho.ts`(WebRTC AEC3)/ `audio/pcmPlayer.ts`(音声再生)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/appleSpeech.ts`(stt-apple)/ `stt/serverPool.ts`(whisper-server)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(live audio-feed) |
+| **長命 `spawn()`(12)** | `hotkeys.ts`(PTT監視)/ `capture/systemTap.ts`(audio-tap)/ `audio/micFeed.ts`(通常マイク)/ `audio/acousticEcho.ts`(WebRTC AEC3)/ `audio/pcmPlayer.ts`(音声再生)/ `appleFm.ts`(llm-apple)/ `translate/appleMt.ts`(translate-apple)/ `tts/appleTts.ts`(tts-apple)/ `stt/appleSpeech.ts`(stt-apple)/ `stt/serverPool.ts`(whisper-server。2026-09-14に`experimental/whisper/`へ隔離)/ `diarize/embedClient.ts`(node子プロセス)/ `speak/voiceAgent.ts`(live audio-feed) |
 | **`audioSetup.ts`** | `promisify(execFile)` で `run()` を7回。`set-default-input` を含む **[CORE-3](#core-3) の実行系**。`execFile(` の grep では**1件も引っかからない** |
 | 短命 `execFile`(ビルド) | swiftc 自動リビルド 5箇所(`appleFm` / `appleMt` / `appleTts` / `appleSpeech` / `hotkeys`) |
 | 短命 `execFile`(probe) | 可用性判定 4箇所(`appleFm` / `appleMt` / `appleTts` / `appleSpeech`) |
-| その他 | `serverPool.ts` の `lsof`(ポート所有者検出)/ `minutesFile.ts` の `open -R` / S55 Commercial・Personal credential隔離workerと各worker内`lsof`親identity probe(短命instance) |
+| その他 | `serverPool.ts` の `lsof`(ポート所有者検出。同上で隔離)/ `minutesFile.ts` の `open -R` / S55 Commercial・Personal credential隔離workerと各worker内`lsof`親identity probe(短命instance) |
 
 > **数え方の注意**: `audioSetup.ts` は `const run = promisify(execFile)` でラップしているため、
 > **`spawn(` / `execFile(` の grep では検出できない**。「N箇所」を数えるときは
@@ -251,7 +251,7 @@ AEC等の信号変換を置く場合も、入力1フレームにつき処理済�
 
 **前提**: 意味層で捨てるということは、**無駄な推論コストを払う**ということ。これは意図的な
 トレードオフであり、「重いから音声層で間引く」という最適化を持ち込んではいけない。
-負荷対策は推論スケジューラ(S1-10)側で行う。
+負荷対策は推論側(現行はApple helperのlane別session=S62。旧WhisperではS1-10のscheduler)で行う。
 
 ---
 
@@ -268,19 +268,19 @@ AEC等の信号変換を置く場合も、入力1フレームにつき処理済�
 声が届かない」を招いた(Zoom実地 2026-08-06)。→ [AP-10](ANTIPATTERNS.md#ap-10)
 
 **適用箇所**:
-- 計画は純関数 `src/main/audioPlan.ts`、実行系は `src/main/audioSetup.ts`
-- **実行権は `src/main/helperProcesses.ts` の単一宣言**(`acquireDeviceOps`、S33-3)。既定入力を
-  操作できるのはアプリ内で同時に1系統だけで、`audioSetup.ts` の直接importは走査テストが禁止する
-- ルート遷移は `src/main/speak/audioRoute.ts`(AudioRouteManager)。**desired-state 直列キュー**で
-  exit→enter を合流させ、既定入力の固着レースを構造的に排除する
+- 計画は純関数 `src/main/audioPlan.ts`、CoreAudio helperの実行系は `src/main/audioSetup.ts`
+- **既定入力を変えられる経路は調停器 `src/main/audioRoute/`(`model.ts` / `runtime.ts` / `port.ts`)の1本だけ**
+  (S33-3 v2・S6-8)。`set-default-input` を呼べるのは `audioRoute/port.ts` だけ、`audioSetup` を直接importできるのは
+  `helperProcesses.ts` だけで、`helperProcesses.test.ts` の走査が迂回を落とす。旧 `acquireDeviceOps` と
+  `src/main/speak/audioRoute.ts`(AudioRouteManager)は撤去済み
 - 仮想マイクへ流すのは **逐次=AI音声のみ**(確定タップ後。録音中は main でバッファ)/
   **同時=翻訳AI音声のみ**(原声ミックスは廃止)
 
 **破った事故**: [AP-10](ANTIPATTERNS.md#ap-10)(リレー方式)/
 [AP-04](ANTIPATTERNS.md#ap-04)(CSP欠落でAI音声が鳴らず経路だけ切り替わる)
 
-**守っているテスト**: `tests/audioPlan.test.ts` / `tests/audioRoute.test.ts` /
-`tests/micRouting.test.ts` / `tests/virtualMic.test.ts`。経路の実測は E2E V3/V8/V9。
+**守っているテスト**: `tests/audioPlan.test.ts` / `tests/audioRouteModel.test.ts` / `tests/audioRouteGhost.test.ts` /
+`tests/helperProcesses.test.ts` / `tests/micRouting.test.ts` / `tests/virtualMic.test.ts`。経路の実測は E2E V3/V8/V9。
 
 **前提**: 会議アプリのマイク設定が「システムと同一(Same as System)」であること。
 特定デバイス固定だと通訳AI音声が相手に届かない。Meet はブラウザ内のため OS 側から
@@ -295,32 +295,28 @@ AEC等の信号変換を置く場合も、入力1フレームにつき処理済�
 **規則**:
 1. 音声は **PCM16 / 16kHz / mono** に正規化してからパイプラインへ渡す
    (Realtime通訳のみ内部で24kHzへ変換)
-2. **STT への要求は `language` を必ず明示する**('auto' を含む)
+2. **STT への要求は具体的な `language` を必ず明示する**(現行は8言語。'auto'や選択外の言語では認識器を起動しない)
 3. process tapの変換元sample rateは**tap ASBDだけ**を正とし、物理出力のnominal rateを混ぜない
 
-**なぜ**: (2) を省略すると whisper-server は **en 固定**になり、日本語音声に対して
-英語の幻覚訳が出る。無音のまま気づかないのではなく、**もっともらしい誤りが出る**ため
-最も発見が遅れる種類のバグになる。
+**なぜ**: 言語を暗黙にすると、認識器は別言語の音声にも**もっともらしい誤り**(当て字・幻覚訳)を返す。
+無音のまま気づかないのではないため、最も発見が遅れる種類のバグになる(Whisper時代の事例は[AP-06](ANTIPATTERNS.md#ap-06)、
+Apple locale固定の事例は[AP-109](ANTIPATTERNS.md#ap-109))。
 
-**適用箇所**: `src/main/pipeline/stt/whisperClient.ts`(`form.append('language', language)`)/
-`src/main/pipeline/stt/openaiSpeech.ts`(`buildTranscriptionSessionUpdate`。'auto' だけを
-フィールド省略=Realtimeの多言語自動判定へマップし、**省略を書けるのはこの関数の中だけ**)/
+**適用箇所**: `src/main/pipeline/stt/index.ts`(共通factory。現行8言語以外と`auto`は認識器を起動する前に拒否)/
+`src/main/pipeline/stt/appleSpeech.ts`・`prepareSpeechLanguages.ts`(exact localeの準備と起動)/
+`experimental/cloud-stt/openaiSpeech.ts`(製品経路外=S62-1。'auto'だけをフィールド省略へ写す関数を1つに閉じたまま保つ)/
 `src/shared/wav.ts` / `src/main/pipeline/capture/` / `scripts/audio-tap.swift`。
 E2E注入経路も同じ形式に揃える。
 
 **破った事故**: 英語幻覚訳(S1系。language 省略時) / Bluetooth HFPの16k物理clockを
-48k process tapへ誤適用し、remote PCMがwall時間の約3割だけ届いた(S57-1)
+48k process tapへ誤適用し、remote PCMがwall時間の約3割だけ届いた(S58-1で修正)
 
-**守っているテスト**: `tests/wav.test.ts` / `tests/streamingSession.test.ts` /
-`tests/openaiSpeech.test.ts`(S32-1: 'auto'の省略マップと具体言語の明示) /
+**守っているテスト**: `tests/wav.test.ts` / `tests/appleOnlyPolicy.test.ts`(選択外言語と`auto`を認識器の起動前に拒否) /
 `tests/listenThread.test.ts`(自分選択値を初回・ライブ切替・provider切替・障害復帰の全経路で維持) /
 `tests/audioTapSource.test.ts` / `tests/systemTap.test.ts`
 
-**前提**: whisper は `language` 引数で auto を受け付け、**判定結果を応答に含めて返す**
-(`json.language`)。この1パス特性が [AP-06](ANTIPATTERNS.md#ap-06) の設計を成立させている。
-OpenAI Realtime transcription は language **省略が多言語自動判定**(en固定ではない)だが、
-省略と'auto'の対応を1関数に閉じ込めて「うっかり省略=en固定」の類型を構造的に防ぐ。
-(Apple `SpeechTranscriber` は locale 必須でauto不可のため、S62でexact localeの端末内sessionにだけ使う)
+**前提**: 現行の認識器 Apple `SpeechTranscriber` は locale 必須で auto を持たない(S62-1)。言語の明示は認識器の要件で、
+別言語の発話は並走言語(S62-5)で扱う。旧Whisperの auto 1パス特性に依存した設計は[AP-06](ANTIPATTERNS.md#ap-06)(履歴)。
 
 ---
 
@@ -348,7 +344,7 @@ RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrL
 E2E V3(ja→en / en→ja / zh→ja)
 
 **前提**: UI/session producerが扱う言語はstatic catalogの具体IDである。
-相手側`auto`は`otherLanguage=null`のListen文字起こしだけに写し、通訳先へ使わない。
+`otherLanguage=null`のとき相手chは自分言語で認識し(`auto`は使わない。`AudioRuntime.ts`の`other ?? self`)、翻訳・通訳は開始しない。
 汎用Listenの自分chは`selfLanguage`をexact hintにし、初回・切替・障害復帰で別のヒント状態を持たない。
 
 ---
@@ -369,10 +365,9 @@ E2E V3(ja→en / en→ja / zh→ja)
 ただしハッキングされて破滅するのは望まない」。課金安全を優先するあまり会議品質を落とす
 設計は、商品価値の源泉を守るために商品価値を毀損する本末転倒。
 
-**適用箇所**: server(kakigori-server)課金設計の全域(リレー・メータリング・ゲート類。正本=
-`../../server/docs/billing/`、優先順位の設計反映=
-R10提案=[server HISTORY](../../server/docs/HISTORY.md)(`git show 869d10a856:docs/billing/research/reviews/queue-perf-first-from-engine.md`))/ engine側のクラウド縮退・
-ゲート設計 / 今後リアルタイム経路に機構を足すすべての判断。判断手順:
+**適用箇所**: 課金バックエンドの全域(現行=root [`billing/`](../../billing/README.md)と[専用relay](../../billing/relay/README.md)、DEC-45。
+予約・精算・relay・ゲート類)/ engine側のクラウド縮退・ゲート設計 / 今後リアルタイム経路に機構を足すすべての判断。
+移行元kakigori-serverでの設計反映(R10提案)は履歴=[server HISTORY](../../server/docs/HISTORY.md)。判断手順:
 「この機構が止め得るものは何か」→ 会議品質なら非同期化・先行予約・有界受容で置換できないか
 を先に検討し、できない理由を書いてからfail-closedを選ぶ。
 
@@ -383,8 +378,7 @@ R10で改訂中)。
 **守っているテスト**: latency SLO(+100ms p95)は[BILLING.md](BILLING.md) E-bのharnessで測る。同条件n≥50の再測定はDEC-31後の料金前提で再定義してから行う(数値化はまだ)。
 
 **前提**: ①有界の損失を値付けで回収できる粗利構造であること(P0実測=価格決定の入力)
-②「有界」の主張には上界の数式と監視([D44様式](../../server/docs/v1/billing/00-BASIC-DESIGN.md))が
-伴うこと。上界が書けなくなった経路には本原則の「受容」を適用しない ③CORE-1
+②「有界」の主張には上界の数式と監視が伴うこと(移行元kakigoriでの様式はD44)。上界が書けなくなった経路には本原則の「受容」を適用しない ③CORE-1
 (レーンは互いをブロックしない)の課金版という位置づけ——課金レーンもまた
 通訳レーンをブロックしてはならない。
 
@@ -444,7 +438,7 @@ controlは意味に合わせる。
 - 処理状態の正本は[rootの処理モード状態モデル](../../docs/product/PROCESSING-MODE-STATE-MODEL.md)とし、renderer固有の状態projectionを増やさない。
 - 視覚言語と操作配置は[コクピット設計](DESIGN-UI-COCKPIT-V2.md)を具体値の正本とし、本原則へ寸法や文言を複製しない。
 - edition差は明示されたcapability、料金、権限から導き、PersonalとCommercialで共通の仕事を別componentにしない。
-- 文言変更は日本語だけで閉じず、全対応言語、長文化、右から左へ書く言語、same-language pairを同じ状態fixtureで確認する。
+- 文言変更は日本語だけで閉じず、全対応言語(現行8言語=S26-9)、長文化、same-language pairを同じ状態fixtureで確認する。
 
 **破った事故**: [設定と言語と発言ログの最終統合記録](runlogs/RUNLOG-SETTINGS-LANGUAGE-TRANSCRIPT-INTEGRATION-2026-09-04.md)に、
 古い商品表現、raw error、Boostと同時通訳の不整合、認証と残高の二重解釈、小さい文字と過剰説明、
@@ -452,7 +446,7 @@ controlは意味に合わせる。
 
 **守っているテスト**: `tests/boost/derive.test.ts`(root §6 の表と §9 の禁止組合せ)と`tests/boost/property.test.ts`(任意の操作列で busy の終端・表示と実 provider の一致・意図なしの cloud 効果ゼロ)が状態の導出と調停を、`tests/processingState.test.ts`が投影を、
 `tests/headerPerformanceMode.test.tsx`と`tests/settingsCloudTransition.test.tsx`が主要操作、
-`tests/billingSurface.test.tsx`と`tests/authEntrySheet.test.tsx`が課金と認証の回復導線を検査する。
+`tests/billingSurface.test.tsx`・`tests/tokenBillingSurface.test.tsx`と`tests/accountEntry.test.tsx`(S37-A1)が課金と認証の回復導線を検査する。
 `tests/boostAvailability.test.ts`と`tests/translationRetry.test.ts`(S66)がBoost不可理由と失敗訳の閉じた理由集合を、
 全variantが一文+一actionを持つことまで検査する。
 `tests/e2e/sharedUiParity.e2e.ts`、`tests/e2e/commercialHeaderUx.e2e.ts`、
@@ -472,18 +466,18 @@ keyboard、accessibility tree、言語、active、empty、loadingを検査する
 
 **規則**: 音声品質、欠落、STT、lane裁定、翻訳の実地不具合を修正する場合は、同じ入力音声と同じ期待結果を再実行できる回帰証拠を残す。
 OWNERが明示的に記録と回帰利用を許可したローカル音声がある場合は、R27/S63の実経路gateを通す。
-実コーパス、実AEC、実Whisper、実native translation helper、または期待digestの不在をreleaseの成功にしない。
+実コーパス、実AEC、実Apple SpeechAnalyzer(実locale asset)、実native translation helper、または期待digestの不在をreleaseの成功にしない。
 
 **なぜ**: 収録を使わず、ログ断片から原因を推測して修正すると、実機の同じ音声条件で再発しても検知できない。
 合成fixtureは判定機構の配線を守れるが、capture後の実波形と実モデルの挙動は証明できない。
 
-**適用箇所**: `scripts/local-corpus-replay.ts`、配布buildの入口、artifact factoryの実build経路、capture/STT/lane裁定/translationの実音声不具合修正。
+**適用箇所**: `scripts/owner-local-corpus-gate.mjs`→`scripts/apple-corpus-replay.ts`(S63-6)、配布buildの入口、artifact factoryの実build経路、capture/STT/lane裁定/translationの実音声不具合修正。
 rawのauthority、保持、削除、外部送信の正は[root Security & Privacy §4.4](../../docs/security/SECURITY-PRIVACY.md#44-owner明示同意済みの恒久ローカル回帰コーパス)とする。
 
 **破った事故**: 録音を回帰証拠にせず、推測修正と実機再発を繰り返した([AP-67](ANTIPATTERNS.md#ap-67))。
 
 **守っているテスト**: `tests/localCorpusReplay.test.ts`がmanifestの閉じた形、20ms/50msのbyte-exact復元、speaker bleed除外と真正me保持、digest未設定のrelease `RED`を検査する。
-`tests/localCorpusReleaseGate.test.ts`が全実build入口への接続を検査する。
+`tests/localCorpusReleaseGate.test.ts`が全実build入口への接続を、`tests/appleCorpusGate.test.ts`がApple runnerのRED条件を検査する。
 OWNER端末の必須環境変数7件つき`npm run gate:local-corpus`が実コーパスの終端oracleである。
 
 **前提**: 実コーパスに入れられるのは、OWNERが対象と回帰利用を明示し、その利用権限を持つ音声だけである。
@@ -493,8 +487,7 @@ OWNER端末の必須環境変数7件つき`npm run gate:local-corpus`が実コ�
 
 ## コード規約
 
-原則ではないが、破ると保守性が落ちるもの(違反しても実地事故にはならない)。
-CLAUDE.md にも1行で載せている。
+原則ではないが、破ると保守性が落ちるもの(違反しても実地事故にはならない)。本表が正で、AGENTS.md には複製しない。
 
 | 規約 | 場所 |
 |---|---|
@@ -507,7 +500,7 @@ CLAUDE.md にも1行で載せている。
 
 ## 関連文書
 
-- [AGENTS.md](../AGENTS.md)(= CLAUDE.md) — 各 CORE の1行要約とトリガー(毎ターン読まれる索引)
+- [AGENTS.md](../AGENTS.md)(= CLAUDE.md) — 作業規則と読む順の入口(毎ターン読まれる。CORE の要約は持たない)
 - [ANTIPATTERNS.md](ANTIPATTERNS.md) — 原則を破って起きた事故の記録(症状から引く)
 - [SPECS.md](SPECS.md) — 現行仕様⇔テスト対応表
 - [REQUIREMENTS.md](REQUIREMENTS.md) — engine要求と受け入れ検証の唯一の正

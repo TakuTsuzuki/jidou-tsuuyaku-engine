@@ -1,12 +1,15 @@
 ---
 id: engine/commercial-sandbox-binding
 type: design
-status: draft
+status: superseded
 tags: [billing, ipc]
-updated: 2026-09-17
+updated: 2026-09-24
+superseded_by: ../SPECS.md
 ---
 
 # Commercial クライアントの sandbox(staging)束縛 — 提案
+
+> **superseded(2026-09-24)**: 前提の旧platform(kakigori)向けsandbox pairは不要になった。stagingはU5のローカル専用staging authority([SPECS S37-U5](../SPECS.md))、発売経路はDEC-45の専用課金。以下は裁定前の提案の記録。
 
 > **役割**: 「Commercial staging を検証する」ために欠けている**唯一の構造**を特定し、信頼境界を変えずに
 > 埋める設計を owner 裁定へ出す。裁定前に実装しない(S37-7 と `tests/redesign/commercialLifecycle.test.ts`

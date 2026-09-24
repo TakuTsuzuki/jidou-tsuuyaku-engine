@@ -12,9 +12,8 @@ updated: 2026-08-25
 
 ## 開発体制
 
-開発はownerであるTakuとAI agentで行います。ClaudeはPMとして仕様、task分解、review、
-E2E受け入れ、統合を担当し、Codex CLIは実装を担当します。外部からのPull Requestは
-受け付けていません。
+開発はownerであるTakuとAI agentで行います。役割の分け方は[AGENTSの共同作業](AGENTS.md#共同作業)が正で、モデル名で役割を固定しません。
+外部からのPull Requestは受け付けていません。
 
 ## 変更前に読むもの
 

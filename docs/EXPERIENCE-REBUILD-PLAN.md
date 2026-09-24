@@ -181,6 +181,4 @@ worktreeは当該repoの `.worktrees/<topic>`、branchは `codex/<topic>` を使
 これは維持する既存機構の基準確認であり、新設計の実装検証ではない。
 前回の設定保存・画面再同期等の11件とは別の対象である。
 
-root文書検査は変更外のserver文書4件で失敗した。
-`2026-09-13-journey-completion-design.md` と `2026-09-14-engine-customer-settlement-r49.md` の未定義 `type: report`、`BASIC-DESIGN.md` と `STATUS.md` から `BUILD-PLAN.md` への見出しリンク切れが報告された。
-今回の設計書・計画書・索引に対するエラーは報告されていないが、全体の検査は合格扱いにしない。
+当時(2026-09-14)のroot文書検査は、変更外のserver文書4件で失敗していた(本計画・設計書・索引へのエラーは無し)。現在の検査結果はrootで`node scripts/check-docs.mjs`を実行して確かめる。

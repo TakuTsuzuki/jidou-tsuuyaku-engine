@@ -337,6 +337,8 @@ VAD・ゲート・ダッキング・レート制限。固定閾値を新規に�
 
 ### STTのauto指定で認識言語が暴走する / それでも自分chがwhisperな理由
 
+> **2026-09-14 OWNER裁定でWhisperは実行経路から撤去(将来対応=SPECS S32-5)。前提の喪失は[AP-109](#ap-109)。** 以下は当時の記録で、現行の指示ではない。
+
 **症状**: ライブの細切れ窓が**アイスランド語**等へ暴走し、無関係な文字列が書き起こされる。
 
 **根因**: STT の auto 指定で候補が全言語に開いていた。短い窓ほど誤判定しやすい。
@@ -2695,6 +2697,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: Live/保存の共通source生成器と、最終概要/checkの両方を修正する。タイトルだけを本文被覆に数えず、正常detailを全粒度で表示する。任意項目の未処理も完了に偽装しない。
 **検証**: 失敗fieldと正常fieldの混在、無効参照、架空参加者、補完の進捗停止、cache再利用、取消、公開短文のnative言語判定を回帰テストに保持する。実録音の結果は[実測記録](runlogs/RUNLOG-KANARY-LIVE-STT-GAP-2026-09-04.md)に集約する。
 
+<a id="ap-78"></a>
 ## AP-78 server契約を手書きで写し、写し漏れを検証器が「契約違反」として弾く
 
 **前提**: engineは`server/docs/contracts/*.yaml`(openapi / asyncapi / openapi-llm)を`relay/protocol.ts`・`managedLlm.ts`に手書きで写している。契約を読むengineテストは`openapi.yaml`のQuota/StartSessionRequestだけで、asyncapi と openapi-llm を読むものは無かった。
@@ -2704,6 +2707,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: `RelayCloseAction`/`session_ended.reason`/`purchase`状態などの他の手写しenumは監査で一致を確認済み(root auditの一致確認一覧)。今後enumや認証方式を写す時は先に`serverContractParity.test.ts`へ照合を足す。B-7(`allowedWsOrigins`未配線)はS67-5で署名済みauthorityの`relayOrigins`から配線した。B-5(`DELETE /api/auth/session`)はserver回答どおりV1では呼ばない・依存しない。
 **検証**: `relay.test.ts`(S67-1/2)・`commercial.test.ts`/`commercialManagedLlm.test.ts`(S67-3)・`serverContractParity.test.ts`(S67-4)。実serverでの受入は発行口のserver実装後(HANDOVER §2)。
 
+<a id="ap-79"></a>
 ## AP-79 状態機械の「全レーンcloud」ガードが、言語別レーン(T140)の後も残っていた
 
 **前提**: S69-2(T140)でBoost中のSTT・字幕レーンはApple対応言語なら端末内で走る。Boost=「音声レーンが全部走っていて議事録LLMがcloud」に意味が変わった。
@@ -2713,6 +2717,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: `degradeBoost`/`recoverBoost`のレーン既定値(`ACTIVE_CLOUD_LANES`)は表示用既定で不変条件ではない。`listen.cloudCoreReady`と`BillingRuntime.relayCoreLanesReady`はT140で言語別照合へ移行済み。今後レーン値を'cloud'と直書きする判定を足すときは`boostSttPolicy`を通す。
 **検証**: `processingState.test.ts`(S69-2 混在レーン)、`commercialHeaderUx.e2e.ts`(Boost→開始→同時通訳が有効)。
 
+<a id="ap-80"></a>
 ## AP-80 価格の投影(engine preview JSON)が正本(root pricing-policy.json)より先に進み、二重正本になっていた
 
 **前提**: `src/shared/commercial-pricing-preview.json` は root `docs/business/pricing-policy.json` の**投影**で、root `scripts/pricing-display-contract.mjs` が deep-compare する(S68-5)。
@@ -2722,6 +2727,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: `docs/SPECS.md` S68-5 の key 一覧(文書側の投影)は同じコミットで直す規律。server の rate card 版(`server_rate_card_version_from_multiplier`)も policy version へ束縛される設計だが未実装(stillGated)。
 **検証**: root `tests/contracts/pricing-policy.test.mjs`(preview 投影の deep-compare+負例)、engine `npm run check:docs`。
 
+<a id="ap-81"></a>
 ## AP-81 プロフィールの新メーターと既存残高が同じ金額を二重表示する
 
 **前提**: S71-4のtiersは端末内利用とクラウド残高をメーターで示し、doorsは既存の残高表示を使う。月次更新は端末内の上限だけに属する。
@@ -2731,6 +2737,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: Commercialアカウントの既存残高をtiersだけ抑止。Personalも共有ProfileMetersで更新文言を修正。doorsの残高と無制限行は従来どおりで、月次注記を足さない。
 **検証**: pricingModel.test.tsとbillingSurface.test.tsxでtiersの金額1箇所、doorsの既存表示、無制限の月次注記なしを確認。
 
+<a id="ap-82"></a>
 ## AP-82 Apple音声認識の初回準備が翻訳言語の手動準備にしか接続されていない
 
 **前提**: Apple対応言語でも資産未導入ならWhisperへ縮退する。翻訳と音声認識の資産は別である。
@@ -2739,6 +2746,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: Personal/Commercial共通のbootLanguageServicesで接続する。既存の明示ペア準備は維持し、会議Startでdownloadを始めない。Apple非対応のvi/id/hi/arはこの変更で対応可能にはならない。
 **検証**: prepareSpeechLanguages.test.tsで導入済み・非対応・不明の省略、直列実行、失敗後の他言語継続、次回再開を確認する。CPU98%の原因確定とは別の修正である。
 
+<a id="ap-83"></a>
 ## AP-83 「一度だけ」のeffectが初回renderのクロージャで言語確定前の文言集を掴む
 
 **前提**: UI言語は保存値が非同期に届き、初回renderは`navigator.language`(E2Eではen)で始まる。おねだりの`app_opened`評価は最初のstatus到着後に一度だけ予約する。
@@ -2748,6 +2756,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: onedari hookの`latest`ref(patterns/facts/suppressed/onSettled)が同じ理由で存在する。engine側で「一度だけ」のeffectから最新値を読む箇所はrefを通す。
 **検証**: `pricingWalkthrough.e2e.ts`の強制表示15本(game/galge/quote/cat)が実機で出る。
 
+<a id="ap-84"></a>
 ## AP-84 Apple優先をApple限定と取り違え、縮退先のモデルを起動時に準備する
 
 **症状**: 日英のApple経路を改善しても、Apple非対応言語ではWhisper経路が残り、起動時には未使用のWhisperモデル全体の検証も走っていた。
@@ -2757,6 +2766,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **検証**: appleOnlyPolicy/sttFailOpen/cloudSttS39は旧環境変数・Apple失敗でもWhisper非起動を検証。apple-stt-smokeは8言語の実機accurate final、apple-eight-packagedは旧vi設定の移行・UI8選択肢・両側Apple・実音声字幕翻訳を検証する。長時間の品質認定は別である。
 
 
+<a id="ap-85"></a>
 ## AP-85 STT実行だけを止めても診断UI・開発取得・ソース配布が旧エンジンを参照する
 
 **症状**: Apple限定化後もセットアップ画面と再試行失敗案内がWhisperを指し、`setup:models`は1.6GBモデルを取得した。Personal sourceの全src許可とhelper終了処理にも旧依存が残った。独立監査で検出。
@@ -2774,6 +2784,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: AppとCaptionRailの発言経路を同時に置換。SpeakState/LiveMinutesは独立した単一値同期のため本変更には含めない。
 **検証**: `experienceHydration`・`experienceConnection`・`experienceApp`・`experienceCaption`の固定テストと既存全体テスト。詳細は[実装記録](runlogs/RUNLOG-EXPERIENCE-TRANSCRIPT-2026-09-14.md)。
 
+<a id="ap-87"></a>
 ## AP-87 親executableの同一性検査が、起動元のlocaleで文字化けした経路名を比較していた
 
 **症状**: Finder/Dockから起動した配布appで「APIキーを保存」が必ず「設定を保存できませんでした」になる。`npm run dev`やterminalからの`open`では再現しない。
@@ -2782,6 +2793,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: Personal/Commercialの両credential workerが同じ関数を複製していたので共通moduleへ寄せた。`helperProcesses.ts`の他のhelper(swift/native)はargvで経路を受け取るためlsof出力を比較しない。`ps -o comm=`も同様にC localeで`M-x`形式へ逃がすため代替にしない。
 **検証**: `credentialWorkerParent.test.ts`(実lsof出力fixtureの復号、backslash/制御文字、LANG無し子processからの実probe)。実機は配布buildをFinder相当(LANG無し)で起動しAPIキー保存が`保存済み`になること。
 
+<a id="ap-88"></a>
 ## AP-88 overlay windowの「全Spaces表示」が、アプリ全体をUIElement(Dock無し)へ変換していた
 
 **症状**: 開始を押した瞬間に本体windowが消え、DockとCmd+Tabからもアプリが消える。processは生きて会議も進む(`lsappinfo`で`type="UIElement"`)。停止しても戻らない。
@@ -2790,6 +2802,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: `setVisibleOnAllWorkspaces`の呼び出し元3件を全て変更。`captionSurfaceIntegration.test.ts`が「3件すべてskip付き・skip無しゼロ」を固定する。
 **検証**: 単体probe(before: dock消失 / after: 維持)+配布buildで会議開始→Dock・Cmd+Tab・本体windowが残ること。
 
+<a id="ap-89"></a>
 ## AP-89 蒸留プロファイルの用語集を「古い順に捨てる」つもりで、配列末尾=最新から捨てていた
 
 **症状**: 会議を重ねても用語集(R13)が育たない。上限(R14: `MAX_PROFILE_TOKENS=2000`)に達した後は、今回の会議で抽出した固有名詞が次回の通訳に一度も反映されず、初期の古い用語だけが残り続ける。
@@ -2798,6 +2811,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「古い順に捨てる」と書いた削減ロジックは、配列の**どちらが新しいかをマージ側の順序で確認**してから方向を決める。同じ配列に対して「追記」と「前置」が混在する設計は、削る側に暗黙の前提を持ち込む。
 **検証**: `profile.test.ts`「古いtopics、古いstylePairs、古いglossary(先頭)の順に削る」+「上限超過時も今回蒸留で追加した用語(末尾)は生き残り、後勝ち重複除去は保たれる」(RED→GREEN)。
 
+<a id="ap-90"></a>
 ## AP-90 「確認中」で止まったBoostが、押せないボタンと回転カーソルだけを残していた
 
 **症状**: Personal版でヘッダーの「クラウド」にポインタを乗せると回転カーソル(macOSの虹色=アプリが固まった表示)になり、押せない。APIキーを保存しても復帰せず、隣の同時通訳switchも無効のまま。復帰操作が画面上に一つも無く、アプリ再起動しか手が無い。
@@ -2806,6 +2820,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「操作不能な表示状態をawaitの前に公開する」全経路が同じ性質を持つ。`AudioRuntime.startListen`の`boost_ready→boost_starting`も同じ形だが、activationがrejectしなくなったことで`!ready`のdegrade経路に必ず入る。回転カーソル(`cursor: wait`)は準備中の無効化に使っていた4箇所(クラウド、アカウント操作、言語select、Boost確認ダイアログ、会議バー)から全廃した。macOSは`wait`も`progress`も同じ「固まった」カーソルで描くため、`progress`への置換は代替にならない。
 **検証**: `cloudCredentialTransition.test.ts`(probe完了まで待つ・監視停止中でも終端・キー未設定は通信0)+`meetingProcessingMode.test.ts`(release経路とrelease関数の中身・有界待機・非reject)。実機はPersonal配布buildで、会議中にクラウドを押して失敗させたあと、理由と「再確認」が出てボタンが再び押せること。
 
+<a id="ap-91"></a>
 ## AP-91 「保存しないキー」を名前で1つずつ除いていたため、撤去済みproviderの平文キーが残り続けた
 
 **症状**: OpenAIキーは隔離store(`userData/openai-api-key.bin`)へ移行済みなのに、実機の`userData/settings.json`には`cartesiaApiKey`が平文で残っていた(`deepgramApiKey`/`anthropicApiKey`/`elevenlabsApiKey`も空文字で残存)。設定画面にこれらの入力欄は無く、消す操作が製品内に一つも無い。
@@ -2814,6 +2829,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「この名前を落とす」と書いた境界は全部同じ性質を持つ。今回は`saveSettings`・`toSafeSettings`・`loadSettings`の3か所が同じdenylistを共有していたため、1か所の見落としではなく設計の欠落だった。`parseSettingsPatch`だけは最初からallowlist(未知キーでnull)であり、**書き込み側の入口は守られていたのに、読み出し側の出口が守られていなかった**。機能を撤去するとき([AP-17](#ap-17))は、コードの削除と同時に「既に永続化された値をどうするか」を決める。
 **検証**: `settingsView.test.ts`「UserSettingsに無いprovider credentialはrendererへ渡さない」+「provider credential形のUserSettings fieldはopenaiApiKeyだけ」(CORE-0のクラスガード。新しいprovider keyをUserSettingsへ足すと落ちる)、`settingsStore.test.ts`「旧buildのprovider平文キーは読込時にsettings.jsonから除去し、メモリにも載せない」(冪等性と退避ファイル非増加を含む)+「UserSettingsに無いキーはsaveSettingsで書き戻さない」。いずれもRED→GREEN。実機は次回起動後に`settings.json`から該当fieldが消えること。**残っていた値自体は発行元で失効(rotate)する**(平文で保管されていた期間の証拠は無いため)。
 
+<a id="ap-92"></a>
 ## AP-92 ad-hoc署名の配布buildが入れ替えのたびにKeychain許可を失い、5秒期限がその許可ダイアログごとworkerを殺していた
 
 **症状**: 配布buildを入れ替えた直後から、保存済みのAPIキーが「未設定」になる。入れ直すと「設定を保存できませんでした」、その間ずっとmacOSのパスワード要求(SecurityAgent)が何度も出る。再試行のたびにまたパスワード要求。Boostは`configure_provider`で止まり、同時通訳も出ない。
@@ -2823,6 +2839,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「取得できなかった」を「存在しない」と投影する経路は全て同じ事故になる。Commercial側の`credentialStatus`も同じunionを持つ。「人の応答を待つOSダイアログ」を跨ぐ処理に秒単位の期限を置くと、期限が事故の本体になる(S55-2のdeadlineは「Keychainが固まった」ケースの保険であり、人の操作時間より短くしてはいけない)。Chromium本体のCookie暗号化も同じKeychain項目を使うため、main processも同じダイアログを出す=「何回も」の正体はprocess数。
 **検証**: `personalCredentialStartup.test.ts`(blocked→`credential_locked`投影・解除条件・再試行経路の配線)。実機は配布buildを入れ替えた直後の起動で、表示が「未設定」でなく「読み出せません+もう一度読み出す」になり、許可後に`ready`へ回復すること。
 
+<a id="ap-93"></a>
 ## AP-93 会議停止の端末内復帰が入場判定を「確認中」へ戻したまま、誰も再判定しなかった
 
 **症状**: Personal版でBoost(クラウド)を一度使い、解除して会議を停止すると、待機画面のヘッダーの「クラウド」ボタンが灰色(無効)のまま押せない。状態文は「開始すると端末内で処理します」で、一見正常。アプリを再起動すると直る(OWNER実機 2026-09-16)。
@@ -2831,6 +2848,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「busyへ投影される状態を公開して、その終端を別の経路に任せている」全箇所(AP-90と同型)。`publishProcessingState(localProcessing({ kind: 'checking' }, ...))`を書く側が終端まで所有する。今回の監査で、`checking`を公開する経路は起動時初期状態(`listen.ts`)・明示Local・停止復帰・`CloudHealthMonitor.refresh()`の4つで、前3つは`refreshBoostEntry`、最後はprobe完了の`emitIfChanged`が終端を持つことを確認した。
 **検証**: `meetingProcessingMode.test.ts`「停止時の端末内復帰は入場判定checkingを公開したまま終わらない」(RED→GREEN)。実機はBoost使用→解除→停止の直後にクラウドボタンが押せること。
 
+<a id="ap-94"></a>
 ## AP-94 操作不能に投影される状態の終端を「別の経路」に任せ、その経路が無い分岐が12箇所あった(状態機械の配線監査)
 
 **症状**: AP-93 と同型の事故がクラウド/Boost 以外にも潜んでいないかを owner 指示で全状態機械について読み取り監査した(記録=[root STATE-MACHINE-AUDIT-2026-09-16](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md))。利用者から見える形の代表: (1) 設定を何か保存するたびに進行中の Boost 会議が数秒縮退→端末内STT再起動→cloud再起動、(2) Keychain 許可待ちから「もう一度読み出す」で読めた直後に Boost が「クラウドサービスを利用できません」、(3) 同時通訳中に言語を変えて排水前に OFF/停止すると以後の言語変更と同時通訳 ON が全て無応答(再起動まで)、(4) 停止 cleanup 失敗後の「停止を再試行」が何もしない、(5) Boost 投入中に停止した次の端末内会議で翻訳・議事録が無音、(6) Boost 会議中の同時通訳 ON 失敗で表示は「クラウド処理中」なのに実態は端末内。
@@ -2840,6 +2858,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **構造で消した(2026-09-17)**: この型そのものを、Boost 軸を調停型(事実→導出→調停)へ置き換えて消した([設計](design/BOOST-RECONCILER-2026-09-17.md))。一時状態は「あるべき状態と実際の差分」の投影になり、公開側が終端を持つ必要がなくなった。旧 BillingRuntime の Boost 機械(1,200 行、世代番号 5 系統、状態公開 20 箇所)は BoostRuntime(port 接続)+ `src/main/boost/`(純関数の導出と調停ループ)に置き換え、`ProcessingStateOwner`・`pendingProcessingMode`・意図世代・遷移純関数群を削除した。
 **検証**: 組み上げ scenario テスト `tests/scenario/boostLifecycle.test.ts`(B3/B4/B5/B6/B7)と `listenProviderHold.test.ts`(B8)=本物の BillingRuntime・owner・cloudHealth を fake port で回し、修正を戻す 6 変異で RED を確認。契約: `meetingProcessingMode.test.ts`「AP-94」describe、`settingsStore.test.ts`「AP-94: キー削除」、`processingModeSave.test.ts`。Commercial: `languageController.test.ts`(C-1)、`processingStateOwner.test.ts`(recovery 不変条件)、`relay.test.ts`(hook の再試行方針)、契約 6 件。実機は root 監査文書の検査項目一覧(M 列)。
 
+<a id="ap-95"></a>
 ## AP-95 「誰かが読んでいるか」をデバイス全体の IO 有無で判定したため、自分の書き込みで常に「読まれている」になった
 
 **症状**: 同時通訳(live)中、会議アプリのマイクが「システムと同一」でなく別デバイスに固定されていても、S6-14 の警告「会議アプリが仮想マイクを読んでいません」が出ない。相手には AI 音声が届かないまま、本人は気づけない(OWNER 2026-09-16「同時通訳の音が相手に届いていない」の説明候補として監査で発見、実機で確定)。
@@ -2848,6 +2867,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「集合の存在」を「デバイス全体のフラグ」で代用している判定は、自分自身が集合に入る瞬間に盲目になる。`isRunningSomewhere` を使う他の箇所は無い(grep)。同じ理由で「自分が送っている間の相手の受信確認」は、送信側の状態から導けない。
 **検証**: `virtualMicReaders.test.ts`(書き手で running=true でも読み手 0 なら偽・読み手 1 で真・旧 binary は旧判定)。実機は上記 3 状況。ドライバ更新は不要(engine ヘルパーのみ)。
 
+<a id="ap-96"></a>
 ## AP-96 検証スクリプトの前提が設計変更で消え、成立させると本番を叩く「死んだ staging smoke」になっていた
 
 **症状**: `scripts/e2e/commercial-staging-smoke.ts` は 2026-08-24 に staging(`jidotsuyaku-relay-staging`)で緑になった証跡を持つが、2026-09-17 時点で実行すると `commercialRuntimeConfig()` が null で止まる。前提を満たして通すには唯一存在する byte-fixed pair=**本番** authority を渡すしかなく、その場合 smoke は本番 relay の healthz/readyz を叩いて「staging OK」と記録する。
@@ -2858,6 +2878,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 
 **U5追補(2026-09-23)**: 専用Stripe test用の`commercialStaging`区分を追加した(S37-U5)。liveを装うauthorityは不要。旧`/api/me`をPKCEの成功条件にすると専用Authでログインだけ成功してもアプリの入口が失敗し、旧consent取得はBoost開始を塞ぐ。staging区分だけAuth snapshotと空の旧consent要件を返し、旧API本体は利用不可に保つ。公開test token、専用relay、相互originとbyte hashの検査は必須。実コードの入場経路は`stagingRuntime.test.ts`、実アプリは[U5手順](../test-results/u5-staging-authority-20260923/REPORT.md)で別途確認する。
 
+<a id="ap-97"></a>
 ## AP-97 Personal の cloud session 確立を「provider 適用直後の一回きりの判定」にしたため、STT 再起動中や probe の一時失敗で「利用できません・サポートへ」に固定された
 
 **症状**: 会議中に「クラウド」を押すと、ヘッダーが「クラウド処理を利用できません」+「サポートへ」、状態行が「クラウド一時停止・クラウド処理停止」になり、そのまま戻らない(OWNER 2026-09-17 09:2x、ja/ja 会議、Personal)。
@@ -2867,6 +2888,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「非同期に自己回復する値を、ある時点の snapshot として終端判定に使う」型。`applyProvider` の catch → `provider_unavailable/none` は例外経路(明示失敗)なので対象外。Commercial の `startSession` は元から relay hook の事実待ち(`starting`)で、この型ではない。fake port が実 port の**取りうる結果集合**を網羅しているかを機械で照合する装置が無いことが根本(→ 2026-09-17 owner 指示で作った: `scripts/boost-explore.ts`(全分岐の列挙)+ `scripts/boost-port-catalog.ts`(実装の書き手カタログ)+ AI 読解。記録=[RUNLOG-BOOST-EXPLORER](runlogs/RUNLOG-BOOST-EXPLORER-2026-09-17.md))。
 **検証**: `scenario/boostLifecycle.test.ts` AP-97 ×2(遅延 sttReady → active / minutes 未確立 → degraded(再接続)→ 再要求で active)、`boost/derive.test.ts`、`processingState.test.ts`、`headerPerformanceMode.test.tsx`。
 
+<a id="ap-98"></a>
 ## AP-98 pull の事実(lane)が変わったことを誰も言わないので、稼働中に片方の STT が落ちても表示は「クラウド稼働中」のまま残った
 
 **症状**: Boost 稼働中に自分音声 STT のセッションが切れる(WS 断・helper 終了)と、自分の発話の文字起こしだけが止まる。ヘッダーは `boost_active`(クラウド稼働中)のままで、利用者からは「なぜか自分の声だけ拾われない」状態が無言で続く。**実行時の網羅探索(`tests/boost/exploreRuntime.test.ts` T3)が経路 `会議開始 → クラウド → 稼働中の STT session 失敗` で機械的に検出**した(実地報告ではない)。
@@ -2875,6 +2897,7 @@ Appleが使えるListenの開始判定はWhisper readyを要求しない。デ�
 **同性質の箇所**: 「読めば正しい値」を pull で持つとき、**読む契機**が事実の変化と結び付いていなければ状態は腐る。push/pull を混ぜる設計では、pull 側の全項目に「変化を知らせる誰か」が要る。`speakIdle` は phase 遷移フックが `applyPendingProcessingMode()`(=kick)を呼ぶので担保済み、`providerMode` は書き手が調停器自身(効果の完了)なので担保済み。残るのは lane だけだった。
 **検証**: `tests/boost/exploreRuntime.test.ts`(本物の ListenPipeline + 本物の BoostRuntime + 仮想時計で、command・環境・時間の全分岐を列挙する網羅探索。T3 = `boost_active` ⇒ 実効 cloud ∧ `cloudCoreReady()`)。この探索器自体が AP-97 の再発防止装置でもある。
 
+<a id="ap-99"></a>
 ## AP-99 同時通訳の起動に失敗しただけで、Boost(クラウド処理)全体が落ちた
 
 **症状**: 会議中(ja→ja で開始 → 相手の言語を en へ変更 → クラウド ON)で同時通訳のスイッチを入れると、オレンジの「クラウド処理を利用できません」が出た。クラウドを OFF→ON すると直る(OWNER 2026-09-17 の実地報告)。

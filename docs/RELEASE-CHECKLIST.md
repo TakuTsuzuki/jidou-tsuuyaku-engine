@@ -1,9 +1,10 @@
 ---
 id: engine/release-checklist-pointer
 type: index
-status: active
+status: superseded
 tags: [release]
-updated: 2026-08-18
+updated: 2026-09-24
+superseded_by: ../../docs/operations/RELEASE-PLAN.md
 ---
 
 # 商用リリース計画 — 転送

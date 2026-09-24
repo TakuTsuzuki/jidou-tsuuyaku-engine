@@ -1,9 +1,10 @@
 ---
 id: engine/commercial-brief-pointer
 type: index
-status: active
+status: superseded
 tags: [business, release]
-updated: 2026-08-18
+updated: 2026-09-24
+superseded_by: ../../docs/business/COMMERCIAL-BRIEF.md
 ---
 
 # 商用化ブリーフ — 転送

@@ -54,14 +54,14 @@ engine内部の事実はengineが所有し、製品横断の事実をここへ�
 npm run dev          # 開発起動(electron-vite)。mainプロセス変更は再起動が必要
 npm test             # vitest(純ロジック)。コミット前必須
 npm run typecheck    # tsc --noEmit。コミット前必須
-npm run check:docs   # 文書間リンクの健全性。文書を変えたら必須
+npm run check:docs   # 文書間リンクの健全性+料金投影の照合(check:pricing)。文書を変えたら必須
 npm run build        # プロダクションビルド
 npm run test:e2e     # 仮想エージェントE2E(V1/V2/V5/V8/V11)。音声経路変更後は必須
 npm run test:listen  # ローカルSTT結合スモーク(Electron不要)
 npm run test:tap     # システム出力タップの実機スモーク
 npm run test:corpus:synthetic # 公開CIでraw不要のreplay機構を検証(S63)
 npm run gate:local-corpus # 必須環境変数7件を使うOWNER端末のrelease gate(S63)
-npm run setup:models # whisperモデルの事前取得(任意。実行時はuserData/modelsへ自動DL=S32-5)
+npm run setup:models # 話者分離モデルの取得(S10。Whisperモデルは取得しない=S32-5)
 # edition別: build:personal / build:commercial / test:edition-parity / preflight:dist / export:personal-source(package.json参照)
 ```
 
@@ -81,7 +81,8 @@ src/main/            Electronメイン(パイプライン・設定・ホット�
   pipeline/translate/ appleMt(lane別)/ openai / realtimeSpeech
   pipeline/simul/    liveエンジン境界 + SimulEngine(逐語コミット型)
   pipeline/          appleFm(llm-apple)/ llm.ts / tts / minutes / context / profile / diarize
-  speak/             audioRoute(仮想マイクのトランザクション)+ consecutive / live
+  audioRoute/        既定入力経路の調停器(仮想マイクの一時切替と復元=S6-8/S33-3)
+  speak/             consecutive / live / playback(通訳音声の再生)
   personal/ commercial/ billing/  edition別adapter(BYOK / 認証・relay・購入)。Personal buildはcommercialを含まない
 src/preload/         contextBridge(チャンネル検証付き)
 src/renderer/        コクピットUI(React)。billing/commercial/language/personal/settingsの各surface。音声capture/playbackはmain所有
@@ -89,7 +90,8 @@ src/renderer/        コクピットUI(React)。billing/commercial/language/pers
 src/shared/          型・IPC定数・純ロジック(langs/micRouting/vad等)← テストの主対象
 scripts/             Swiftヘルパー(audio-setup, audio-tap, audio-feed, stt-apple(S62), llm-apple 等)・native AEC helper・E2E・release
 tests/               vitest。describe に仕様IDを書く
-vendor/              whisper.cpp(arm64+Metal)・NinjaMic pkg(仮想マイク)・ビルド済みSwift/native helper
+vendor/              NinjaMic pkg(仮想マイク)・ビルド済みSwift/native helper。whisper.cppは将来対応で製品未使用
+experimental/whisper/ Whisper実装(将来対応。製品の実行経路外=S32-5/S62-1)
 ```
 
 ## この環境の罠

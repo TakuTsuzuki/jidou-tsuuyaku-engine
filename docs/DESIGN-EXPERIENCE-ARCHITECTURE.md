@@ -20,7 +20,7 @@ updated: 2026-09-14
 
 対象は自動通訳くんのアプリ全体である。
 本体、字幕レール、発話アシスト、会議インジケーター、履歴、設定、議事録、認証・購入の表示まで同じ所有規則で扱う。
-serverは独立した課金製品、driversは音声デバイスであり、内部へUIの状態を持ち込まない。
+課金backend(発売経路=root `billing/`、DEC-45。kakigori-serverは独立プロダクト)とdriversは外部境界であり、内部へUIの状態を持ち込まない。
 音声アルゴリズム・料金・対応言語・認可・保存期間の変更はこの再設計に含めない。
 
 設計原則の根拠と初回評価は[既存の検討記録](DESIGN-UI-COCKPIT-V2.md#14-2026-09-14-記事を起点とした体験設計の検討)にある。
@@ -72,7 +72,7 @@ flowchart TD
   Preferences --> Meeting
   Records --> Disk[既存の会議ファイルとメタ]
   Preferences --> Settings[既存settingsと専用credential保存]
-  Edition --> Platform[kakigori-serverの公開契約]
+  Edition --> Platform[専用課金の公開契約(billing/、DEC-45)]
   Meeting --> Audio[既存native音声経路 / drivers]
 ```
 
@@ -92,7 +92,7 @@ composition rootだけがownerを組み合わせる。runtime間の可変global�
 | カレンダーの予定と確定(S73/S74) | mainのノート単位キュー(`noteQueue`)。事実は history-meta の 4 項目 | 停止(暫定予定)・確定(link/new/none)・削除。既存予定は読むだけ | 未確定/確定済み/紐付け済みを 1 selector で導出して表示 |
 | 履歴の名前・所属・削除 | mainの履歴owner | 既存history metaと会議ファイル | 対象単位の未確定表示 |
 | 設定の受理済み変更と確定値 | mainの設定owner | pendingはプロセスメモリ、確定値は既存保存 | 未受理入力だけ手元に保持 |
-| 購入試行・認証・利用状況 | 既存edition adapter。金額の正はserver | 現行の購入回復・資格情報契約 | ローカル成功を捏造しない |
+| 購入試行・認証・利用状況 | 既存edition adapter。金額の正は課金backend(S38-U2) | 現行の購入回復・資格情報契約 | ローカル成功を捏造しない |
 | 本体で何を閲覧するか | そのsurfaceの閲覧状態 | renderer。閉じる前の記憶はwindow ownerのメモリ | ライブと履歴を明示的に選択 |
 | スクロール・展開・フォーカス | 各surface | 画面内。必要な位置だけwindow ownerへ | 会議を変更しない |
 
@@ -169,7 +169,7 @@ bufferは有限にし、上限超過・stream変更・欠番では古いbuffer�
 | 名前・通常設定の変更 | 同一対象を直列化し、未送信の後続値は最新へ合流 | 該当値の永続化ACK | 希望値を保持して対象のそばで再試行 |
 | 議事録更新 | 実行中＋最新の後続要求一つ。不要な中間要求はsuperseded | 該当会議・原文・粒度の結果をownerが採用 | 旧結果を保持し失敗を表示。時間経過を成功にしない |
 | 会議開始・停止・通訳送出 | 既存coordinator/発話stateが直列化 | native資源と処理stateの確定 | UIで先にON/停止完了にしない |
-| 購入・Boost | 既存admissionと購入試行を再利用 | serverの確定事実／runtimeの適用完了 | 結果不明は照会。同じ操作を新規購入として再送しない |
+| 購入・Boost | 既存admissionと購入試行を再利用 | 課金backendの確定事実／runtimeの適用完了 | 結果不明は照会。同じ操作を新規購入として再送しない |
 
 長時間処理や再送による効果の重複が問題になるローカルcommandは要求IDと対象identityを持ち、同じIDの再送は既存の進行状態を返す。
 以下のreceipt管理はその操作に限定する。通常の読取や最終値の再設定へ一律に導入しない。
@@ -287,12 +287,12 @@ renderer → command ACK                         （mainはrenderer ACKを待た
 mainだけが記録・設定・credentialを保存し、preloadはsurfaceごとの必要最小の操作を公開する。
 共通client導入を理由に、字幕レールやインジケーターへ購入・秘密・全文履歴の権限を与えない。
 要求IDは相関用であり認可ではない。mainで送信元window、command、対象と現在世代を再検証する。
-Commercialの金額・資格・同意・原資・外部効果の権威は既存server契約のまま。
+Commercialの金額・資格・同意・原資・外部効果の権威は課金backendの契約(DEC-45以降は[専用課金](../../billing/README.md))のまま。
 この計画は資金移動を変えないため、新しい資金トポロジーや台帳を作らない。
 
 main/preload/renderer/sharedは同じengine bundleとして同時配布する。
 protocolVersion不一致は操作前に更新・再読込へ誘導し、不明なpayloadを成功として扱わない。
-serverとdriverの互換性は変更しない。実装時には[root互換性表](../../docs/contracts/COMPATIBILITY.md)へ内部IPCの移行状態を記録する。
+課金backendとdriverの互換性は変更しない。実装時には[root互換性表](../../docs/contracts/COMPATIBILITY.md)へ内部IPCの移行状態を記録する。
 
 ### 8.3 反例による検査結果
 
