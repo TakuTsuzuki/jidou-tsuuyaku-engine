@@ -138,7 +138,8 @@ const ports: BoostPorts = {
     try {
       await applyProcessingMode(mode, { suppressSuccess: true, deferAudioUntilProcessingCommit: mode === 'cloud' })
     } catch {
-      // 切替失敗(STT 再起動不能など)。cloud への切替なら session 失敗として報告し、調停が端末内へ戻して STT を再起動する
+      // 切替失敗(provider の張り直し失敗など)。cloud への切替なら session 失敗として報告し、調停が端末内へ戻す
+      // (S62-1: 処理モードの切替は認識器に触れない)
       if (mode === 'cloud') reportSessionFailure('provider_unavailable', 'none')
     }
     return getProcessingMode()

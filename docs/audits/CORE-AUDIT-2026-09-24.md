@@ -106,6 +106,7 @@ updated: 2026-09-24
   - `npm run typecheck`(tests/scripts/experimental を含む): 0件。
   - `npm run check:docs`: OK。
   - `npm run check:state-machines`: 13件通過、design-check はエラー0件。
+- コードで確かめたこと: Boost の調停は provider の切替(議事録 LLM の張り直しを含む)を待ってから session を開始する(`reconciler.ts` の `apply_provider`→`start_session`)。Commercial でも session ready の時点で議事録 lane は cloud で、開始直後に議事録だけの縮退表示が出ることはない(A1 の fixture 修正で浮かんだ疑い)。
 - 実機で確かめたこと:
   - E2E 事前確認の Apple Speech 資産(en/zh/ja)が、この端末で installed であること(`requireAppleSpeech`)。
   - 音声経路の E2E は未実施。
@@ -144,4 +145,3 @@ updated: 2026-09-24
 - **god object の抽出(G-1〜G-5)とパターン統一(P-*)**: 例として、speak の `setState` 42箇所を遷移表にする、自由文の `announceMessage` を型付き通知にする。
 - **vmic-bench**: 出力の外部観測に whisper.cpp を測定器として使うため、Whisper を取得しない端末では動かない。
 - **旧 E2E 記録スクリプト**: `language-v2-le2e05-16`・`recorded-meeting-performance` などが Whisper モデルを参照したまま。
-- **Commercial の Boost 開始直後**: relay の session ready が議事録 lane の確立より先に届くと、議事録だけの縮退表示が一瞬出る可能性がある(未確認)。
