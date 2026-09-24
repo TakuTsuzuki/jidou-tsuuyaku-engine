@@ -1,7 +1,7 @@
 import { relayStopReason } from '@shared/billing/tokenBilling'
 import { boostSttLanes, usesLocalBoostStt } from '@shared/boostSttPolicy'
 import { downsample24to16 } from '@shared/pcm'
-import type { Lang, ListenOptions, TranslationUpdate } from '@shared/types'
+import type { Lang, TranslationUpdate } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import type {
@@ -341,14 +341,6 @@ export class CommercialRelayCoordinator implements CommercialRelayPort {
     if (mode === this.mode && this.available()) return Promise.resolve(true)
     // mode-only変更も新application ID/epochが必要。旧のmode単独経路でtupleを再合成しない。
     return Promise.resolve(false)
-  }
-
-  setLanguages(langs: ListenOptions): Promise<boolean> {
-    const attempt = this.cloudAttempt
-    if (!attempt) return Promise.resolve(false)
-    const meeting = attempt.pair.meetingLanguage === 'zh-Hans' ? 'zh' : attempt.pair.meetingLanguage
-    const mine = attempt.pair.myLanguage === 'zh-Hans' ? 'zh' : attempt.pair.myLanguage
-    return Promise.resolve(langs.meetingLang === meeting && langs.myLang === mine && this.available())
   }
 
   async stopMeeting(): Promise<RelayCleanupReceipt> {

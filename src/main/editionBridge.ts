@@ -1,4 +1,3 @@
-import type { ListenOptions } from '@shared/types'
 import type { RelayCloudAttemptEpoch } from '@shared/languageProfile'
 import type { CommercialRunwaySnapshot } from '@shared/commercialLaunchProfile'
 import type { MoneySnapshot } from '../renderer/src/billing/types'
@@ -72,7 +71,6 @@ export interface CommercialRelayPort {
   stopForExternalFailure(reason: 'quota_exhausted' | 'forbidden'): void
   wakeQuotaRecovery(cloudAttempt: RelayCloudAttemptEpoch | null): Promise<boolean>
   setMode(mode: CloudRelayMode): Promise<boolean>
-  setLanguages(langs: ListenOptions): Promise<boolean>
   /** Strict DELETE/reconciliation barrier used before publishing Local. */
   stopMeeting(): Promise<RelayCleanupReceipt>
   dispose(): void
