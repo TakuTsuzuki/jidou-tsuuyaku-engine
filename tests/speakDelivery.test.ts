@@ -231,3 +231,28 @@ describe('S4-6 DeliveryTracker: 発話1件の追跡と決着(一度だけ)', () 
     expect(r?.text).toBe(`Next.${DELIVERY_NOTE_UNDELIVERED}`)
   })
 })
+
+describe('Astra V1: Realtimeの先行追跡は同じ発話だけに束縛する', () => {
+  it('同じIDの本文補充は先着位置と背圧を保持する', () => {
+    const tracker = new DeliveryTracker()
+    tracker.open('rt-1')
+    tracker.notePosition(48_000)
+    tracker.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+    tracker.begin({ id: 'rt-1', source: '原文', spoken: 'First. Second.', markers: [mk(0, 'First.', 48_000)] })
+    expect(tracker.settle('aborted')?.text).toBe(`First.${DELIVERY_NOTE_INTERRUPTED}`)
+  })
+
+  it('未確定の取消は空ログを作らず、次のTTS/liveへ事実を持ち越さない', () => {
+    const tracker = new DeliveryTracker()
+    tracker.open('rt-1')
+    tracker.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+    expect(tracker.settle('aborted')).toBeNull()
+    expect(tracker.takeTerminalPublication()).toBeNull()
+    tracker.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason: 'no-route' })
+    tracker.open('rt-2')
+    tracker.notePosition(99_999)
+    tracker.noteTerminal({ kind: 'undelivered', lastFact: 'none', reason: 'backpressure' })
+    tracker.begin({ id: 'tts-3', source: '次', spoken: 'Next.', markers: [] })
+    expect(tracker.settle('aborted')?.text).toBe(`Next.${DELIVERY_NOTE_UNDELIVERED}`)
+  })
+})

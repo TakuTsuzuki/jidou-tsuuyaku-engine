@@ -3239,3 +3239,11 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **対処**: 保留中の OFF に合流させる(`pendingRouteOff`)。Local 化だけが復元失敗を返し(R25-4)、会議終了・新しいノートは Route journal と fault 通知に委ねる。失効した開始の継続は経路を触らない。fakeRoute に実 Route と同じ追い越しを入れた。回帰: `speakTermination.test.ts`(合流・古い開始の2変異で落ちることを確認)。
 - **クラス(CORE-3/CORE-0)**: 共有資源への要求を入口ごとに発行すること。要求は合流させ、結果の意味(成功・失敗・追い越し)を入口で統一する。フェイクは実物の競合意味論を写す。
 
+
+## AP-117
+
+### 全文確定時に送達追跡を始め、先着した失敗を消した
+
+- **症状・原因**(2026-09-24 Astra V1、モック結合で再現): Realtime逐次の音声→背圧/no-route→全文確定の順で、失敗が追跡開始前に捨てられた。
+- **対処**: `open(id) → 音声/位置/失敗 → begin(同じidの本文) → settle` とし、全文確定が観測を初期化しない。取消は未確定の追跡も解放する。回帰は `speakTermination.test.ts` と `speakDelivery.test.ts`。
+- **同性質の箇所・前提**: Realtimeの通常確定と中断の両方に同じIDを使う。TTSは既存beginで新規追跡し、liveの追跡外イベントは捨てる。再生callbackの世代guardはSpeakPlaybackが所有する。実機送達は未検証。

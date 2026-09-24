@@ -326,3 +326,37 @@ describe('C3/S66-2(監査 2026-09-24): Realtime の逐次通訳が失敗・空�
     expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('送話しませんでした'))
   }, 12_000)
 })
+
+describe('Astra V1/S4-6: 全文確定前の送出失敗を最終ログへ引き継ぐ', () => {
+  it.each(['backpressure', 'no-route'] as const)('%s: 音声→失敗→全文確定→再生決着の順でも注記と理由を保持する', async (reason) => {
+    vi.useFakeTimers()
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onSpoken, playbackPlayers } = makeSpeakController({
+      playbackDeviceStatus: reason === 'no-route'
+        ? async () => ({ devices: [], defaultInput: 'mic' }) : undefined
+    })
+    controller.onHotkeyTap()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.phaseNow()).toBe('recording')
+    sessions[0].emit({ kind: 'inputTranscript', delta: '原文を残す' })
+    sessions[0].emit({ kind: 'outputTranscript', delta: 'Translated.' })
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(48_000) })
+    controller.onHotkeyTap()
+    await vi.advanceTimersByTimeAsync(0)
+    if (reason === 'backpressure') {
+      playbackPlayers[0].write = () => ({ kind: 'backpressure' })
+      // 最大逐次録音尺の1.5倍を超える。全文確定はまだ来ていない。
+      sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(48_000 * 181) })
+    }
+    expect(onSpoken).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_650)
+    if (reason === 'backpressure') playbackPlayers[0].handlers.onDrained({ playedFrames: 24_000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.phaseNow()).toBe('idle')
+    const recorded = onSpoken.mock.calls.at(-1)
+    expect(recorded?.[2]).toBe(`Translated.${reason === 'backpressure' ? '(⚠一部未送出)' : '(⚠未送出)'}`)
+    expect(recorded?.[4]).toMatchObject({ kind: 'undelivered', reason })
+    expect(recorded?.[0]).toBe(onSpoken.mock.calls[0][0])
+  })
+})

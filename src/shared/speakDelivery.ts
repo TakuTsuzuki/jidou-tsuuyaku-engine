@@ -85,13 +85,26 @@ export interface DeliveryCorrection {
  */
 export class DeliveryTracker {
   private pending: (PendingDelivery & { playedBytes: number }) | null = null
+  private openId: string | null = null
   private terminalFact: PlaybackTerminalFact | null = null
   /** 追跡中の発話で一部のchunkを送出できなかった */
   private partialLoss = false
   private terminalOutcome: SpeechTerminalOutcome | null = null
   private terminalPublication: { id: string; source: string; spoken: string; outcome: SpeechTerminalOutcome } | null = null
 
+  /** Realtimeは最初の音声投入前に開き、同じ発話IDのbeginで本文を補充する。 */
+  open(id: string): void {
+    this.begin({ id, source: '', spoken: '', markers: [] })
+    this.openId = id
+  }
+
   begin(delivery: PendingDelivery): void {
+    if (this.openId === delivery.id && this.pending?.id === delivery.id) {
+      this.pending = { ...delivery, markers: [...delivery.markers], playedBytes: this.pending.playedBytes }
+      this.openId = null
+      return
+    }
+    this.openId = null
     this.pending = { ...delivery, markers: [...delivery.markers], playedBytes: 0 }
     this.terminalFact = null
     this.partialLoss = false
@@ -115,6 +128,12 @@ export class DeliveryTracker {
     const pending = this.pending
     if (!pending) { this.terminalOutcome = null; return null }
     this.pending = null
+    if (this.openId !== null) {
+      this.openId = null
+      this.terminalFact = null
+      this.partialLoss = false
+      return null
+    }
     // 監査 2026-09-24 C7: 経路が無い・閉じた等で送出できなかったと再生側が確定した発話は、
     // 完了通知の経路(drained)で決着しても「排水完了=全文送出」と読まない
     const known = this.terminalFact

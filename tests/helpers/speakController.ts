@@ -4,7 +4,7 @@ import type { ContextStore } from '../../src/main/pipeline/context/ContextStore'
 import { SpeakController } from '../../src/main/speak'
 import type { RouteBoundary } from '../../src/main/audioRoute'
 import { fakeRoute } from './routeMock'
-import { SpeakPlayback, type SpeakPlayerLike, type SpeakPlayerHandlers } from '../../src/main/speak/playback'
+import { SpeakPlayback, type SpeakPlayerLike, type SpeakPlayerHandlers, type SpeakPlaybackDeps } from '../../src/main/speak/playback'
 import type { SpeakTranscriptDraft } from '../../src/main/speak/transcriptAgent'
 import type { SpeakPlaybackPosition } from '../../src/shared/playbackPosition'
 import type { ListenOptions } from '../../src/shared/types'
@@ -62,6 +62,7 @@ export function makeSpeakController(
     route?: RouteBoundary
     /** Fresh provider/admission proof supplied by the main SSoT in production. */
     cloudSttAvailable?: boolean
+    playbackDeviceStatus?: SpeakPlaybackDeps['deviceStatus']
   } = {}
 ): SpeakControllerHarness {
   // Unit tests that exercise a successful direct/BYOK live session must model
@@ -113,13 +114,13 @@ export function makeSpeakController(
       playbackPlayers.push(player)
       return player
     },
-    deviceStatus: async () => ({
+    deviceStatus: opts.playbackDeviceStatus ?? (async () => ({
       devices: [
         { name: 'Built-in Mic', inputs: 1, outputs: 0 },
         { name: 'NinjaMic 16ch', inputs: 16, outputs: 16 }
       ],
       defaultInput: 'mic'
-    }),
+    })),
     virtualMicCandidates: ['NinjaMic 16ch', 'BlackHole 16ch'],
     onPosition: (position) => playbackPositions.push(position),
     // 本体(speak.ts既定生成)と同じ配線: 排水完了がspeaking→idleを駆動する(R10)

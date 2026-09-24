@@ -80,6 +80,7 @@ export interface ConsecutiveInterpreterDeps {
    * markersはS15-2の文マーカー(ローカルTTSレーンは空=切り詰めせず注記のみ)
    */
   beginDelivery?(id: string, source: string, spoken: string, markers: SpeakMarker[]): void
+  openDelivery?(id: string): void
 }
 
 /**
@@ -116,6 +117,7 @@ export class ConsecutiveInterpreter {
   private rtMarkers: SpeakMarker[] = []
   private rtEmitted = false
   private utterSeq = 0
+  private rtDeliveryId = ''
   private scope: UtteranceScope | null = null
 
   constructor(private readonly deps: ConsecutiveInterpreterDeps) {}
@@ -281,7 +283,7 @@ export class ConsecutiveInterpreter {
     const pair = finalizeTranscriptPair(source || spoken, spoken)
     if (!pair) return
     this.rtEmitted = true
-    const id = `me-u${++this.utterSeq}`
+    const id = this.rtDeliveryId
     this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
     this.deps.beginDelivery?.(id, pair.source, pair.spoken || pair.source, [...this.rtMarkers])
   }
@@ -315,6 +317,8 @@ export class ConsecutiveInterpreter {
     this.rtMarkerSeq = 0
     this.rtMarkers = []
     this.rtEmitted = false
+    this.rtDeliveryId = `me-u${++this.utterSeq}`
+    this.deps.openDelivery?.(this.rtDeliveryId)
     this.rtAudioBytesAtStart = this.deps.rtAudioBytesNow()
     this.deps.noteRtEvent()
     const rtOpts = { context: this.deps.buildContext() } // S8-15: translationsはvoice非対応(simulのみ固定可)
@@ -429,7 +433,7 @@ export class ConsecutiveInterpreter {
     const pair = finalizeTranscriptPair(source, spoken)
     if (pair) {
       if (!this.commit(scope, 'log', 'prepare')) return
-      const id = `me-u${++this.utterSeq}`
+      const id = this.rtDeliveryId
       this.rtEmitted = true
       this.deps.onSpoken?.(id, pair.source, pair.spoken || pair.source)
       // S4-6: 音声を実際に再生系へ投入した発話だけ送達を追跡する(投入ゼロは記録のみ)

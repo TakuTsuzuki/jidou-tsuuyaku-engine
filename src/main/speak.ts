@@ -269,6 +269,7 @@ export class SpeakController {
             reason: translationFailure.reason === 'dependency-unavailable' ? 'provider-not-ready' : 'provider-rejected'
           }, translationFailure)
         : this.onSpoken?.(id, source, spoken, this.utteranceWindow()),
+      openDelivery: (id) => this.deliveryTracker.open(id),
       beginDelivery: (id, source, spoken, markers) => {
         // S35-8: id確定=溜めた送出音声を発話1件=1ファイルとして確定する
         void this.aiAudio.commitUtterance(id)
