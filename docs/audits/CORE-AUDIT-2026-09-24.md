@@ -106,6 +106,7 @@ updated: 2026-09-24
   - `npm run typecheck`(tests/scripts/experimental を含む): 0件。
   - `npm run check:docs`: OK。
   - `npm run check:state-machines`: 13件通過、design-check はエラー0件。
+  - `npm run build`(Personal)と Commercial の electron-vite build: どちらも成功。
 - コードで確かめたこと: Boost の調停は provider の切替(議事録 LLM の張り直しを含む)を待ってから session を開始する(`reconciler.ts` の `apply_provider`→`start_session`)。Commercial でも session ready の時点で議事録 lane は cloud で、開始直後に議事録だけの縮退表示が出ることはない(A1 の fixture 修正で浮かんだ疑い)。
 - 実機で確かめたこと:
   - E2E 事前確認の Apple Speech 資産(en/zh/ja)が、この端末で installed であること(`requireAppleSpeech`)。
@@ -143,5 +144,8 @@ updated: 2026-09-24
 - **設計の重複**: D-1/D-2/D-3/D-5/D-7/D-8/D-11/D-12。
   - 例: 言語表の5系統、処理モードの正本が2つ、言語名での分岐。
 - **god object の抽出(G-1〜G-5)とパターン統一(P-*)**: 例として、speak の `setState` 42箇所を遷移表にする、自由文の `announceMessage` を型付き通知にする。
+- **L-1(main→renderer の課金型 import 3件)**: 型の移設は課金に隣接するので先送り。`tests/layerBoundaries.test.ts` が3件を許可一覧に固定し、増えたら落とす(L-2 の shared→main は解消、`3396f59`)。
+- **L-5(IPC の直接送信)**: 静的ガードをすり抜ける直接送信3件は、いずれも安全と確認した(`withUsableWindow` の内側、UI 検証実行だけの IPC ハンドラ内の同期応答)。ガードは広げていない。
+- **E-4/L-7(Cartesia TTS)**: 開発者が環境変数 `CARTESIA_API_KEY` を置いたときだけ、同時通訳の simul 経路で使われる。キーを credentials を迂回して読んでいる。撤去は外部送信先の選択という製品判断を伴うので、オーナー判断へ回す。
 - **vmic-bench**: 出力の外部観測に whisper.cpp を測定器として使うため、Whisper を取得しない端末では動かない。
 - **旧 E2E 記録スクリプト**: `language-v2-le2e05-16`・`recorded-meeting-performance` などが Whisper モデルを参照したまま。
