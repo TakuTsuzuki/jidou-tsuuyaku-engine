@@ -3,15 +3,19 @@
  * 設計: docs/design/BOOST-RECONCILER-2026-09-17.md §4
  */
 import { describe, expect, it } from 'vitest'
+import { boostCoreLanesReady } from '@shared/boostSttPolicy'
 import { IDLE_LOCAL_LANES, meetingScope, processingPresentation, type BoostEntry, type CoreLaneSnapshot } from '@shared/processingState'
 import { deriveProcessingState, degradedReasonFromEntry, recoveryFor } from '../../src/main/boost/derive'
 import type { BoostFacts, BoostIntent } from '../../src/main/boost/types'
 
 const READY: BoostEntry = { kind: 'ready', proofRevision: 'p1', checkedAt: '2026-09-17T00:00:00.000Z' }
-const CLOUD: CoreLaneSnapshot = { remoteStt: 'cloud', myStt: 'cloud', translation: 'local', minutes: 'cloud' }
+// 監査 2026-09-24(A1): 本番の Boost は認識・字幕翻訳が端末内のまま、議事録だけ cloud(S62-1/S69-2)。
+// 旧 fixture は「STT も cloud なら ready」という本番と逆の判定を注入していた。判定は本番と同じ関数で行う
+const CLOUD: CoreLaneSnapshot = { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'cloud' }
 const LOCAL_ACTIVE: CoreLaneSnapshot = { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'local' }
-const coreLanesReady = (lanes: CoreLaneSnapshot) => lanes.remoteStt === 'cloud' && lanes.myStt === 'cloud' && lanes.minutes === 'cloud'
-const laneReadiness = (lanes: CoreLaneSnapshot) => ({ stt: lanes.remoteStt === 'cloud' && lanes.myStt === 'cloud', minutes: lanes.minutes === 'cloud' })
+const PAIR = { meetingLanguage: 'en', myLanguage: 'ja' }
+const laneReadiness = (lanes: CoreLaneSnapshot) => ({ stt: boostCoreLanesReady(lanes, PAIR), minutes: lanes.minutes === 'cloud' })
+const coreLanesReady = (lanes: CoreLaneSnapshot) => laneReadiness(lanes).stt && laneReadiness(lanes).minutes
 
 function facts(patch: Partial<BoostFacts> = {}): BoostFacts {
   return {
@@ -35,10 +39,10 @@ describe('root §6 正規化表(R13)', () => {
     ['入場・idle・到達性なし', admitted, { entry: { kind: 'unavailable', reason: 'offline', retry: 'bounded' } }, 'boost_degraded'],
     ['入場・active・session 未確立', admitted, { meeting: 'active', lanes: LOCAL_ACTIVE }, 'boost_starting'],
     ['入場・active・provider cloud だが session 未確立', admitted, { meeting: 'active', providerMode: 'cloud', lanes: CLOUD }, 'boost_starting'],
-    ['入場・active・session ready・lane cloud', admitted, { meeting: 'active', providerMode: 'cloud', lanes: CLOUD, session: { kind: 'ready', epoch: 1 } }, 'boost_active'],
-    ['入場・active・session ready だが lane が local(必須 lane commit 前)', admitted, { meeting: 'active', providerMode: 'cloud', lanes: LOCAL_ACTIVE, session: { kind: 'ready', epoch: 1 } }, 'boost_starting'],
+    ['入場・active・session ready・STT 端末内・議事録 cloud', admitted, { meeting: 'active', providerMode: 'cloud', lanes: CLOUD, session: { kind: 'ready', epoch: 1 } }, 'boost_active'],
+    ['入場・active・session ready だが STT lane が未確立(必須 lane commit 前)', admitted, { meeting: 'active', providerMode: 'cloud', lanes: { ...CLOUD, remoteStt: 'unavailable', myStt: 'unavailable' }, session: { kind: 'ready', epoch: 1 } }, 'boost_starting'],
     ['入場・active・session failed', admitted, { meeting: 'active', lanes: LOCAL_ACTIVE, session: { kind: 'failed', epoch: 1, reason: 'connection_failed', retry: 'automatic' } }, 'boost_degraded'],
-    ['入場・active・session ready・STT cloud・議事録だけ未確立(D7b: lane 独立の部分縮退)', admitted, { meeting: 'active', providerMode: 'cloud', lanes: { ...CLOUD, minutes: 'local' }, session: { kind: 'ready', epoch: 1 } }, 'boost_degraded'],
+    ['入場・active・session ready・STT 端末内・議事録だけ未確立(D7b: lane 独立の部分縮退)', admitted, { meeting: 'active', providerMode: 'cloud', lanes: { ...CLOUD, minutes: 'local' }, session: { kind: 'ready', epoch: 1 } }, 'boost_degraded'],
     ['入場・会議終了中', admitted, { meeting: 'ending', lanes: LOCAL_ACTIVE }, 'boost_leaving'],
     ['失効・後始末中', { kind: 'revoked', intentId: 'i', cause: 'user' }, { meeting: 'active', lanes: CLOUD, cleanup: 'running' }, 'boost_leaving'],
     ['失効・後始末失敗', { kind: 'revoked', intentId: 'i', cause: 'meeting_ended' }, { cleanup: 'retry_required' }, 'boost_leaving']
@@ -48,7 +52,7 @@ describe('root §6 正規化表(R13)', () => {
 
   it('D7b: 議事録だけの縮退は minutes_unavailable / automatic_bounded で、音声 lane を止めない', () => {
     const state = derive(admitted, facts({ meeting: 'active', providerMode: 'cloud', lanes: { ...CLOUD, minutes: 'local' }, session: { kind: 'ready', epoch: 1 } }))
-    expect(state).toMatchObject({ kind: 'boost_degraded', reason: 'minutes_unavailable', recovery: 'automatic_bounded', lanes: { remoteStt: 'cloud' } })
+    expect(state).toMatchObject({ kind: 'boost_degraded', reason: 'minutes_unavailable', recovery: 'automatic_bounded', lanes: { remoteStt: 'local' } })
     expect(processingPresentation(state).simultaneousEnabled).toBe(true)
   })
 
@@ -122,7 +126,7 @@ describe('D7b: 議事録 lane だけの縮退は、自動再試行が尽きた�
   const base = {
     meeting: 'active' as const, providerMode: 'cloud' as const,
     session: { kind: 'ready' as const, epoch: 1 },
-    lanes: { remoteStt: 'cloud', myStt: 'cloud', translation: 'local', minutes: 'local' } as const
+    lanes: { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'local' } as const
   }
   it('再試行中は automatic_bounded、尽きたら after_user_action', () => {
     const automatic = derive(admitted, facts({ ...base, minutesRetry: 'automatic' }))

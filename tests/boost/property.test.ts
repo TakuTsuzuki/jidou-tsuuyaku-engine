@@ -4,15 +4,19 @@
  * 設計: docs/design/BOOST-RECONCILER-2026-09-17.md §7, §9
  */
 import { describe, expect, it } from 'vitest'
+import { boostCoreLanesReady } from '@shared/boostSttPolicy'
 import { IDLE_LOCAL_LANES, meetingScope, processingPresentation, type BoostEntry, type CoreLaneSnapshot, type MeetingProcessingState } from '@shared/processingState'
 import { BoostReconciler } from '../../src/main/boost/reconciler'
 import type { BoostJournalEntry, BoostLeaveCause, BoostPorts, CloudSessionFact } from '../../src/main/boost/types'
 
 const READY: BoostEntry = { kind: 'ready', proofRevision: 'p', checkedAt: '2026-09-17T00:00:00.000Z' }
-const CLOUD: CoreLaneSnapshot = { remoteStt: 'cloud', myStt: 'cloud', translation: 'local', minutes: 'cloud' }
+// 監査 2026-09-24(A1): 本番の Boost は認識・字幕翻訳が端末内のまま、議事録だけ cloud(S62-1/S69-2)。
+// 旧 fixture は「STT も cloud なら ready」という本番と逆の判定を注入していた。判定は本番と同じ関数で行う
+const CLOUD: CoreLaneSnapshot = { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'cloud' }
 const LOCAL_ACTIVE: CoreLaneSnapshot = { remoteStt: 'local', myStt: 'local', translation: 'local', minutes: 'local' }
-const coreLanesReady = (lanes: CoreLaneSnapshot) => lanes.remoteStt === 'cloud' && lanes.myStt === 'cloud' && lanes.minutes === 'cloud'
-const laneReadiness = (lanes: CoreLaneSnapshot) => ({ stt: lanes.remoteStt === 'cloud' && lanes.myStt === 'cloud', minutes: lanes.minutes === 'cloud' })
+const PAIR = { meetingLanguage: 'en', myLanguage: 'ja' }
+const laneReadiness = (lanes: CoreLaneSnapshot) => ({ stt: boostCoreLanesReady(lanes, PAIR), minutes: lanes.minutes === 'cloud' })
+const coreLanesReady = (lanes: CoreLaneSnapshot) => laneReadiness(lanes).stt && laneReadiness(lanes).minutes
 
 /** 決定的な乱数(再現性) */
 function rng(seed: number): () => number {
