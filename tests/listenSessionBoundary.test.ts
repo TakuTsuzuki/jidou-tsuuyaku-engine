@@ -411,3 +411,23 @@ describe('S74-0(v3) T146 audit: calendar context lifetime guards', () => {
     await pipeline.stop()
   })
 })
+
+describe('L-A5/S60-7: 発言ログの保存に失敗したら、停止は完了でも保存は未完了として残す', () => {
+  it('会議フォルダへ追記できないまま停止すると lastMeetingOutcome は complete にならない', async () => {
+    const { rmSync } = await import('node:fs')
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    await flush()
+    const dir = pipeline.currentSessionDir()
+    expect(dir).toBeTruthy()
+    rmSync(dir!, { recursive: true, force: true }) // 以後の追記は ENOENT で失敗する(ディスク障害の代わり)
+    listenSessions[0].emit({ utteranceId: 'u1', text: 'Unsaved line.', isFinal: true, lang: 'en', startMs: 0, endMs: 900 })
+    const status = await pipeline.stop()
+    expect(status.listening).toBe(false)
+    expect(status.lastMeetingOutcome?.kind).not.toBe('complete')
+    expect(status.lastMeetingOutcome?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stage: 'artifact', reason: expect.stringMatching(/^meeting-log-unwritten:\d+$/) })
+    ]))
+  })
+})

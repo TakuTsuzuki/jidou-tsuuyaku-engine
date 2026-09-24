@@ -123,6 +123,14 @@ export class LanguageStream {
     return !this.stripLatin || NATIVE_CJK.test(text)
   }
 
+  /**
+   * L-A4: カタカナ(と記号)だけの本文。ラテン文字の言語と組むCJKでは、相手の音声の当て字か本来の外来語か
+   * 文字種だけでは決められない(「テスト」「サーバー」は日本語の発話でもこうなる)。
+   */
+  ambiguous(text: string): boolean {
+    return this.stripLatin && !NATIVE_CJK.test(text) && ANY_CJK.test(text)
+  }
+
   pushFast(event: AppleHelperEvent): void {
     if (event.type !== 'partial' && event.type !== 'final') return
     const text = (event.text ?? '').trim()
@@ -546,6 +554,15 @@ export class DualLocaleArbiter {
       const keepTail = this.b.native(joinTokens(rivals.slice(cut)))
       return sentencesOf(joinTokens(keepTail ? rivals : rivals.slice(0, cut)), this.secondaryLang,
         { startMs: hole.startMs, endMs: span.endMs })
+    }
+    // L-A4: カタカナだけのAは当て字とも外来語とも取れる。Bに本来の文字で確かな対抗があればBを、
+    // 無ければ確信度の高いAを残す(両方とも出さない=発話の消失を作らない)。確信度の低いAは雑音の当て字として落とす
+    if (aText && !hole.provisional && this.a.ambiguous(aText)) {
+      if (rivals.length > 0 && this.b.native(rivalText) && (meanConfidence(rivals) ?? 0) >= DUAL_LOCALE.FLOOR) {
+        return sentencesOf(rivalText, this.secondaryLang, { startMs: hole.startMs, endMs: span.endMs })
+      }
+      return hole.confidence >= DUAL_LOCALE.STRONG
+        ? [{ text: aText, lang: this.primaryLang, startMs: hole.startMs, endMs: hole.endMs }] : []
     }
     // Aの本文は、Aの言語で書かれているときだけ残す(CJKのAがローマ字だけの区間は当て字)
     return aText && this.a.native(aText) && !hole.provisional

@@ -185,3 +185,19 @@ it('S35: Listen adopts the exclusively allocated stamp for every later artifact'
   expect(pipeline.currentSessionDir()).toBe(join(historyFixture.root, 'sessions', 'meeting-20260910-135001'))
   await internals.closeMeetingLog()
 })
+
+it('L-A3/S72-3: 同じノートの古い議事録生成が後から完了しても、新しい生成の結果を上書きしない', async () => {
+  const { pipeline, sessionDir } = await fixture()
+  let finishFirst!: (value: string) => void
+  minutesMock.generate
+    .mockReturnValueOnce(new Promise<string>(resolve => { finishFirst = resolve }))
+    .mockResolvedValueOnce('Minutes after resume (run 1 + run 2)')
+  minutesMock.title.mockResolvedValueOnce('Run 1 title').mockResolvedValueOnce('Run 2 title')
+  const first = save(pipeline, sessionDir) // 停止①: 生成が遅い
+  await flush()
+  await save(pipeline, sessionDir) // 再開→停止②: 累積の生成が先に終わる
+  finishFirst('Minutes of run 1 only')
+  await first
+  expect(readFileSync(join(historyFixture.root, 'minutes', stamp + '.md'), 'utf8')).toContain('Minutes after resume')
+  expect(readFileSync(join(sessionDir!, 'minutes.md'), 'utf8')).toContain('Minutes after resume')
+})

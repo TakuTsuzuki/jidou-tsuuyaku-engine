@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioLogWriter, MeetingLogWriter, initMeetingFolder } from '../src/main/sessionLog'
 import {
   MEETING_LOG_VERSION,
@@ -131,7 +131,8 @@ describe('S35-5 MeetingLogWriter(非同期直列キュー+群flush)', () => {
     w.logUpsert(seg('a', 'one'))
     w.logUpsert(seg('b', 'two'))
     expect(existsSync(file)).toBe(false) // ホットパスではまだfsに触れていない
-    await delay(60)
+    // 群flush(20ms)後の追記完了を待つ。固定の待ち時間は全体実行の負荷下で足りなかった
+    await vi.waitFor(() => expect(parseEventLines(readFileSync(file, 'utf8')).events).toHaveLength(2))
     const { events, seqRegression } = parseEventLines(readFileSync(file, 'utf8'))
     expect(events.map((e) => e.seq)).toEqual([1, 2])
     expect(seqRegression).toBe(false)
@@ -212,6 +213,34 @@ describe('S52-14 追記失敗の再試行・保持上限・onWriteError', () => 
     const { events, seqRegression } = parseEventLines(readFileSync(file, 'utf8'))
     expect(events.map((e) => e.seq)).toEqual([1, 2])
     expect(seqRegression).toBe(false)
+  })
+
+  it('L-A5: 書けずに残った行数を返す(close は会議を止めないため解決するが、未保存は隠さない)', async () => {
+    const w = new MeetingLogWriter(file, 20)
+    w.logUpsert(seg('a', 'one'))
+    w.logUpsert(seg('b', 'two'))
+    await expect(w.close()).resolves.toBeUndefined()
+    expect(w.unwrittenLines()).toBe(2)
+  })
+
+  it('L-A5: 保持上限で捨てた行も未保存として数える', async () => {
+    const text = 'x'.repeat(100)
+    const lineBytes = Buffer.byteLength(
+      encodeEventLine({ v: MEETING_LOG_VERSION, seq: 1, at: 0, kind: 'upsert', segment: seg('a', text) })
+    )
+    const w = new MeetingLogWriter(file, 20, () => 0, { maxRetryBufferBytes: 2 * lineBytes })
+    for (const id of ['a', 'b', 'c']) w.logUpsert(seg(id, text))
+    await w.close()
+    expect(w.unwrittenLines()).toBe(3) // 2行は保持中で書けず、1行は上限で捨てた
+  })
+
+  it('L-A5: 回復して書き切れば未保存は 0', async () => {
+    const w = new MeetingLogWriter(file, 20)
+    w.logUpsert(seg('a', 'one'))
+    await delay(60)
+    mkdirSync(dir, { recursive: true })
+    await w.close()
+    expect(w.unwrittenLines()).toBe(0)
   })
 
   it('新イベントが来なくても次flush周期で再試行される(ヘッダコメントの約束の実装)', async () => {

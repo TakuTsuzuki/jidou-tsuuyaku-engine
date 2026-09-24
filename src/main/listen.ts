@@ -211,6 +211,8 @@ export class ListenPipeline {
   )
   private liveMinutes: LiveMinutesGenerator | null = null
   private minutesCache = new MinutesGenerationCache()
+  /** L-A3: ノートごとの議事録生成の世代(停止のたびに進む)。古い生成の完了で新しい結果を上書きしない */
+  private readonly minutesRevisionByStamp = new Map<string, number>()
   /** S49-2: Live・書き出し・停止時保存で共用する記述粒度。 */
   /** 表示粒度と保存は同じ会議の成功済みsource要約を再利用する。 */
   private minutesDetail: MinutesDetail = LIVE_MINUTES_DEFAULT_DETAIL
@@ -726,7 +728,8 @@ export class ListenPipeline {
     )
   }
 
-  private closeMeetingLog(): Promise<void> {
+  /** L-A5: 戻り値は書けずに残った行数(segments.jsonl + audio.jsonl)。close は失敗でも解決する */
+  private closeMeetingLog(): Promise<number> {
     const log = this.meetingLog
     const audioLog = this.audioLog
     const recorders = [this.remoteRec, this.micRec].filter(
@@ -746,6 +749,7 @@ export class ListenPipeline {
       await Promise.all(recorders.map((r) => r.stop()))
       await audioLog?.close()
       await log?.close()
+      return (audioLog?.unwrittenLines() ?? 0) + (log?.unwrittenLines() ?? 0)
     })()
   }
 
@@ -753,7 +757,7 @@ export class ListenPipeline {
    * S72-2: run停止。録音器を閉じ、ジャーナルを書き切るが、ノート(フォルダ・writer・
    * 時刻系)は開いたままにする。`meetingId`(稼働runの印)だけを下ろす
    */
-  private suspendMeetingLog(): Promise<void> {
+  private suspendMeetingLog(): Promise<number> {
     const recorders = [this.remoteRec, this.micRec].filter(
       (r): r is MeetingRecorder => r !== null
     )
@@ -766,6 +770,7 @@ export class ListenPipeline {
       await Promise.all(recorders.map((r) => r.stop()))
       await audioLog?.flush()
       await log?.flush()
+      return (audioLog?.unwrittenLines() ?? 0) + (log?.unwrittenLines() ?? 0)
     })()
   }
 
@@ -774,10 +779,10 @@ export class ListenPipeline {
     return this.meetingLog !== null && this.noteMeetingId !== null
   }
 
-  /** S72-1/S72-8: 終了時にノートを閉じる(メモリは保持しない前提。will-quit専用) */
-  closeNote(): Promise<void> {
+  /** S72-1: 終了時にノートを閉じる(メモリは保持しない前提。will-quit専用) */
+  async closeNote(): Promise<void> {
     this.sessionStamp = null
-    return this.closeMeetingLog()
+    await this.closeMeetingLog()
   }
 
   private publishNote(): void {
@@ -1266,11 +1271,12 @@ export class ListenPipeline {
     const sessionDir = this.meetingDir // closeMeetingLogでnullになる前に控える(派生描画の書き先)
     // S35/S72-2: イベントログを書き切ってから停止を完了する(電源断以外で行を失わない)
     try {
-      if (closeNoteAfterRun) {
-        this.sessionStamp = null
-        await this.closeMeetingLog()
-      } else {
-        await this.suspendMeetingLog()
+      const unwritten = closeNoteAfterRun
+        ? (this.sessionStamp = null, await this.closeMeetingLog())
+        : await this.suspendMeetingLog()
+      // L-A5: 保存に失敗して残った行があるなら、入力停止は完了しても保存は完了していない(S60-7)
+      if (unwritten > 0) {
+        terminalIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-unwritten:${unwritten}` })
       }
     } catch (error) {
       terminalIssues.push({ stage: 'artifact', kind: 'error', reason: `meeting-log-close:${String(error)}` })
@@ -3189,7 +3195,11 @@ export class ListenPipeline {
     noteMeetingId: string | null
   ): Promise<void> {
     const cache = this.minutesCache // Capture before naming awaits or a new meeting starts.
-    const canSave = captureHistoryArtifactOwner(stamp)
+    const ownsFolder = captureHistoryArtifactOwner(stamp)
+    // L-A3/S72-3: 同じノートの停止ごとの生成は並行し得る。後から始めた(=累積の多い)生成だけが書く
+    const revision = (this.minutesRevisionByStamp.get(stamp) ?? 0) + 1
+    this.minutesRevisionByStamp.set(stamp, revision)
+    const canSave = (): boolean => ownsFolder() && this.minutesRevisionByStamp.get(stamp) === revision
     if (!canSave()) return
     let minutes: string
     let structured: StructuredMinutes | null = null

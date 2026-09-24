@@ -219,3 +219,46 @@ describe('S62-5 DualLocaleLane rows', () => {
     expect(lane.push(partial('secondary-fast', 'Hello there', 0, 800), 0)).toEqual([])
   })
 })
+
+describe('S62-5/L-A4: カタカナだけの真正な発話を、文字種だけで両言語から落とさない', () => {
+  const finals = (events: SttEvent[]): Array<{ text: string; lang: string | undefined }> =>
+    events.filter(event => event.isFinal && event.text).map(({ text, lang }) => ({ text, lang }))
+
+  it.each(['テスト。', 'サーバー。', 'オッケー。'])('日本語(主)×英語(並走)で高確信度の「%s」を、英語側に対抗が無ければ日本語として残す', (text) => {
+    const lane = new DualLocaleLane('ja', 'en', true)
+    const out: SttEvent[] = []
+    out.push(...lane.push(final('fast', [token(text, 0, 900, 0.99)], 900), 900))
+    out.push(...lane.push(final('accurate', [token(text, 0, 900, 0.99)], 900), 1000))
+    out.push(...lane.finish(Number.MAX_SAFE_INTEGER))
+    expect(finals(out)).toEqual([{ text, lang: 'ja' }])
+  })
+
+  it('英語の発話を日本語側がカタカナに当てた区間は、英語側の本文を採る(当て字抑制を保つ)', () => {
+    const lane = new DualLocaleLane('ja', 'en', true)
+    const out: SttEvent[] = []
+    // 実物では英語側の速報が先に届き、英語がこの時間に何か言いかけていることを示す
+    out.push(...lane.push(partial('secondary-fast', 'Okay', 0, 800), 800))
+    out.push(...lane.push(final('accurate', [token('オケ。', 0, 900, 0.4)], 900), 900))
+    out.push(...lane.push(final('secondary', [token('Okay.', 0, 900, 0.9)], 900), 1000))
+    out.push(...lane.finish(Number.MAX_SAFE_INTEGER))
+    expect(finals(out)).toEqual([{ text: 'Okay.', lang: 'en' }])
+  })
+
+  it('日本語側が高確信度のカタカナでも、英語側に本来の文字で確かな対抗があれば英語を採る(発話は消さない)', () => {
+    const lane = new DualLocaleLane('ja', 'en', true)
+    const out: SttEvent[] = []
+    out.push(...lane.push(partial('secondary-fast', 'Okay', 0, 800), 800))
+    out.push(...lane.push(final('accurate', [token('オッケー。', 0, 900, 0.95)], 900), 900))
+    out.push(...lane.push(final('secondary', [token('Okay.', 0, 900, 0.8)], 900), 1000))
+    out.push(...lane.finish(Number.MAX_SAFE_INTEGER))
+    expect(finals(out)).toEqual([{ text: 'Okay.', lang: 'en' }])
+  })
+
+  it('確信度の低いカタカナだけの区間(雑音の当て字)は、対抗が無くても残さない', () => {
+    const lane = new DualLocaleLane('ja', 'en', true)
+    const out: SttEvent[] = []
+    out.push(...lane.push(final('accurate', [token('ア。', 0, 400, 0.3)], 400), 400))
+    out.push(...lane.finish(Number.MAX_SAFE_INTEGER))
+    expect(finals(out)).toEqual([])
+  })
+})

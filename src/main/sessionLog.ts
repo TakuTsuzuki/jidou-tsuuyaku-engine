@@ -162,6 +162,8 @@ class JsonlAppendQueue {
   private failing = false
   /** S52-14: 上限超過で破棄が起きたか(警告を1回に抑える) */
   private droppedLines = false
+  /** L-A5: 保持上限で捨てた行の累計(未保存として数える) */
+  private droppedCount = 0
   private readonly maxRetryBufferBytes: number
 
   constructor(
@@ -191,6 +193,7 @@ class JsonlAppendQueue {
     while (this.bufBytes > this.maxRetryBufferBytes && this.buf.length > 1) {
       const dropped = this.buf.shift() as string
       this.bufBytes -= Buffer.byteLength(dropped, 'utf8')
+      this.droppedCount += 1
       if (!this.droppedLines) {
         this.droppedLines = true
         console.warn(`[sessionLog] 再試行バッファ上限超過。古いイベントを破棄 ${this.filePath}`)
@@ -251,6 +254,14 @@ class JsonlAppendQueue {
     this.closed = true
     await this.flushAll()
   }
+
+  /**
+   * L-A5: 書けずに残っている行と、保持上限で捨てた行の合計。flushAll/close は会議を止めないため
+   * 失敗でも解決するので、停止処理はこの値で「保存が完了したか」を判定する。
+   */
+  unwrittenLines(): number {
+    return this.buf.length + this.droppedCount
+  }
 }
 
 export class MeetingLogWriter {
@@ -309,6 +320,11 @@ export class MeetingLogWriter {
   /** 停止時: 残りを書き切ってから解決する(S12-4の終了シーケンスから待てる) */
   close(): Promise<void> {
     return this.queue.close()
+  }
+
+  /** L-A5: 書けずに残った行数(停止結果の「未完了」判定に使う) */
+  unwrittenLines(): number {
+    return this.queue.unwrittenLines()
   }
 }
 
@@ -380,5 +396,9 @@ export class AudioLogWriter {
 
   close(): Promise<void> {
     return this.queue.close()
+  }
+
+  unwrittenLines(): number {
+    return this.queue.unwrittenLines()
   }
 }
