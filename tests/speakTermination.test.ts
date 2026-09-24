@@ -252,3 +252,25 @@ describe('D-9/S7-18: 同時通訳のマイク解決は、取り込み側が除�
     expect(voiceAgentStarts).toHaveBeenCalledWith('Built-in Mic', expect.anything())
   })
 })
+
+describe('S-A6/R7(2026-09-10 OWNER承認): Boost の逐次通訳でも拒否応答は自動送話しない', () => {
+  it('確定までに届いた訳が拒否文なら、保留していた訳音声を送らず、原文と失敗を残して idle へ戻る', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    const { controller, onSpoken, playbackPlayers } = makeSpeakController()
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(sessions).toHaveLength(1))
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    sessions[0].emit({ kind: 'inputTranscript', delta: '予算を確認します。' })
+    sessions[0].emit({ kind: 'outputTranscript', delta: 'I cannot assist with this request.' })
+    sessions[0].emit({ kind: 'audio', pcm: Buffer.alloc(960) }) // 録音中は保留される
+
+    controller.onHotkeyTap() // 確定
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('idle'), { timeout: 8_000 })
+
+    expect(playbackPlayers.flatMap((player) => player.written)).toHaveLength(0)
+    const recorded = onSpoken.mock.calls.at(-1)
+    expect(recorded?.[1]).toBe('予算を確認します。')
+    expect(recorded?.[5]).toMatchObject({ kind: 'failed' })
+  }, 12_000)
+})

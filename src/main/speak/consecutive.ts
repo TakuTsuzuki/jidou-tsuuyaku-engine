@@ -345,6 +345,11 @@ export class ConsecutiveInterpreter {
             break
           case 'outputTranscript':
             this.rtSpoken += ev.delta
+            // S-A6/R7: 確定後に拒否文と分かったら、その時点で送話を止める(以後の音声は getRt 不一致で捨てる)
+            if (this.deps.phaseNow() === 'speaking' && looksLikeRefusal(this.rtSpoken)) {
+              this.refuseRealtime(scope, session)
+              break
+            }
             this.emitSpeakMarkers(ev.delta)
             if (this.deps.phaseNow() === 'speaking') {
               this.deps.setState({ phase: 'speaking', text: this.rtSpoken })
@@ -371,6 +376,11 @@ export class ConsecutiveInterpreter {
   private async finishRealtime(scope: UtteranceScope): Promise<void> {
     const rt = this.deps.getRt()
     if (!rt || !this.commit(scope, 'translation', 'finalizing')) return
+    // S-A6/R7(2026-09-10 OWNER承認): 確定までに届いた訳が拒否文なら、保留した訳音声を送らない
+    if (looksLikeRefusal(this.rtSpoken)) {
+      this.refuseRealtime(scope, rt)
+      return
+    }
     this.deps.setState({ phase: 'speaking', text: this.rtSpoken || '…' })
     for (const buf of this.rtPending) {
       if (this.deps.sendRealtimeAudio(buf)) this.rtAudioSentToPlayer = true
@@ -429,6 +439,26 @@ export class ConsecutiveInterpreter {
     // 既定30s固定では30秒超の訳が再生途中で切断された(実地 2026-08-07: 70秒録音→30秒訳)
     const bufferedMs = Math.round((this.deps.rtAudioBytesNow() - this.rtAudioBytesAtStart) / 48)
     this.deps.armSpeakingWatchdog(bufferedMs)
+  }
+
+  /**
+   * S-A6/R7: 音声→音声通訳の拒否応答。段階パイプラインの拒否と同じく送話を止め、原文と失敗(再試行可)を記録する。
+   * 再試行は文字の訳を更新するだけで、自動では送話しない(S66-2)。
+   */
+  private refuseRealtime(scope: UtteranceScope, rt: RealtimeTranslationSession): void {
+    if (this.deps.getRt() !== rt) return
+    this.deps.setRt(null)
+    rt.close()
+    this.rtPending = []
+    this.deps.endStreamPlayback(true)
+    const source = this.rtSource.trim()
+    if (source && this.commit(scope, 'log', 'translation-failed')) {
+      this.rtEmitted = true
+      this.deps.onSpoken?.(`me-u${++this.utterSeq}`, source, '', classifyTranslationFailure(new Error('translation-invalid-output')))
+    }
+    this.deps.onMessage?.('翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます')
+    this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+    this.finish(scope)
   }
 
   async stopAndTranslate(): Promise<void> {
