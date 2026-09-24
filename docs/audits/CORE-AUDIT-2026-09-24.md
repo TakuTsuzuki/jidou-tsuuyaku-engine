@@ -138,7 +138,7 @@ updated: 2026-09-24
 - **relay の sttProvider と `boostSttLanes` の cloud 分岐(A2)**: 8言語では到達しない。ただし relay 契約・課金に隣接する。
   - 撤去すれば `boostSttPolicy.test`・`appleOnlyPolicy.test` の cloud 期待値も消せる。
 - **`ListenLang` の `'auto'`**: 型が `'auto'` を受け付け、`listen.ts` に分岐が残る。
-  - 認識の入口で拒否されるので無害。ただし撤去は設定の移行・言語 controller・デバッグ API へ波及する。
+  - 認識の入口で拒否されるので無害。ただし `'auto'` は保存済みの履歴の発話言語(`segment.lang`)にも現れうるため、型から外すと古い会議記録の読込が壊れる。撤去は履歴の移行(読込時に正規化)と組で行う(`ListenLang` の利用10ファイル)。
 - **S-A7**: 入力を選び直した後のクラッシュ復元が旧マイクへ戻る。Swift helper の変更が要る(P3)。
 - **L-A7**: 停止後の tap stdout 残渣が次 run へ入る(停止→即再開、パイプ容量以下、P3)。
 - **設計の重複**: D-1/D-2/D-3/D-5/D-7/D-8/D-11/D-12。
