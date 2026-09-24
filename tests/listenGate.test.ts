@@ -100,7 +100,8 @@ describe('S7-8: フェーズ別の取込停止クロックと強制復帰', () =
     pipeline.pushMyAudio(frame())
 
     expect(listenSessions[1].sendAudio).not.toHaveBeenCalled()
-    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(false)
+    // 監査 2026-09-24(B3): 旧検査は半角括弧で探しており、公開される全角の文と一致しなかった
+    expect(noticeIds(send)).not.toContain('interpretation-route-recovered')
   })
 
   it('S7-8: 強制復帰時にSpeak復旧コールバックを呼ぶ', async () => {
@@ -127,7 +128,8 @@ describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
     pipeline.pushMyAudio(frame())
 
     expect(listenSessions[1].sendAudio).not.toHaveBeenCalled()
-    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(false)
+    // 監査 2026-09-24(B3): 旧検査は半角括弧で探しており、公開される全角の文と一致しなかった
+    expect(noticeIds(send)).not.toContain('interpretation-route-recovered')
   })
 
   it('speaking固着は30秒で強制復帰しmeが再び流れる(フェーズウォッチドッグの保険)', async () => {
@@ -189,7 +191,8 @@ describe('R10/S7-4: 自分ch(マイク)のフェーズ連動ゲート', () => {
 
     send.mockClear()
     pipeline.pushMyAudio(frame())
-    expect(statusMessages(send).some((m) => m.includes('自動復帰しました(取込停止'))).toBe(false)
+    // 監査 2026-09-24(B3): 旧検査は半角括弧で探しており、公開される全角の文と一致しなかった
+    expect(noticeIds(send)).not.toContain('interpretation-route-recovered')
   })
 })
 

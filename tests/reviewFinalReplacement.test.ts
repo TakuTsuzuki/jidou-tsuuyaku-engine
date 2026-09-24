@@ -25,7 +25,9 @@ it('replaces a final revision under the same utterance identity', async () => {
   await flush()
   expect(pipeline.getStore().finalSegments().map(segment=>segment.text)).toEqual(['予算は百万円です。'])
 })
-it('replaces a provider identity after its final was merged into its predecessor', async () => {
+// 監査 2026-09-24(B5): final の結合は撤去済み(S1-13 v2)。旧名「merged into its predecessor」と連結でも通る
+// join('') の検査をやめ、前の確定行を変えずに後の確定行だけを置き換えることを確かめる
+it('replaces a later final revision without touching the preceding final', async () => {
   resetListenSttMock(); resetLlmMock({local:false,label:'test-llm'});resetSettingsMock();resetTranslatorMock()
   const pipeline=new ListenPipeline(()=>null)
   await flush(); await pipeline.start({meetingLang:'ja',myLang:'ja'})
@@ -36,8 +38,5 @@ it('replaces a provider identity after its final was merged into its predecessor
   await flush()
   listenSessions[0].emit({...second,text:'予算は百万円です。'})
   await flush()
-  const text=pipeline.getStore().finalSegments().map(segment=>segment.text).join('')
-  expect(text).toContain('今回の予算について。')
-  expect(text).toContain('予算は百万円です。')
-  expect(text).not.toContain('予算は十万円です。')
+  expect(pipeline.getStore().finalSegments().map(segment=>segment.text)).toEqual(['今回の予算について。', '予算は百万円です。'])
 })

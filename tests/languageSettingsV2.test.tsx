@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -275,7 +277,6 @@ describe('Language Settings V2 Phase 5 UI', () => {
     vi.mocked(window.cockpit!.languagePreferencesSnapshot).mockImplementationOnce(() => new Promise(resolve => { resolveSnapshot = resolve }))
     const view = render(
       <LanguagePreferencesProvider>
-        <button>● 開始</button>
         <LanguagePreferenceNotices />
       </LanguagePreferencesProvider>
     )
@@ -289,7 +290,12 @@ describe('Language Settings V2 Phase 5 UI', () => {
       'read-error'
     )
     expect(await screen.findByText('以前の言語設定の一部を引き継げませんでした。言語を確認してください。')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '● 開始' })).not.toBeDisabled()
+    // L1: 言語設定の読込失敗でも開始は止めない。監査 2026-09-24(B4): 旧検査はテストが自前で描いた
+    // <button> を見ていた。本物のヘッダーの開始ボタンが言語の状態で無効化されない構造を確かめる
+    const header = readFileSync(join(process.cwd(), 'src/renderer/src/components/HeaderBar.tsx'), 'utf8')
+    const startButton = header.slice(header.indexOf('className={`listen-toggle'), header.indexOf("t('● 開始', '● Start')"))
+    expect(startButton).toContain('onClick={onToggleListen}')
+    expect(startButton).not.toMatch(/disabled/u)
     expect(screen.queryByRole('dialog', { name: /言語/u })).toBeNull()
     cockpit.push(current)
     cockpit.push(current)

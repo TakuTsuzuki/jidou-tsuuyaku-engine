@@ -51,7 +51,7 @@ vi.mock('../src/main/calendarSync', async (importOriginal) => {
 import { listenSessions, resetListenSttMock } from './helpers/listenSttMock'
 import { resetLlmMock } from './helpers/llmMock'
 import { resetSettingsMock } from './helpers/settingsMock'
-import { resetTranslatorMock } from './helpers/translatorMock'
+import { resetTranslatorMock, setTranslatorStreamFactory } from './helpers/translatorMock'
 import { ListenPipeline } from '../src/main/listen'
 
 async function flush(): Promise<void> {
@@ -173,7 +173,32 @@ describe('S72: ノート=停止→再開を跨ぐ会議の単位', () => {
     await pipeline.stop()
   })
 
-  it('S43-3(v2): 停止間際のin-flight翻訳は再開した同じノートには届き、新しいノートには届かない', async () => {
+  it('S43-3(v2) 前半: 停止間際のin-flight翻訳は、再開した同じノートに残る(監査 B9: 旧テストは後半だけを見ていた)', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    setTranslatorStreamFactory(() => (async function *translate(): AsyncGenerator<string> {
+      await gate
+      yield '停止間際の訳'
+    })())
+    const pipeline = new ListenPipeline(() => null)
+    await flush()
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    const note = pipeline.getStatus().note!.stamp
+    emitFinal(listenSessions[0], 'u1', 'said right before stop', 0)
+    await flush()
+    const stopping = pipeline.stop()
+    await flush()
+    release()
+    await stopping
+    await pipeline.start({ meetingLang: 'en', myLang: 'ja' })
+    expect(pipeline.getStatus().note!.stamp).toBe(note)
+    expect(pipeline.getStore().finalSegments()).toEqual([
+      expect.objectContaining({ text: 'said right before stop', translations: { ja: '停止間際の訳' } })
+    ])
+    await pipeline.stop()
+  })
+
+  it('S43-3(v2) 後半: 停止間際のin-flight翻訳は、新しいノートには届かない', async () => {
     const send = vi.fn()
     const win = { webContents: { send } } as unknown as BrowserWindow
     const pipeline = new ListenPipeline(() => win)
