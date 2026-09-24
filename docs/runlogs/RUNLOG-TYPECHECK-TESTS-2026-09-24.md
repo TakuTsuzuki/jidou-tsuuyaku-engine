@@ -170,3 +170,16 @@ renderer の既存 ambient 宣言だけを明示的に取り込み、src の独�
 - `npm run check:docs`: OK(server/ 配下の2ホップ外 WARN は既存)。
 - `npm run check:state-machines`: **13 passed**、design-check 15要件でエラー0件。
 - 音声経路の実機 E2E は未実施(既定入力の切替と音声再生を伴うため、利用者の承認待ち)。
+
+## Astra V1〜V7修正後の全体検証(2026-09-24)
+
+対象: `audit/core-2026-09-24`、コード/テスト最終revision `8270346`(V1〜V7は`4721cfb`〜`86367b1`)。macOS 26.4 / Node 20.19.3 / Vitest 4.1.10、OWNER端末で実行。各処置と変異の結果は[監査②](../audits/CORE-AUDIT-2026-09-24.md#astra-検証v1v7と処置)を参照。
+
+- 全体 `npx vitest run --maxWorkers=4`: **362 files passed / 3617 tests passed / 9 skipped / 0 failed**。15:10:12 JST開始、100.13秒。テスト同士以外の重い検査を並行せず、OS検査に必要なsandbox外実行で確認。
+- 初回のsandbox内 `npx vitest run`: 3605 passed / 13 skipped / 8 failed。ノート境界をawaitしない2件とcontextDigest移設前パス1件を`8270346`で修正。残るOSテスト用設定・Carbon登録・署名検査・負荷timeoutは、該当4ファイルの権限付き再実行で64 passed / 3 skipped、その後の上記全体実行でも通過。失敗をskipへ変える変更は行っていない。
+- `npm run typecheck`(src+tests/scripts/experimental): **0件**。`npm run check:docs`: **通過**(既存の文書到達深度WARNあり、料金policy検査も通過)。`git diff --check`: 通過。
+- V1〜V7の変異はすべて意図した失敗を検出し、復元後の関連suiteは通過。V7は本物のHeaderBarへ`disabled={true}`をclassNameの前に追加する変異と、onToggleListen無効化の両方を検出した。
+- 構造確認: V1は`open(id) → 観測 → 同じidの本文補充 → settle`、V2は`交換所有 → STT/翻訳排水 → 新ノート/STT設置 → finally解放`、V6は`stopping → 停止/降格結果 → 所有中だけoff → throw`。別発話の観測混入、境界途中の再開、古いOFFの上書きを対応する回帰で検査した。
+- **実機音声E2Eは利用者の指示で未実施**。実Apple認識・訳音声の相手側送達・CoreAudio復元は未検証。次回は監査④の実機手順で、長尺逐次の送達/欠落注記、新ノートと言語切替の境界帰属、live停滞時の通知/復旧、障害停止時の実マイク復元を確認する。server/は編集せず、root confidential/は開いていない。
+
+生ログ: `/private/tmp/astra-v-fixes/`(各Vのred/green/mutation、全体/typecheck/docs)。最終全体ログ`final-vitest-verified.log`のSHA-256: `5cb63279c8612307d1d152683aca408c34f574d246a14fde6992ce763f9f011a`。
