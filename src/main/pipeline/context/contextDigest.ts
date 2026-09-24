@@ -1,6 +1,6 @@
-import type { TranscriptSegment } from './types'
-import { estimateTokens } from '../main/pipeline/profile/tokens'
-import { isSentenceEnd } from './sentenceEnd'
+import type { TranscriptSegment } from '@shared/types'
+import { isSentenceEnd } from '@shared/sentenceEnd'
+import { estimateTokens } from '../profile/tokens'
 
 /**
  * S36-1(R12/R14): 古い会議文脈を「上限付きダイジェスト」へ畳む純ロジック。

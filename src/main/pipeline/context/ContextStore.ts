@@ -1,5 +1,5 @@
 import type { MeetingBrief, TranscriptSegment } from '@shared/types'
-import { buildContextDigest } from '@shared/contextDigest'
+import { buildContextDigest } from './contextDigest'
 import { config } from '../../config'
 import { estimateTokens } from '../profile/tokens'
 import {

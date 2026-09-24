@@ -1,6 +1,6 @@
 import type { Lang } from '@shared/types'
 import { LANG_LABEL } from '@shared/types'
-import { buildContextDigest } from '@shared/contextDigest'
+import { buildContextDigest } from './contextDigest'
 import { config } from '../../config'
 import type { Llm } from '../llm'
 import { parseJsonLoose } from '../jsonOutput'

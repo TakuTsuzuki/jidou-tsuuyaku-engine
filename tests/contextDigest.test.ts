@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildContextDigest, digestLine } from '../src/shared/contextDigest'
+import { buildContextDigest, digestLine } from '../src/main/pipeline/context/contextDigest'
 import { estimateTokens } from '../src/main/pipeline/profile/tokens'
 import type { TranscriptSegment } from '../src/shared/types'
 
