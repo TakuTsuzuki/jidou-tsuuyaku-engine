@@ -11,7 +11,8 @@
  * 検証回数が増えた分そのまま通知が増え、麻痺が悪化する。
  */
 
-export type RouteHealthState = 'unknown' | 'ok' | 'unreachable'
+/** `raw_mic` = S6-14(v3): 通話中の会議アプリが実マイクを読んでいる(生声が相手に届く) */
+export type RouteHealthState = 'unknown' | 'ok' | 'unreachable' | 'raw_mic'
 
 export interface RouteHealthTransition {
   /** 次の状態(通知の有無に関わらず必ず記録する) */
@@ -28,6 +29,16 @@ export interface RouteHealthTransition {
  * 再起動や設定変更で経路は実際に生き返るため、これは新しい事象として扱う。
  */
 export function applyRouteHealth(prev: RouteHealthState, inUse: boolean): RouteHealthTransition {
-  const state: RouteHealthState = inUse ? 'ok' : 'unreachable'
-  return { state, notify: state === 'unreachable' && prev !== 'unreachable' }
+  return applyRoutePath(prev, inUse ? 'ok' : 'unreachable')
+}
+
+/**
+ * S6-14(v3): 実際の読み手で観測したときの遷移。悪い状態(`unreachable` / `raw_mic`)へ入った瞬間と、
+ * 悪い状態の種類が変わった瞬間だけ通知する。同じ悪い状態が続く間は黙る。
+ */
+export function applyRoutePath(
+  prev: RouteHealthState,
+  observed: Exclude<RouteHealthState, 'unknown'>
+): RouteHealthTransition {
+  return { state: observed, notify: observed !== 'ok' && observed !== prev }
 }

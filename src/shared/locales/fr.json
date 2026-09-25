@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "L’interprétation simultanée s’est arrêtée, car la capture du micro n’a pas pu reprendre.",
   "Simultaneous interpretation stopped because the connection could not be restored.": "L’interprétation simultanée s’est arrêtée, car la connexion n’a pas pu être rétablie.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "La connexion de l’interprétation simultanée a été coupée et se reconnecte. Les propos tenus pendant ce temps ne sont pas interprétés.",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "La traduction a échoué, rien n’a donc été envoyé. Vous pouvez relancer la traduction depuis la transcription."
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "La traduction a échoué, rien n’a donc été envoyé. Vous pouvez relancer la traduction depuis la transcription.",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} lit directement votre vrai micro : votre propre voix peut parvenir à l’autre partie. Dans {app}, réglez le micro sur « Identique au système (Same as System) ».",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Une application de réunion lit directement votre vrai micro : votre propre voix peut parvenir à l’autre partie. Réglez le micro de l’application de réunion sur « Identique au système (Same as System) ».",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "L’application de réunion ne lit pas le micro virtuel : la voix traduite ne parvient pas à l’autre partie. Rejoignez la réunion et réglez son micro sur « Identique au système (Same as System) ».",
+  "What the other side hears": "Ce que l’autre partie entend"
 }

@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "无法恢复同声传译的麦克风采集，已停止同声传译。",
   "Simultaneous interpretation stopped because the connection could not be restored.": "无法恢复同声传译的连接，已停止同声传译。",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "同声传译连接已断开，正在重新连接。在此期间的发言不会被翻译。",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "翻译失败，因此没有发送。可以在发言记录中重试翻译。"
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "翻译失败，因此没有发送。可以在发言记录中重试翻译。",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "“{app}”正在直接读取你的真实麦克风，你的原声可能会传给对方。请在 {app} 中将麦克风设为“与系统相同(Same as System)”。",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "会议应用正在直接读取你的真实麦克风，你的原声可能会传给对方。请将会议应用的麦克风设为“与系统相同(Same as System)”。",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "会议应用没有读取虚拟麦克风，AI 口译语音不会传给对方。请加入会议，并将其麦克风设为“与系统相同(Same as System)”。",
+  "What the other side hears": "对方听到的内容"
 }

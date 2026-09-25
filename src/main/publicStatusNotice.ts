@@ -69,6 +69,11 @@ export function toPublicStatusNotice(
     mapped = notice('audio', 'warning', 'meeting-audio-missing')
   } else if (value.includes('マイク音声が回復') || value.includes('会議音声が回復')) {
     mapped = notice('audio', 'success', value.includes('会議音声') ? 'meeting-audio-recovered' : 'mic-audio-recovered')
+  } else if (value.includes('実マイクを直接読んで')) {
+    // S6-14(v3)/AP-125: 汎用の「マイク」分岐へ溶けると「音声入力に問題があります」になり、生声の漏れが伝わらない
+    mapped = notice('audio', 'error', 'interpretation-raw-mic')
+  } else if (value.includes('仮想マイクを読んでいません')) {
+    mapped = notice('audio', 'warning', 'interpretation-vmic-unread')
   } else if (value.includes('仮想マイクを使用中')) {
     // Route の理由は文字列で届く(speak.ts routeFaultMessage)。意味を落とさず固定文へ写す(Astra 事故調査 提案 3)
     mapped = notice('audio', 'warning', 'vmic-lease-busy')

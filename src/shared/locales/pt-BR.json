@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "A interpretação simultânea foi interrompida porque a captura do microfone não pôde ser retomada.",
   "Simultaneous interpretation stopped because the connection could not be restored.": "A interpretação simultânea foi interrompida porque a conexão não pôde ser restabelecida.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "A conexão da interpretação simultânea caiu e está sendo restabelecida. O que for dito nesse intervalo não é interpretado.",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "A tradução falhou, então nada foi enviado. Você pode tentar a tradução novamente pela transcrição."
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "A tradução falhou, então nada foi enviado. Você pode tentar a tradução novamente pela transcrição.",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} está lendo diretamente o seu microfone real, então a sua própria voz pode chegar ao outro lado. No {app}, defina o microfone como “Igual ao sistema (Same as System)”.",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Um app de reuniões está lendo diretamente o seu microfone real, então a sua própria voz pode chegar ao outro lado. Defina o microfone do app de reuniões como “Igual ao sistema (Same as System)”.",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "O app de reuniões não está lendo o microfone virtual, então a voz traduzida não chega ao outro lado. Entre na reunião e defina o microfone como “Igual ao sistema (Same as System)”.",
+  "What the other side hears": "O que o outro lado ouve"
 }

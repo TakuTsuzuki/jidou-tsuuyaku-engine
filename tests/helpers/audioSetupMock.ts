@@ -6,6 +6,8 @@ import { vi } from 'vitest'
  * として使い、アサーションはこのモジュールをimportして行う。
  */
 export const isVirtualMicInUse = vi.fn()
+/** S6-14 v3: 既定は観測不能(null)=v2 の isVirtualMicInUse へ落ちる。v3 を試す試験だけ値を仕込む */
+export const interpreterPathVerdict = vi.fn()
 export const audioStatus = vi.fn()
 
 export class AudioStatusReader {
@@ -19,6 +21,7 @@ const defaultInput = 'mic'
 /** beforeEach用: 既定の成功応答を仕込む */
 export function resetAudioSetupMock(): void {
   isVirtualMicInUse.mockReset().mockResolvedValue(true)
+  interpreterPathVerdict.mockReset().mockResolvedValue(null)
   audioStatus.mockReset().mockImplementation(async () => ({
     defaultInput,
     defaultOutput: 'speaker',

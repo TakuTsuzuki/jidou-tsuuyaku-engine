@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "توقفت الترجمة الفورية لأنه تعذّر استئناف التقاط الميكروفون.",
   "Simultaneous interpretation stopped because the connection could not be restored.": "توقفت الترجمة الفورية لأنه تعذّرت استعادة الاتصال.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "انقطع اتصال الترجمة الفورية وتجري إعادة الاتصال. لن تُترجَم الأحاديث خلال هذه المدة.",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "فشلت الترجمة، لذا لم يُرسَل شيء. يمكنك إعادة محاولة الترجمة من سجل الحديث."
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "فشلت الترجمة، لذا لم يُرسَل شيء. يمكنك إعادة محاولة الترجمة من سجل الحديث.",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "يقرأ {app} الميكروفون الحقيقي مباشرةً، لذا قد يصل صوتك الأصلي إلى الطرف الآخر. في {app}، اضبط الميكروفون على “مثل النظام (Same as System)”.",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "يقرأ تطبيق اجتماعات الميكروفون الحقيقي مباشرةً، لذا قد يصل صوتك الأصلي إلى الطرف الآخر. اضبط ميكروفون تطبيق الاجتماعات على “مثل النظام (Same as System)”.",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "لا يقرأ تطبيق الاجتماعات الميكروفون الافتراضي، لذا لا يصل الصوت المترجم إلى الطرف الآخر. انضم إلى الاجتماع واضبط الميكروفون على “مثل النظام (Same as System)”.",
+  "What the other side hears": "ما يسمعه الطرف الآخر"
 }

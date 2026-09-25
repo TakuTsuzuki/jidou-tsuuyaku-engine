@@ -38,7 +38,10 @@ describe('renderer-facing operational notice boundary', () => {
     ['⚠ 同時通訳のマイク取り込みを再開できないため、同時通訳を停止しました(いまは生声が相手に届いています)', 'simultaneous-input-lost', 'warning'],
     ['同時通訳の再接続に3回連続で失敗しました: socket hang up', 'simultaneous-connection-lost', 'warning'],
     ['同時通訳の接続が切れました。再接続しています(この間の発話は通訳されません)', 'simultaneous-reconnecting', 'warning'],
-    ['翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます', 'translation-failed-not-sent', 'warning']
+    ['翻訳に失敗したため送話しませんでした。発言ログから翻訳を再試行できます', 'translation-failed-not-sent', 'warning'],
+    // S6-14(v3)/AP-125: 経路の警告が汎用の「音声入力に問題があります」へ化けていた
+    ['⚠️ 会議アプリが実マイクを直接読んでいます。生声が相手に届く状態です。会議アプリのマイク設定を「システムと同一(Same as System)」にしてください', 'interpretation-raw-mic', 'error'],
+    ['⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)', 'interpretation-vmic-unread', 'warning']
   ] as const)('preserves actionable storage/finalization semantics across every display language: %s', (raw, messageId, severity) => {
     const result = toPublicStatusNotice(raw, 123)!
     expect(result).toMatchObject({ messageId, severity })

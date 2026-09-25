@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "Penerjemahan simultan dihentikan karena pengambilan mikrofon tidak dapat dilanjutkan.",
   "Simultaneous interpretation stopped because the connection could not be restored.": "Penerjemahan simultan dihentikan karena koneksi tidak dapat dipulihkan.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "Koneksi penerjemahan simultan terputus dan sedang disambungkan kembali. Ucapan selama waktu ini tidak diterjemahkan.",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "Terjemahan gagal, jadi tidak ada yang dikirim. Anda dapat mencoba menerjemahkan lagi dari transkrip."
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "Terjemahan gagal, jadi tidak ada yang dikirim. Anda dapat mencoba menerjemahkan lagi dari transkrip.",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} membaca mikrofon asli Anda secara langsung, sehingga suara Anda sendiri bisa sampai ke pihak lain. Di {app}, atur mikrofon ke “Sama dengan Sistem (Same as System)”.",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Aplikasi rapat membaca mikrofon asli Anda secara langsung, sehingga suara Anda sendiri bisa sampai ke pihak lain. Atur mikrofon aplikasi rapat ke “Sama dengan Sistem (Same as System)”.",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "Aplikasi rapat tidak membaca mikrofon virtual, sehingga suara terjemahan tidak sampai ke pihak lain. Bergabunglah ke rapat dan atur mikrofonnya ke “Sama dengan Sistem (Same as System)”.",
+  "What the other side hears": "Yang didengar pihak lain"
 }

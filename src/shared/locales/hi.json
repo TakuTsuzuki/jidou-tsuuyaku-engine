@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "माइक्रोफ़ोन कैप्चर फिर से शुरू नहीं हो सका, इसलिए साथ-साथ अनुवाद रोक दिया गया।",
   "Simultaneous interpretation stopped because the connection could not be restored.": "कनेक्शन बहाल नहीं हो सका, इसलिए साथ-साथ अनुवाद रोक दिया गया।",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "साथ-साथ अनुवाद का कनेक्शन टूट गया है और फिर से जुड़ रहा है। इस दौरान कही गई बातों का अनुवाद नहीं होगा।",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "अनुवाद विफल रहा, इसलिए कुछ भी नहीं भेजा गया। आप ट्रांसक्रिप्ट से अनुवाद फिर से आज़मा सकते हैं।"
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "अनुवाद विफल रहा, इसलिए कुछ भी नहीं भेजा गया। आप ट्रांसक्रिप्ट से अनुवाद फिर से आज़मा सकते हैं।",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} आपका असली माइक्रोफ़ोन सीधे पढ़ रहा है, इसलिए आपकी अपनी आवाज़ सामने वाले तक पहुँच सकती है। {app} में माइक्रोफ़ोन को “सिस्टम के समान (Same as System)” पर सेट करें।",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "कोई मीटिंग ऐप आपका असली माइक्रोफ़ोन सीधे पढ़ रहा है, इसलिए आपकी अपनी आवाज़ सामने वाले तक पहुँच सकती है। मीटिंग ऐप का माइक्रोफ़ोन “सिस्टम के समान (Same as System)” पर सेट करें।",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "मीटिंग ऐप वर्चुअल माइक्रोफ़ोन नहीं पढ़ रहा है, इसलिए अनूदित आवाज़ सामने वाले तक नहीं पहुँचती। मीटिंग में शामिल हों और उसका माइक्रोफ़ोन “सिस्टम के समान (Same as System)” पर सेट करें।",
+  "What the other side hears": "सामने वाले को क्या सुनाई दे रहा है"
 }

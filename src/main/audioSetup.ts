@@ -13,6 +13,14 @@ import {
   type NinjaMicWriterDiagnosticsV1
 } from './audio/NinjaMicWriterDiagnostics'
 import { swiftHelperNeedsBuild } from './swiftHelper'
+import { config } from './config'
+import { isPhysicalCaptureDevice } from '@shared/micResolve'
+import {
+  descendantPids,
+  judgeInterpreterPath,
+  type CaptureReader,
+  type InterpreterPathView
+} from '@shared/interpreterPath'
 
 const execFileAsync = promisify(execFile)
 /**
@@ -209,6 +217,55 @@ export async function virtualMicInputReaders(
     const { stdout } = await run(options.helperBin ?? HELPER, ['input-readers', vmic.uid, ...exclude.map(String)])
     const result = JSON.parse(stdout) as { ok?: unknown; readers?: unknown }
     return result.ok === true && typeof result.readers === 'number' ? result.readers : null
+  } catch {
+    return null
+  }
+}
+
+const isCaptureReader = (value: unknown): value is CaptureReader => {
+  const row = value as Partial<CaptureReader> | null
+  return !!row && Number.isInteger(row.pid) && typeof row.bundleId === 'string' &&
+    typeof row.output === 'boolean' && Array.isArray(row.inputs) && row.inputs.every((uid) => typeof uid === 'string')
+}
+
+/** 自分(main)と全子孫(helper・renderer・中継プロセス越しの孫)の PID。取れなければ main だけ */
+async function ownProcessTree(): Promise<number[]> {
+  try {
+    const { stdout } = await run('/bin/ps', ['-Ao', 'pid=,ppid='], { timeout: 2_000 })
+    const table = stdout.split('\n').map((line) => line.trim().split(/\s+/u).map(Number))
+      .filter((row): row is [number, number] => row.length === 2 && row.every((n) => Number.isInteger(n) && n > 0))
+    return descendantPids(process.pid, table)
+  } catch {
+    return [process.pid]
+  }
+}
+
+/** 会議アプリの画面共有用の仮想入力。物理マイクの判定を通るが、利用者の声ではない */
+const SHARE_AUDIO_DEVICE = /zoomaudiodevice/iu
+
+/**
+ * S6-14 v3(AP-125): 通訳経路の検証。実際に入力を読んでいるプロセスから「生声が届かず、AI 音声が届く」かを判定する。
+ * `null` = 観測できない(旧 helper・macOS 14 未満・helper 失敗)。呼び出し側は v2 の判定へ落ちる。
+ */
+export async function interpreterPathVerdict(options: AudioSetupHelperOptions = {}): Promise<InterpreterPathView | null> {
+  try {
+    const st = await audioStatus(options)
+    const vmic = findVirtualMic(st)
+    if (!vmic) return null
+    const { stdout } = await run(options.helperBin ?? HELPER, ['capture-readers'])
+    const parsed = JSON.parse(stdout) as { ok?: unknown; readers?: unknown }
+    if (parsed.ok !== true || !Array.isArray(parsed.readers) || !parsed.readers.every(isCaptureReader)) return null
+    const devices = new Map(st.devices.map((device) => [device.uid, device]))
+    return judgeInterpreterPath({
+      readers: parsed.readers,
+      ninjaUID: vmic.uid,
+      selfPids: await ownProcessTree(),
+      isPhysicalInput: (uid) => {
+        const device = devices.get(uid)
+        return !!device && !SHARE_AUDIO_DEVICE.test(device.name) &&
+          isPhysicalCaptureDevice(device, config.virtualMic.candidates)
+      }
+    })
   } catch {
     return null
   }

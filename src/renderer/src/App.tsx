@@ -1278,6 +1278,7 @@ function AppContent(): React.JSX.Element {
         <HeaderBar
           status={status}
           speakPhase={speakState.phase}
+          interpreterPath={speakState.phase === 'live' ? speakState.path : undefined}
           sidebarVisible={responsivePanels.headerSidebarVisible}
           rightVisible={responsivePanels.headerRightVisible}
           onToggleSidebar={() => compactViewport

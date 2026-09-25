@@ -448,8 +448,8 @@ export const config = {
     routeHealth: {
       /** 通訳区間の開始から最初の検証まで(会議アプリが仮想マイクを開くのを待つ) */
       firstCheckMs: 1_500,
-      /** live区間中の再検証周期 */
-      liveRecheckMs: 30_000
+      /** live区間中の再検証周期(S6-14 v3: 生声の漏れを数秒で見つけるため 30 s → 3 s) */
+      liveRecheckMs: 3_000
     },
     /**
      * S17-9(v2): spoken-onlyバックログが直前final訳の焼き直し(n-gram containmentが

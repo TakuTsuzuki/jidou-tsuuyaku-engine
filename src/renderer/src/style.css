@@ -567,6 +567,20 @@ body {
   background: color-mix(in srgb, var(--success) 11%, var(--surface-raised));
 }
 .simultaneous-toggle:has(input:disabled) { cursor: not-allowed; opacity: 0.58; }
+/* S6-14(v3): ON でも相手に届いているものが違えば緑にしない */
+.simultaneous-toggle.is-leaking {
+  border-color: color-mix(in srgb, var(--danger) 80%, var(--border));
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface-raised));
+}
+.simultaneous-toggle.is-leaking input:checked + .simultaneous-switch-track { border-color: var(--danger); background: var(--danger); }
+.simultaneous-toggle.is-unheard {
+  border-color: color-mix(in srgb, var(--warning) 75%, var(--border));
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface-raised));
+}
+.simultaneous-toggle.is-unheard input:checked + .simultaneous-switch-track { border-color: var(--warning); background: var(--warning); }
+.simultaneous-path { font-size: 12px; line-height: 1.35; white-space: normal; }
+.simultaneous-path.is-raw_mic { color: var(--danger); font-weight: 650; }
+.simultaneous-path.is-no_reader { color: var(--warning); }
 /* AP-103: 押せない理由と導線。hover 依存にしない */
 .simultaneous-guard {
   display: inline-flex;

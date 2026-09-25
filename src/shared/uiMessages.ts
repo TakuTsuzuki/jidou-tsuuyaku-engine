@@ -25,6 +25,8 @@ const OPERATIONAL_NOTICE_TEXT: Record<AppOperationalNotice['messageId'], Localiz
   'meeting-audio-recovered': { ja: '会議音声が回復しました。', en: 'Meeting audio has recovered.' },
   'mic-audio-recovered': { ja: 'マイク音声が回復しました。', en: 'Microphone audio has recovered.' },
   'interpretation-route-recovered': { ja: '通訳モードを自動復帰しました（取込停止タイムアウト）。', en: 'Interpretation mode was restored automatically after an input-stop timeout.' },
+  'interpretation-raw-mic': { ja: '会議アプリが実マイクを直接読んでいます。生声が相手に届く状態です。会議アプリのマイク設定を「システムと同一」にしてください。', en: 'A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.' },
+  'interpretation-vmic-unread': { ja: '会議アプリが仮想マイクを読んでいません。AI訳の音声は相手に届きません。会議に参加し、マイク設定を「システムと同一」にしてください。', en: 'The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.' },
   'interpretation-route-failed': { ja: '通訳用の音声経路を準備できませんでした。AI音声は相手に届きません。マイク設定と仮想マイクを確認してください。', en: 'The interpretation audio route could not be prepared, so interpreted speech is not reaching the other party. Check the microphone settings and the virtual microphone.' },
   'vmic-lease-busy': { ja: '別の通訳プロセスが仮想マイクを使用中のため、通訳を開始できません。他の通訳アプリを終了してください。', en: 'Another interpreter process is using the virtual microphone, so interpretation cannot start. Quit the other interpreter app.' },
   'vmic-driver-outdated': { ja: '仮想マイクのドライバが古いため通訳を開始できません。音声セットアップから更新してください。', en: 'The virtual microphone driver is outdated, so interpretation cannot start. Update it from Audio Setup.' },

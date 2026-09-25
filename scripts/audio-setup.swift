@@ -3,6 +3,7 @@
 //   audio-setup serve-status  (stdin JSON {id:string}; fresh status per request)
 //   audio-setup running <uid>
 //   audio-setup input-readers <uid> [excludePid...]   (S6-14 v2: 入力側でIO中のプロセス)
+//   audio-setup capture-readers                       (S6-14 v3: 入力IO中の全プロセスと入力UID・出力IO・bundle)
 //   audio-setup set-default-output <uid>
 //   audio-setup set-default-input <uid>
 //   audio-setup hold <restoreUID>  (NinjaMic 入力資格リースの保持)
@@ -141,6 +142,29 @@ func inputReaders(of device: AudioDeviceID, excluding excluded: Set<Int32>) -> [
         readers.append(pid)
     }
     return readers
+}
+
+/// S6-14 v3 / AP-125: 入力 IO 中の全プロセス(自分の除外なし)。通訳経路の検証(生声が相手へ届かないこと)に使う。
+/// 各プロセスについて、入力として使っているデバイス UID・出力 IO 中か・bundle ID を返す。
+/// 判定(どれが会議アプリで、どれが漏れか)は TS の純関数が持つ。ここは観測だけ。
+func captureReaders() -> [[String: Any]]? {
+    guard #available(macOS 14.0, *) else { return nil }
+    var rows: [[String: Any]] = []
+    for proc in objectListProp(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) {
+        guard let pid = int32Prop(proc, kAudioProcessPropertyPID) else { continue }
+        guard (uint32Prop(proc, kAudioProcessPropertyIsRunningInput) ?? 0) != 0 else { continue }
+        // kAudioProcessPropertyDevices はスコープ付き(global は空)。入力として使っているデバイスだけを見る
+        let inputs = objectListProp(proc, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput)
+            .compactMap { stringProp($0, kAudioDevicePropertyDeviceUID) }
+        if inputs.isEmpty { continue }
+        rows.append([
+            "pid": pid,
+            "bundleId": stringProp(proc, kAudioProcessPropertyBundleID) ?? "",
+            "output": (uint32Prop(proc, kAudioProcessPropertyIsRunningOutput) ?? 0) != 0,
+            "inputs": inputs
+        ])
+    }
+    return rows
 }
 
 func isRunningSomewhere(_ id: AudioDeviceID) -> (OSStatus, Bool) {
@@ -342,6 +366,14 @@ case "input-readers":
     let excluded = Set(args.dropFirst(3).compactMap { Int32($0) })
     if let readers = inputReaders(of: dev, excluding: excluded) {
         emit(["ok": true, "readers": readers.count, "pids": readers])
+    } else {
+        emit(["ok": false, "error": "process objects unavailable"])
+        exit(1)
+    }
+
+case "capture-readers":
+    if let readers = captureReaders() {
+        emit(["ok": true, "readers": readers])
     } else {
         emit(["ok": false, "error": "process objects unavailable"])
         exit(1)

@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "동시통역의 마이크 입력을 다시 시작할 수 없어 동시통역을 중지했습니다.",
   "Simultaneous interpretation stopped because the connection could not be restored.": "동시통역 연결을 복구할 수 없어 동시통역을 중지했습니다.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "동시통역 연결이 끊겨 다시 연결하는 중입니다. 이 동안의 발화는 통역되지 않습니다.",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "번역에 실패하여 전송하지 않았습니다. 발언 기록에서 번역을 다시 시도할 수 있습니다."
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "번역에 실패하여 전송하지 않았습니다. 발언 기록에서 번역을 다시 시도할 수 있습니다.",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "“{app}”이(가) 실제 마이크를 직접 읽고 있어 내 목소리가 상대에게 전달될 수 있습니다. {app}에서 마이크를 “시스템과 동일(Same as System)”로 설정하세요.",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "회의 앱이 실제 마이크를 직접 읽고 있어 내 목소리가 상대에게 전달될 수 있습니다. 회의 앱의 마이크를 “시스템과 동일(Same as System)”로 설정하세요.",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "회의 앱이 가상 마이크를 읽지 않아 AI 통역 음성이 상대에게 전달되지 않습니다. 회의에 참여한 뒤 마이크를 “시스템과 동일(Same as System)”로 설정하세요.",
+  "What the other side hears": "상대에게 들리는 것"
 }

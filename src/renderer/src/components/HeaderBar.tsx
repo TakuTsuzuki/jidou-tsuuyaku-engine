@@ -9,6 +9,7 @@ import { useId, useState, type RefObject } from 'react'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { systemIssueText } from '@shared/uiMessages'
 import { processingPresentation, type BoostAction } from '@shared/processingState'
+import { interpreterPathText, type InterpreterPathView } from '@shared/interpreterPath'
 
 /**
  * 上部ツールバー(S26-7 / DESIGN-UI-COCKPIT-V2 v1.6)。情報設計の思想:
@@ -47,10 +48,16 @@ export function HeaderBar({
   performanceButtonRef,
   billingButtonRef,
   billingBadge,
-  ticketLabel
+  ticketLabel,
+  interpreterPath
 }: {
   status: AppStatus | null
   speakPhase: SpeakState['phase']
+  /**
+   * S6-14(v3): live 中に会議アプリが実際に読んでいる入力の判定。ON のスイッチを緑にしてよいのは ok(または未観測)のときだけ。
+   * 生声が漏れている(raw_mic)・AI 訳が届かない(no_reader)ことを表示から隠さない
+   */
+  interpreterPath?: InterpreterPathView
   sidebarVisible: boolean
   rightVisible: boolean
   onToggleSidebar: () => void
@@ -89,10 +96,15 @@ export function HeaderBar({
     ? processingPresentation(status.processingState, uiLanguage.language, status.simultaneousGuard)
     : null
   const showSimultaneousGuard = !!(processing?.simultaneousVisible && processing.simultaneousGuardAction && processing.simultaneousReason && listening)
+  const livePath = speakPhase === 'live' ? interpreterPath : undefined
+  const pathText = livePath ? interpreterPathText(livePath, uiLanguage.language) : null
+  const simultaneousTone = speakPhase !== 'live'
+    ? ''
+    : livePath?.state === 'raw_mic' ? 'is-leaking' : livePath?.state === 'no_reader' ? 'is-unheard' : 'is-active'
   // S37-A1: サインインの案内はアカウント入口(サイドバー下部)だけが持つ。会議の上には重ねない
   const boostReason = processing?.boostReason?.action === 'login' ? null : processing?.boostReason ?? null
   // AP-107: ポップオーバーは本文の上に重なるので閉じられる。閉じた後も、理由が変われば再び出す
-  const noticeKey = [boostReason?.message, showSimultaneousGuard ? processing?.simultaneousReason : null]
+  const noticeKey = [boostReason?.message, showSimultaneousGuard ? processing?.simultaneousReason : null, pathText]
     .filter(Boolean).join('\n')
   const [dismissedNoticeKey, setDismissedNoticeKey] = useState<string | null>(null)
   // 理由が一度消えたら「閉じた」も忘れる(同じ理由の再発は新しい事象として出す)
@@ -147,7 +159,7 @@ export function HeaderBar({
         <button type="button" className="ticket-chip" data-ticket-chip onClick={onOpenBilling} title={ticketLabel ?? undefined}>{ticketLabel}</button>
       )}
       {processing?.simultaneousVisible && (
-        <label className={`simultaneous-toggle ${speakPhase === 'live' ? 'is-active' : ''}`}>
+        <label className={`simultaneous-toggle ${simultaneousTone}`}>
           <span>{t('同時通訳', 'Simultaneous')}</span>
           <input
             type="checkbox"
@@ -155,7 +167,7 @@ export function HeaderBar({
             aria-label={t('同時通訳', 'Simultaneous interpretation')}
             checked={speakPhase === 'live'}
             disabled={!listening || !processing.simultaneousEnabled}
-            title={processing.simultaneousReason ?? t("AI訳音声を相手へ送ります。オフでもクラウドは続きます", "Send interpreted AI speech. Cloud continues when this is off.")}
+            title={pathText ?? processing.simultaneousReason ?? t("AI訳音声を相手へ送ります。オフでもクラウドは続きます", "Send interpreted AI speech. Cloud continues when this is off.")}
             onChange={onToggleSimultaneous}
           />
           <span className="simultaneous-switch-track" aria-hidden="true"><span /></span>
@@ -185,6 +197,15 @@ export function HeaderBar({
                 onClick={() => (onBoostReasonAction ? onBoostReasonAction(boostReason.action) : onTogglePerformance())}
               >{boostReason.actionLabel}</button>
             </span>
+          )}
+          {/* S6-14(v3): 同時通訳中に相手へ届いているもの。閉じてもスイッチの色は残る */}
+          {pathText && livePath && (
+            <span
+              className={`simultaneous-path is-${livePath.state}`}
+              role="alert"
+              aria-label={t('相手に届いているもの', 'What the other side hears')}
+              data-interpreter-path={livePath.state}
+            >{pathText}</span>
           )}
           {/* AP-103: 押せない理由は hover ではなく常時見せる。言語ペア由来なら相手言語の選択へ 1 クリックで飛ぶ */}
           {showSimultaneousGuard && processing && (

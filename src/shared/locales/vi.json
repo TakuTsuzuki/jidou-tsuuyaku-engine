@@ -1019,5 +1019,9 @@
   "Simultaneous interpretation stopped because microphone capture could not resume.": "Đã dừng phiên dịch song song vì không thể tiếp tục thu micrô.",
   "Simultaneous interpretation stopped because the connection could not be restored.": "Đã dừng phiên dịch song song vì không thể khôi phục kết nối.",
   "The simultaneous interpretation connection dropped and is reconnecting. Speech during this time is not interpreted.": "Kết nối phiên dịch song song đã bị ngắt và đang kết nối lại. Lời nói trong thời gian này sẽ không được phiên dịch.",
-  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "Dịch không thành công nên không có gì được gửi. Bạn có thể thử dịch lại từ bản ghi."
+  "Translation failed, so nothing was sent. You can retry the translation from the transcript.": "Dịch không thành công nên không có gì được gửi. Bạn có thể thử dịch lại từ bản ghi.",
+  "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} đang đọc trực tiếp micro thật của bạn, nên giọng nói của chính bạn có thể đến tai bên kia. Trong {app}, hãy đặt micro thành “Giống hệ thống (Same as System)”.",
+  "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Một ứng dụng họp đang đọc trực tiếp micro thật của bạn, nên giọng nói của chính bạn có thể đến tai bên kia. Hãy đặt micro của ứng dụng họp thành “Giống hệ thống (Same as System)”.",
+  "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "Ứng dụng họp không đọc micro ảo, nên giọng nói phiên dịch không đến được bên kia. Hãy tham gia cuộc họp và đặt micro thành “Giống hệ thống (Same as System)”.",
+  "What the other side hears": "Những gì bên kia nghe thấy"
 }

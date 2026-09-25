@@ -4,6 +4,7 @@ import { app, type BrowserWindow } from 'electron'
 import {
   audioDeviceStatus,
   createPcmPlayer,
+  interpreterPathVerdict,
   ninjaMicWriterDiagnostics,
   virtualMicInUse
 } from './helperProcesses'
@@ -35,7 +36,8 @@ import type { ListenMicFrames } from './audio/listenMicSignal'
 import type { SpeakTranscriptDraft } from './speak/transcriptAgent'
 import type { AiOutInterval } from '@shared/logArbiter'
 import { resolveCaptureDeviceName } from '@shared/micResolve'
-import { applyRouteHealth, type RouteHealthState } from '@shared/routeHealth'
+import { applyRoutePath, type RouteHealthState } from '@shared/routeHealth'
+import type { InterpreterPathView } from '@shared/interpreterPath'
 import { DeliveryTracker, type DeliveryEnd } from '@shared/speakDelivery'
 import { AiAudioRecorder, type AiAudioTarget } from './speak/aiAudio'
 import type { PlaybackTerminalFact, SpeechTerminalOutcome } from '@shared/speechOutcome'
@@ -102,6 +104,13 @@ export class SpeakController {
    * たびに「初回の到達不能」として再通知され、抑制が効かなくなる
    */
   private routeHealth: RouteHealthState = 'unknown'
+  /**
+   * S6-14(v3): live の表示へ載せる「会議アプリが実際に読んでいる入力」の判定。idle で消す
+   * (通知の抑制状態 `routeHealth` とは別。表示は区間ごと、抑制は区間をまたぐ)
+   */
+  private interpreterPath: InterpreterPathView | undefined
+  /** idle へ戻るたびに進める。区間をまたいで届いた古い観測を捨てる */
+  private interpreterPathGeneration = 0
 
   // Fnキー判定用
   private fnDownAt = 0
@@ -972,7 +981,14 @@ export class SpeakController {
 
   /** T124/R19: renderer再読込時のpull同期へ現在の完全な表示状態を返す。 */
   getState(): SpeakState {
-    return { ...this.state }
+    return { ...this.publicState() }
+  }
+
+  /** S6-14(v3): 送出する表示状態。live にだけ経路の判定を添える(内部の状態機械は path を持たない) */
+  private publicState(): SpeakState {
+    return this.state.phase === 'live' && this.interpreterPath
+      ? { ...this.state, path: this.interpreterPath }
+      : this.state
   }
 
   /** S11-7: 進行中の逐次発話は旧selectionのままidleまで完走させる。 */
@@ -1189,6 +1205,10 @@ export class SpeakController {
       clearTimeout(this.virtualMicHealthCheck)
       this.virtualMicHealthCheck = null
     }
+    if (s.phase === 'idle') {
+      this.interpreterPath = undefined
+      this.interpreterPathGeneration += 1
+    }
     // AP-94: 言語切替のdrain待ち(drainCommittedLiveForLanguageSwap)は、排水完了以外の
     // idle遷移(明示OFF・会議停止・Local化・relay lane停止・quit・stalled復旧)でも必ず解く。
     // 解かないとSpeakLanguageSwitchBoundaryが永久pendingになり、以後の言語変更と
@@ -1200,7 +1220,7 @@ export class SpeakController {
     }
     // S6-8: idle復帰で必ず既定入力を実マイクへ戻す(barge-in・ウォッチドッグ経由でも漏れない)
     if (s.phase === 'idle' && previousPhase !== 'idle') void this.requestRouteOff()
-    sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, s)
+    sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, this.publicState())
     this.onPhase?.(s.phase)
     if (s.phase === 'idle' && this.idleWaiters.size > 0) {
       const waiters = [...this.idleWaiters]
@@ -1222,26 +1242,49 @@ export class SpeakController {
   }
 
   private async checkVirtualMicHealth(): Promise<void> {
+    const generation = this.interpreterPathGeneration
+    const current = (): boolean => this.isInterpreterActive() && generation === this.interpreterPathGeneration
     try {
-      if (!this.isInterpreterActive()) return
-      const inUse = await virtualMicInUse()
-      if (!this.isInterpreterActive()) return
+      if (!current()) return
+      // S6-14(v3): 会議アプリが実際に読んでいる入力で判定する。観測できない環境だけ v2 の判定へ落ちる
+      let view = await interpreterPathVerdict()
+      if (!current()) return
+      if (!view) {
+        const inUse = await virtualMicInUse()
+        if (!current()) return
+        view = { state: inUse ? 'ok' : 'no_reader', apps: [] }
+      }
       // T81②: 状態が変わったときだけ通知する(通訳区間ごとの再鳴動=麻痺の防止)
-      const { state, notify } = applyRouteHealth(this.routeHealth, inUse)
+      const { state, notify } = applyRoutePath(
+        this.routeHealth,
+        view.state === 'raw_mic' ? 'raw_mic' : view.state === 'no_reader' ? 'unreachable' : 'ok'
+      )
       this.routeHealth = state
       if (notify) {
-        this.onMessage?.(
-          '⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)'
-        )
+        this.onMessage?.(state === 'raw_mic'
+          ? '⚠️ 会議アプリが実マイクを直接読んでいます。生声が相手に届く状態です。会議アプリのマイク設定を「システムと同一(Same as System)」にしてください'
+          : '⚠️ 会議アプリが仮想マイクを読んでいません。マイク設定を「システムと同一(Same as System)」にしてください(AI音声が相手に届きません)')
       }
+      // 漏れを見つけても live は止めない: 止めても会議アプリは実マイクを読み続け、設定が直った瞬間から
+      // AI 訳を届けられなくなるだけ。代わりに、いま相手に届いているものを表示から隠さない(S6-14 v3)
+      this.publishInterpreterPath(view)
     } catch {
       // 経路ヘルス確認の失敗で通訳動作を止めない(状態も更新せず次回の観測に委ねる)
     } finally {
       // T81①: liveは区間が長く、開始時の1回では「通訳開始後の会議参加」を捕まえられない。
       // 確認が例外で落ちた場合も監視を絶やさない
-      if (this.phaseNow() === 'live') {
+      if (this.phaseNow() === 'live' && generation === this.interpreterPathGeneration) {
         this.armVirtualMicHealthCheck(config.speak.routeHealth.liveRecheckMs)
       }
+    }
+  }
+
+  private publishInterpreterPath(view: InterpreterPathView): void {
+    const previous = this.interpreterPath
+    this.interpreterPath = view
+    const unchanged = previous?.state === view.state && previous.apps.join('\n') === view.apps.join('\n')
+    if (!unchanged && this.state.phase === 'live') {
+      sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, this.publicState())
     }
   }
 

@@ -131,7 +131,12 @@ export type SpeakState =
   | { phase: 'recording'; partial: string } // 録音中(自言語のpartial表示)
   | { phase: 'translating'; source: string; partial: string } // Rewriter生成中
   | { phase: 'speaking'; text: string } // TTS送出中
-  | { phase: 'live'; text: string } // 同時通訳中(最新の出力transcript)
+  | {
+      phase: 'live'
+      text: string // 同時通訳中(最新の出力transcript)
+      /** S6-14(v3): 会議アプリが実際に読んでいる入力の判定。absent = まだ観測していない */
+      path?: import('./interpreterPath').InterpreterPathView
+    }
 
 /** PTT(録音操作)に使うキー。長押し/2回タップ判定はどのキーでも同じ */
 export type PttKey = 'fn' | 'rcmd' | 'ropt' | 'rctrl' | 'none'
@@ -357,6 +362,8 @@ export interface AppOperationalNotice {
     | 'mic-audio-recovered'
     | 'interpretation-route-recovered'
     | 'interpretation-route-failed'
+    | 'interpretation-raw-mic'
+    | 'interpretation-vmic-unread'
     | 'vmic-lease-busy'
     | 'vmic-driver-outdated'
     | 'audio-input-issue'

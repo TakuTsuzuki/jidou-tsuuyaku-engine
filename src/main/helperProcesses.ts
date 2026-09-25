@@ -1,3 +1,4 @@
+import type { InterpreterPathView } from '@shared/interpreterPath'
 import { config } from './config'
 import {
   disposeAppleFmClients,
@@ -459,6 +460,11 @@ export function createAudioDeviceStatusReader(session: 'mic'): { read(): Promise
 /** 読み取り(非排他): 仮想マイクを誰かが読んでいるか(R11-2。通訳区間の経路ヘルス) */
 export function virtualMicInUse(): Promise<boolean> {
   return loadAudioSetup().then((mod) => mod.isVirtualMicInUse())
+}
+
+/** 読み取り(非排他): S6-14 v3 通訳経路の検証(会議アプリが実際に読んでいる入力)。null=観測不能 */
+export function interpreterPathVerdict(): Promise<InterpreterPathView | null> {
+  return loadAudioSetup().then((mod) => mod.interpreterPathVerdict())
 }
 
 /** Read-only nmws ABI consumer routed through the single helper manager. */
