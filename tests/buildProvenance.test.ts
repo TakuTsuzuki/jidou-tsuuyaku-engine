@@ -45,7 +45,8 @@ function appWith(provenance: unknown): string {
   return app
 }
 
-describe('AP-124 build provenance', () => {
+// 実 git を何度も起動する。全体を並列で流すと既定の 5 s に届くことがある(2026-09-25 に1回観測)
+describe('AP-124 build provenance', { timeout: 30_000 }, () => {
   it('records the exact commit, branch and tracked-file dirtiness of the build tree', () => {
     const { repo } = fixture()
     const clean = readGitProvenance(repo, { edition: 'personal', now: new Date('2026-09-25T00:00:00Z') })
@@ -73,6 +74,25 @@ describe('AP-124 build provenance', () => {
     expect(verdict).toMatchObject({ ok: true, code: 'ok', missing: [] })
   })
 
+  it('accepts a build that lacks only master commits outside the app (docs/tests/evidence) and still names them', () => {
+    const { repo } = fixture()
+    git(repo, 'merge', '-q', '--no-edit', 'master')
+    const app = appWith(readGitProvenance(repo, { edition: 'personal' }))
+    git(repo, 'checkout', '-q', 'master')
+    mkdirSync(join(repo, 'docs'), { recursive: true })
+    writeFileSync(join(repo, 'docs', 'HANDOVER.md'), 'installed\n')
+    writeFileSync(join(repo, 'NOTES.md'), 'note\n')
+    git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'docs after install')
+    const docsOnly = checkInstall(app, { repo, base: 'master' })
+    expect(docsOnly).toMatchObject({ ok: true, code: 'ok-outside-app' })
+    expect(docsOnly.missing).toHaveLength(1)
+
+    mkdirSync(join(repo, 'src'), { recursive: true })
+    writeFileSync(join(repo, 'src', 'speak.ts'), 'fix\n')
+    git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'app fix after install')
+    expect(checkInstall(app, { repo, base: 'master' })).toMatchObject({ ok: false, code: 'behind-base' })
+  })
+
   it('refuses unstamped, dirty and unknown-commit builds instead of guessing', () => {
     const { repo } = fixture()
     git(repo, 'merge', '-q', '--no-edit', 'master')
@@ -89,5 +109,7 @@ describe('AP-124 build provenance', () => {
     expect(judgeInstall({ ...provenance, dirty: false }, { commitKnown: false, baseContained: false }).code).toBe('commit-unknown')
     expect(judgeInstall({ ...provenance, dirty: false }, { commitKnown: true, baseContained: false }).code).toBe('behind-base')
     expect(judgeInstall({ ...provenance, dirty: false }, { commitKnown: true, baseContained: true }).code).toBe('ok')
+    expect(judgeInstall({ ...provenance, dirty: false }, { commitKnown: true, baseContained: false, missingOutsideApp: true }).code).toBe('ok-outside-app')
+    expect(judgeInstall({ ...provenance, dirty: true }, { commitKnown: true, baseContained: false, missingOutsideApp: true }).code).toBe('dirty')
   })
 })

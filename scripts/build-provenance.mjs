@@ -33,16 +33,26 @@ export function readGitProvenance(cwd, { edition, now = new Date() }) {
   }
 }
 
-/** 判定の順序は固定: 出所なし → 未コミット変更 → この repo に無い commit → 統合先を含まない */
-export function judgeInstall(provenance, { commitKnown, baseContained }) {
+/**
+ * 判定の順序は固定: 出所なし → 未コミット変更 → この repo に無い commit → 統合先を含まない。
+ * 統合先を含まなくても、欠けている変更がアプリに入らない場所だけ(`missingOutsideApp`)なら導入してよい
+ */
+export function judgeInstall(provenance, { commitKnown, baseContained, missingOutsideApp = false }) {
   if (!provenance || provenance.schemaVersion !== 1 || typeof provenance.commit !== 'string') {
     return { ok: false, code: 'provenance-missing' }
   }
   if (provenance.dirty !== false) return { ok: false, code: 'dirty' }
   if (!commitKnown) return { ok: false, code: 'commit-unknown' }
-  if (!baseContained) return { ok: false, code: 'behind-base' }
+  if (!baseContained) return missingOutsideApp ? { ok: true, code: 'ok-outside-app' } : { ok: false, code: 'behind-base' }
   return { ok: true, code: 'ok' }
 }
+
+/**
+ * アプリの bundle に入らない場所(文書・試験・証跡)。導入後に文書だけを直した commit で「修正を欠く」と出さない
+ * (出続ける NG は読まれなくなる = AP-126 と同じ型)。判定できない場所はアプリに入るものとして扱う
+ */
+export const outsideApp = (path) =>
+  path.startsWith('docs/') || path.startsWith('tests/') || path.startsWith('test-results/') || /^[^/]+\.md$/u.test(path)
 
 export function readAppProvenance(app) {
   const path = join(app, 'Contents', 'Resources', PROVENANCE_FILE)
@@ -56,7 +66,10 @@ export function checkInstall(app, { repo, base = 'master' }) {
   const commit = typeof provenance?.commit === 'string' ? provenance.commit : ''
   const commitKnown = /^[0-9a-f]{40}$/u.test(commit) && gitOk(repo, ['cat-file', '-e', `${commit}^{commit}`])
   const baseContained = commitKnown && gitOk(repo, ['merge-base', '--is-ancestor', base, commit])
-  const verdict = judgeInstall(provenance, { commitKnown, baseContained })
+  // 統合先にあって導入物に無い変更(分岐点から統合先までの差分)がアプリの外だけか
+  const missingOutsideApp = commitKnown && !baseContained && git(repo, ['diff', '--name-only', `${commit}...${base}`])
+    .split('\n').filter(Boolean).every(outsideApp)
+  const verdict = judgeInstall(provenance, { commitKnown, baseContained, missingOutsideApp })
   const missing = commitKnown && !baseContained
     ? git(repo, ['log', '--format=%h %s', '--abbrev=7', `${commit}..${base}`]).split('\n').filter(Boolean)
     : []
@@ -76,11 +89,11 @@ function describe(verdict) {
   const lines = [`build: ${origin}`, `base : ${verdict.base}`]
   if (!verdict.ok) lines.push(`NG: ${MESSAGES[verdict.code]}`)
   if (verdict.missing.length > 0) {
-    lines.push(`導入物に無い ${verdict.base} の commit: ${verdict.missing.length} 件`)
+    lines.push(`導入物に無い ${verdict.base} の commit: ${verdict.missing.length} 件${verdict.code === 'ok-outside-app' ? '(文書・試験だけで、アプリの中身は同じ)' : ''}`)
     for (const line of verdict.missing.slice(0, 20)) lines.push(`  ${line}`)
     if (verdict.missing.length > 20) lines.push(`  …ほか ${verdict.missing.length - 20} 件`)
   }
-  if (verdict.ok) lines.push(`OK: ${verdict.base} の修正をすべて含むビルドです`)
+  if (verdict.ok) lines.push(`OK: ${verdict.base} のアプリの修正をすべて含むビルドです`)
   return lines.join('\n')
 }
 
