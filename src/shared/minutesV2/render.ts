@@ -8,6 +8,7 @@ import type { ComposedMinutes, MinutesDraftMeta } from './types'
  * 詳細議事録 v2 の Markdown(MINUTES-REBUILD §3.4)。構成は旧版と同じ
  * (Next Action → 決定事項 → 概要 → 議題別の詳細 → 未解決の問い → 参加者 → 文字起こし全文)。
  * 根拠は旧版と同じ `<!-- sources: segmentId, … -->` で持つ(評価と後段の照合に使う)。
+ * 人が読む・直す面(校正欄、議事録パネルとそのコピー、カレンダーのメモ)へは stripSourceComments で外して渡す(S5-3b)。
  */
 
 function sourcesComment(turnIds: readonly string[], turns: ReadonlyMap<string, MinutesTurn>): string {
@@ -15,6 +16,23 @@ function sourcesComment(turnIds: readonly string[], turns: ReadonlyMap<string, M
     .map((id) => id.replace(/[^a-zA-Z0-9_.:-]/gu, ''))
     .filter(Boolean)
   return ids.length ? ` <!-- sources: ${ids.join(', ')} -->` : ''
+}
+
+const SOURCES_COMMENT = /[ \t]*<!--\s*sources:[^>]*-->/gu
+
+/**
+ * S5-3b: 根拠コメント(v1 の DetailedMinutesGenerator と v2 の本文が付ける `<!-- sources: … -->`)を外す。
+ * プレーンテキストで表示・コピーすると記号の列に見えるため。コメントだけの行は行ごと消し、他の HTML コメントは残す
+ */
+export function stripSourceComments(markdown: string): string {
+  return markdown
+    .split('\n')
+    .flatMap((line) => {
+      const stripped = line.replace(SOURCES_COMMENT, '')
+      if (stripped === line) return [line]
+      return stripped.trim() ? [stripped.trimEnd()] : []
+    })
+    .join('\n')
 }
 
 function firstStart(turnIds: readonly string[], turns: ReadonlyMap<string, MinutesTurn>): number | null {

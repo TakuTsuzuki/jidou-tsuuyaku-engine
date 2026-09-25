@@ -135,6 +135,14 @@ describe('S35 Phase3 main/history: 両形式の一覧と閲覧', () => {
     expect(data?.health).toEqual({ dropped: 0, seqRegression: false, metaBroken: false, finalization: null })
   })
 
+  it('S5-3b: 閲覧用の minutesMd は根拠コメントを外し、保存ファイルの根拠は残す', () => {
+    makeV2('meeting-20260816-120000')
+    const path = join(electronMock.userDataDir, 'sessions', 'meeting-20260816-120000', 'minutes.md')
+    writeFileSync(path, '## ✅ 決定事項\n- 来週リリース <!-- sources: me:g1:apple-4 -->\n', 'utf8')
+    expect(getHistorySession('meeting-20260816-120000')?.minutesMd).toBe('## ✅ 決定事項\n- 来週リリース\n')
+    expect(readFileSync(path, 'utf8')).toContain('<!-- sources: me:g1:apple-4 -->')
+  })
+
   it('S74-4: meetingId から対応する stamp を逆引きし、未知 ID は無視する', () => {
     makeV2('meeting-20260816-120000')
     expect(stampOfMeetingId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).toBe('meeting-20260816-120000')

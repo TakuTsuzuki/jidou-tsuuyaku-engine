@@ -1,5 +1,6 @@
 import type { UiLanguage } from './types'
 import { uiText } from './uiLanguage'
+import { stripSourceComments } from './minutesV2/render'
 
 /**
  * S73: 会議ノート → カレンダー予定の**方針**(純関数)。
@@ -132,7 +133,8 @@ export function composeCalendarNotes(
   const footer = footerLines.length > 0 ? `\n\n---\n${footerLines.join('\n')}` : ''
   const prefix = links ? `${links}\n\n` : ''
   const budget = Math.max(0, maxChars - prefix.length - header.length - footer.length - 8)
-  const body = truncateNotes(minutes.trim(), budget)
+  // S5-3b: カレンダーのメモはプレーンテキスト。根拠コメントが記号の列として見える
+  const body = truncateNotes(stripSourceComments(minutes).trim(), budget)
   const omitted = body.truncated ? `\n…\n(${uiText(language, '以降は省略。全文はファイルを参照', 'Truncated. See the file for the full text')})` : ''
   return `${prefix}${header}\n\n${body.text}${omitted}${footer}`
 }

@@ -3,7 +3,7 @@ import type { TranscriptSegment } from '@shared/types'
 import { buildTurns, isBackchannel } from '@shared/minutesV2/turns'
 import { buildRoster, namesFromTitle, rosterName, renameRosterEntry } from '@shared/minutesV2/roster'
 import { enforceInvariants, isStateNotTask, markdownViolations, replaceInternalSpeakerIds } from '@shared/minutesV2/invariants'
-import { renderComposedMinutes, renderMinutesFile, replaceName } from '@shared/minutesV2/render'
+import { renderComposedMinutes, renderMinutesFile, replaceName, stripSourceComments } from '@shared/minutesV2/render'
 import type { ComposedMinutes } from '@shared/minutesV2/types'
 
 const seg = (id: string, speaker: string, startMs: number, text: string, endMs = startMs + 3_000): TranscriptSegment =>
@@ -164,6 +164,19 @@ describe('MINUTES-REBUILD §3.4 描画', () => {
     expect(body).toContain('### 今後の進め方（00:00〜）')
     expect(body).toContain('<!-- sources: remote:g1:apple-0, me:g1:apple-0 -->')
     expect(body).toContain('- 都築（自分）')
+  })
+
+  it('S5-3b: 人が読む面へ渡す本文は根拠コメントを外し、文と空行の形は崩さない', () => {
+    const shown = stripSourceComments(body)
+    expect(shown).not.toContain('<!--')
+    expect(shown).not.toContain('sources')
+    expect(shown).toContain('- [ ] **センター長へプレゼンして了承を得る**（担当: 川上さん / 期限: 未定）\n')
+    // 議題の根拠は独立した1行だった。行ごと消し、要点の直後に空行が1つだけ残る
+    expect(shown).toContain('- 都築は科学大での立場を共有する。\n\n## ❓ 未解決の問い')
+    expect(shown.split('\n').filter((line) => line !== line.trimEnd())).toEqual([])
+    expect(stripSourceComments(shown)).toBe(shown)
+    // 根拠以外の HTML コメントは利用者の文なので残す
+    expect(stripSourceComments('- 本文 <!-- メモ -->')).toBe('- 本文 <!-- メモ -->')
   })
 
   it('保存ファイルの文字起こしも名簿の名前で、内部 ID の漏れは 0', () => {

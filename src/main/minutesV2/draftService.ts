@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Lang, TranscriptSegment } from '@shared/types'
 import type { CalendarCandidateEvent } from '@shared/history'
 import { foldSegments, parseEventLines } from '@shared/meetingLog'
-import { renderComposedMinutes, renderMinutesFile, minutesDateLabel } from '@shared/minutesV2/render'
+import { renderComposedMinutes, renderMinutesFile, minutesDateLabel, stripSourceComments } from '@shared/minutesV2/render'
 import { renameRosterEntry, type SpeakerRoster } from '@shared/minutesV2/roster'
 import { markdownViolations } from '@shared/minutesV2/invariants'
 import type {
@@ -170,7 +170,8 @@ export class MinutesDraftService {
           backend,
           roster: result.roster,
           composed: result.composed,
-          markdown: renderComposedMinutes(result.composed, result.roster, result.turns),
+          // S5-3b: 校正欄は人が読んで直す本文。保存ファイル・履歴・カレンダーもこの版になる
+          markdown: stripSourceComments(renderComposedMinutes(result.composed, result.roster, result.turns)),
           report: result.report
         }
       }

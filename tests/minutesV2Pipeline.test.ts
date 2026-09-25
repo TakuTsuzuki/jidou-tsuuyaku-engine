@@ -205,12 +205,16 @@ describe('S76 生成→校正→保存', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.draft.markdown).toContain('川上さんは説明した。')
+    // S5-3b: 校正欄は人が読んで直す本文。根拠コメントは載せない(載せると保存ファイルとカレンダーへ流れる)
+    expect(result.draft.markdown).toContain('### 進め方')
+    expect(result.draft.markdown).not.toContain('<!--')
     expect(result.draft.meta.title).toBe('2026-09-23 共同研究の相談')
     const edited = result.draft.markdown.replace('川上さんは説明した。', '川上英良さんが説明した。')
     const save = await s.save({ stamp: 'meeting-20260923-172456', markdown: `${edited}\n\n## 文字起こし全文\n- 余計`, names: { 'S?': '川上英良さん' } })
     expect(save).toMatchObject({ ok: true, calendar: 'written' })
     expect(saved[0].body).toContain('- **[02:00] 川上英良さん**: センター長に')
     expect(saved[0].body).not.toContain('- 余計')
+    expect(saved[0].body).not.toContain('<!--')
     expect(calendar).toEqual([minutesBodyOnly(edited)])
     expect(learned).toEqual([saved[0].body]) // R13: 保存した版から学ぶ
     expect(readFileSync(join(dir, 'sessions', 'meeting-20260923-172456', 'minutes.md'), 'utf8')).toContain('川上英良さんが説明した。')

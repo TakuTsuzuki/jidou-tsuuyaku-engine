@@ -47,6 +47,7 @@ import { foldMeetingSession } from '@shared/meetingLog'
 import { createCalendarHelperRunner, deleteMeetingCalendarEvent, ensureAppCalendar } from './calendarSync'
 import { loadSettings } from './settings'
 import { pendingAutoTitleStamps } from '@shared/meetingTitle'
+import { stripSourceComments } from '@shared/minutesV2/render'
 import { isAudioProtected, meetingAudioBytes, purgeMeetingAudio, setAudioProtected } from './retention'
 import { markNoteDeleted, runForNote } from './noteQueue'
 
@@ -260,6 +261,11 @@ export function listHistory(activeStamp: string | null = null, uiLanguage: UiLan
   }
 }
 
+/** S5-3b: 閲覧とコピーに渡す本文。保存ファイルは根拠コメント(評価・試験の照合用)を持ったまま、表示用だけ外す */
+function readMinutesForView(path: string): string | null {
+  return existsSync(path) ? stripSourceComments(readFileSync(path, 'utf8')) : null
+}
+
 /**
  * 1セッションの閲覧データ。存在しなければnull。
  * S35 Phase3: 新形式(segments.jsonl畳み込み=言語・id・endMs保持)を優先し、
@@ -290,7 +296,7 @@ export function getHistorySession(stamp: string, uiLanguage: UiLanguage = 'ja'):
       title,
       // イベント順=確定順のため、表示はstartMs(会議相対ms)で時系列に整列する
       segments: [...folded.segments].sort((a, b) => a.startMs - b.startMs),
-      minutesMd: existsSync(minutesPath) ? readFileSync(minutesPath, 'utf8') : null,
+      minutesMd: readMinutesForView(minutesPath),
       source: 'v2',
       health: folded.health,
       finalization: folded.health.finalization ?? undefined
@@ -303,7 +309,7 @@ export function getHistorySession(stamp: string, uiLanguage: UiLanguage = 'ja'):
     stamp,
     title,
     segments: parseTranscriptMarkdown(readFileSync(transcriptPath, 'utf8')),
-    minutesMd: existsSync(oldMinutesPath) ? readFileSync(oldMinutesPath, 'utf8') : null,
+    minutesMd: readMinutesForView(oldMinutesPath),
     source: 'md'
   }
 }

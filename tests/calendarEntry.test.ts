@@ -63,6 +63,11 @@ describe('S73-4 メモ本文(composeCalendarNotes)', () => {
     expect(notes).toBe('自動通訳くんの議事録\n\n## 議題\n- 決定: 来週リリース\n\n---\nファイル: /Users/x/sessions/meeting-1/minutes.md')
   })
 
+  it('S5-3b: 保存済み本文の根拠コメント(<!-- sources: … -->)は予定のメモへ出さない', () => {
+    const notes = composeCalendarNotes('## ✅ 決定事項\n- 来週リリース <!-- sources: me:g1:apple-4, remote:g1:apple-0 -->\n<!-- sources: remote:g1:apple-9 -->\n- 次の項目', null, 'ja')
+    expect(notes).toBe('自動通訳くんの議事録\n\n## ✅ 決定事項\n- 来週リリース\n- 次の項目')
+  })
+
   it('CORE-5: UI 言語 zh の見出しと省略文を使う', () => {
     const notes = composeCalendarNotes('## 议题\n- 决定：下周发布', null, 'zh-Hans')
     expect(notes.startsWith('自動通訳くん 会议纪要\n\n## 议题')).toBe(true)
