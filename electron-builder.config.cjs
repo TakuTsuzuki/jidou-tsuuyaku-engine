@@ -29,6 +29,12 @@ if (customerCommercialArtifact) {
   commercialRuntimeResource = { from: absolute, to: 'commercial-runtime-config.v1.json' }
 }
 
+// AP-124: build-edition.sh が書いたビルドの出所。install-personal.sh は出所の無い導入物を拒む。
+const provenancePath = process.env.JIDO_BUILD_PROVENANCE_PATH
+const provenanceResource = provenancePath
+  ? { from: resolve(provenancePath), to: 'build-provenance.json' }
+  : undefined
+
 /**
  * P-09: electron-builder profile.  The renderer/main source selection happens
  * during electron-vite compilation; this profile only gives each resulting
@@ -47,7 +53,8 @@ module.exports = {
   directories: { output: `dist/${edition}` },
   extraResources: [
     ...(baseBuild.extraResources ?? []),
-    ...(commercialRuntimeResource ? [commercialRuntimeResource] : [])
+    ...(commercialRuntimeResource ? [commercialRuntimeResource] : []),
+    ...(provenanceResource ? [provenanceResource] : [])
   ],
   // Package only the compile output. In particular, a previous edition under
   // dist/ must never be recursively absorbed into the next edition's asar.

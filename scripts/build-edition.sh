@@ -52,6 +52,10 @@ if [ "$edition" = 'personal' ]; then
 fi
 npx electron-vite build
 npm run preflight:dist -- --edition="$edition"
+# AP-124: どのソースのビルドかを配布物へ刻む(install-personal.sh が master を含むかを判定する)
+mkdir -p dist
+export JIDO_BUILD_PROVENANCE_PATH="dist/build-provenance-$edition.json"
+node scripts/build-provenance.mjs write "$JIDO_BUILD_PROVENANCE_PATH" "--edition=$edition"
 npx electron-builder --config electron-builder.config.cjs --publish never
 # The generated bundle, not nominal identity presence, is authoritative.
 # Personal local is re-signed by the finalizer with the owner's stable Developer ID

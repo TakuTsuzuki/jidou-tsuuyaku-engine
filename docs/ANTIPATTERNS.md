@@ -34,6 +34,7 @@
 | Commercial起動時にCPUが占有され窓が出ない / staging開発起動が監視と衝突する | [U6追補](#u6追補-commercial入場判定がマイクロタスクを占有する2026-09-23) |
 | Commercialの「ブラウザでサインイン」後、Googleでアカウントを選ぶと進行中表示のまま止まり、アプリは未サインインのまま「ブラウザで完了してください」を出し続ける | [AP-110](#ap-110) |
 | 機能を「Personal 配布ビルドで検証済み」にしたのに、所有者が日常で起動するアプリにはその機能が無い(会議を止めてもカレンダーへ何も残らない) | [AP-111](#ap-111) |
+| 直したはずの不具合(同時通訳中に生声が届く等)が、所有者の /Applications のアプリで何度も再発する / 修正は master にあるのに導入物に入っていない | [AP-124](#ap-124) |
 | カレンダー連携を既定 ON にしたのに許可ダイアログが出ない / helper の `status` まで返らず固まる(calaccessd が tccd の許可待ちで詰まる) | [AP-112](#ap-112) |
 | 詳細議事録に `S?` が大量に出る / Next Action が「画面共有してますね」だけ / 後半が「未要約の発言」の一塊 / 詳細版の方が停止時版より悪い / 同じ文が複数の議題に並ぶ | [AP-113](#ap-113) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
@@ -3218,6 +3219,7 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **対処**: (1) 成立後の物理入力への奪取は、同じ ON 区間で有限回(`maxDriftSets`=5)だけ仮想マイクへ再適用する(`Budget.reached`/`driftSets`。区間をまたいで持ち越さない=旧 v5 の無限戦争を再発させない)。再適用の前に奪取先を journal の復元先へ書き直す。(2) live 中に経路が fault になったら、runtime が意図 OFF → `stopLive` → スイッチ OFF+理由注釈、通知は停止理由のみ(Astra V5で復元確認前の生声送達の断定を除去)。回帰: `audioRouteGhost.test.ts` T55〜T58、`liveRouteFault.test.ts`。
 - **残る限界**: 奪取から次の周期観測(2 秒)+再適用までの間は生声が届きうる(設計 §保証の限界 2)。会議アプリが実マイクを明示選択している場合は既定入力の切替が効かない(S6-8 前提。`checkVirtualMicHealth` の警告のみ)。
 - **クラス(CORE-3/CORE-0)**: 「開始時に確認した安全境界が、成立後に崩れる」経路すべて。開始ゲートで守った条件は、成立後の監視でも同じ強さで守る(通知だけで済ませない)。
+- **再発の報告**(2026-09-25 OWNER): 同じ症状が続いた。所有者の導入物(9/23 19:49 導入)はこの修正を含んでいなかった → [AP-124](#ap-124)。導入物での有効性は未確認。
 
 <a id="ap-115"></a>
 ## AP-115
@@ -3295,3 +3297,15 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **症状・原因**(2026-09-24 Astra V7): `className`以降だけを読む検査は、その前へ追加されたdisabled属性を見なかった。callbackの記述があってもクリック可能とは限らない。
 - **対処**: read_errorの実LanguagePreferencesProvider内で本物のHeaderBarを描画し、有効性とクリックによるonToggleListen呼出しを検査する。disabled追加/callback無効化でそれぞれ失敗する。
 - **同性質の箇所・前提**: この開始ボタンの静的検査を置換し、既存headerPerformanceModeの実DOM検査と揃える。製品コードの挙動変更はない。JS DOMによるUI検査であり実Electronの証拠ではない。
+
+<a id="ap-124"></a>
+## AP-124
+
+### 導入スクリプトがビルドの中身の系譜を見ず、修正を含まないブランチのビルドを /Applications へ入れた
+
+- **症状**(2026-09-25 OWNER実地): 同時通訳 ON で日本語を話すと、自分の生声が相手に届き、英語の訳音声が届かない。9/23 に [AP-114](#ap-114) として直したはずの症状が、所有者が日常で使うアプリで再発し続けた。
+- **原因**: `/Applications/自動通訳くん.app`(9/23 19:49 導入、asar は 19:44 のビルド)はカレンダー・議事録系のブランチのビルドで、AP-114 の修正(`fix/simul-drift-reassert` 1a2b1cf、9/23 14:18)を含んでいなかった。導入物の asar には `maxDriftSets` が 0 件で、カレンダー系の `readNoteCalendarContext` は入っている。修正が master へ入ったのは同日 22:08 で、その後は導入し直していない。AP-111 の対処で作った `install-personal.sh` は entitlement と asar の一致しか見ず、どのソースのビルドかを確かめていなかった。アプリ側にもビルド元 commit の記録が無かった。並行ブランチで直して別ブランチのビルドを入れる運用では、修正と導入物がすれ違っても誰も気づけない。
+- **対処**: `scripts/build-edition.sh` がビルド元の commit・branch・追跡ファイルの未コミット変更の有無を `Resources/build-provenance.json` へ刻む(`scripts/build-provenance.mjs`)。`install-personal.sh` は、出所が無い・未コミット変更がある・repo に無い commit・master を含まない、のいずれかのビルドを拒む(意図して未統合ブランチを試すときだけ `--allow-unmerged`)。`install-personal.sh --status` は、導入物に入っていない master の commit を一覧する。回帰: `buildProvenance.test.ts`(実 git で、master の修正を欠くビルドを拒み、欠けた commit を名指しする)。
+- **規則**: 所有者へ「直した」と伝えてよいのは、修正を含む master のビルドを `install-personal.sh` で導入し、`--status` が OK を返した後だけ。修正ブランチのユニットテストが緑であることや、別 worktree の `dist/` で確かめたことを、「直った」の根拠にしない。
+- **同性質の箇所・前提**: 出所は両 edition のビルドに刻むが、導入時の検査は Personal の所有者導入だけ。判定の基準はローカルの `master` ref で、origin との同期は見ない(fetch しない)。出所ファイルは取り違えを防ぐためのもので、改竄の検出はしない。この仕組みより前のビルドには出所が無いため、`--status` は「出所不明」と出す。
+- **関連**: AP-111(検証した実物と使う実物の不一致)、AP-114

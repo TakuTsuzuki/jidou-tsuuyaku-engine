@@ -45,6 +45,8 @@ updated: 2026-09-24
 
 - 閉(2026-09-24): CORE-8のgate表現を実Apple SpeechAnalyzerへ改め、R27-6・S63-6と一致させた。
 
+- [OPEN] 2026-09-25: 同時通訳中に生声が届く件(AP-114)の再発は、導入物が修正を含まないビルドだったため([AP-124](ANTIPATTERNS.md#ap-124))。master のビルドを `install-personal.sh` で導入し、`--status` が OK になってから実機で確かめる。成立後の奪い合いを止めずに復旧し続ける案・会議アプリの実読取デバイス観測は、未統合の draft 設計(branch `fix/simul-drift-reassert` の `docs/design/INTERPRETER-AUDIO-PROMISE-2026-09-23.md`、§7 の OWNER 裁定3点待ち)として残る。
+
 - [OPEN] 9/20音声経路レビューのP2-9/P2-10と通知の意味喪失は [VMIC runlog](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md) で再開する。
 - [OPEN] 9/16のCommercial C-5・実機M項目は [状態機械監査](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md) の処遇を確認する。
 - [OPEN] onedariの接続・図鑑・言語文言、T144の月次計測は [TASKS](TASKS.md)。製品判断・料金はrootの正本へ戻る。
