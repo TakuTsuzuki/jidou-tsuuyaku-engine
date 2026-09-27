@@ -17,7 +17,7 @@ import { profilePromptSection } from './pipeline/profile/inject'
 import { loadProfile } from './pipeline/profile/store'
 import { IPC } from '@shared/ipc'
 import { sendToWindow } from './ipcSend'
-import type { Lang, ListenOptions, SpeakState } from '@shared/types'
+import type { Lang, ListenOptions, RefusedTranslationGuard, SpeakState } from '@shared/types'
 import { config } from './config'
 import type {
   RealtimeTranslationFactory,
@@ -45,6 +45,14 @@ import type { TranslationFailure } from '@shared/translationRetry'
 import type { UtteranceScope } from './runtime/UtteranceScope'
 
 export const SPEAK_PHASE_TIMEOUT_MS = config.speak.phaseTimeoutMs
+
+/**
+ * S4-7: 逐次通訳の開始準備(開始ゲート)の結果。guard は拒否理由で、発話アシスト等が理由と直し方を出すのに使う。
+ * guard absent = 理由を特定できない拒否(処理モードの切替中・クラウド接続失敗等。案内文は main が別途出す)
+ */
+export type ConsecutiveReadiness =
+  | { readonly ready: true }
+  | { readonly ready: false; readonly guard?: RefusedTranslationGuard }
 
 /** 経路の失敗理由を利用者の言葉へ。文言の正本はここ 1 箇所 */
 export function routeFaultMessage(reason: string): string {
@@ -121,8 +129,13 @@ export class SpeakController {
   /** S8: Realtimeセッションは逐次レーンとliveレーンで共有の単一スロット */
   private rt: RealtimeTranslationSession | null = null
   private rtLastEventAt = 0
-  /** One owner for readiness, route admission and cancellation of every start. */
-  private startRequest: { controller: AbortController; preparing: boolean } | null = null
+  /**
+   * One owner for readiness, route admission and cancellation of every start.
+   * lane=recording は逐次通訳の収録開始。その準備中だけ表示へ `preparing` を重ねる(S4-7)
+   */
+  private startRequest: { controller: AbortController; preparing: boolean; lane: 'recording' | 'other' } | null = null
+  /** S4-7: 最後に rendererへ公開した `preparing`。変化したときだけ再公開する */
+  private publishedPreparing = false
   // S14: 音声流量の自己監視(mic→gate→RT→ネイティブ再生)。再生側カウンタは
   // SpeakPlayback.counters()(受領chunksOut/排水playedFrames/underrun等)が持つ
   private flowMonitor = new FlowMonitor()
@@ -163,7 +176,7 @@ export class SpeakController {
   private utterEndedWallMs: number | null = null
   private static readonly TRANSLATION_START_DEADLINE_MS = 15_000
   /** Language V2: optional main-owned readiness gate for consecutive translation only. */
-  beforeConsecutiveStart: (() => Promise<boolean>) | null = null
+  beforeConsecutiveStart: (() => Promise<ConsecutiveReadiness>) | null = null
   /** Main-owned admission from the active meeting or a standalone local scope. */
   admitConsecutiveUtterance: ((id: string) => UtteranceScope | null) | null = null
   /** S60: live input activity for the main-owned meeting idle deadline. */
@@ -369,18 +382,24 @@ export class SpeakController {
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
     if (this.startRequest?.preparing) return
-    const token = this.beginStartRequest()
+    const token = this.beginStartRequest('recording')
     void this.startConsecutiveRecording(token)
   }
 
-  private beginStartRequest(): AbortSignal {
-    this.invalidateStartRequest()
+  private beginStartRequest(lane: 'recording' | 'other' = 'other'): AbortSignal {
+    this.abortStartRequest()
     const controller = new AbortController()
-    this.startRequest = { controller, preparing: true }
+    this.startRequest = { controller, preparing: true, lane }
+    this.refreshPreparing()
     return controller.signal
   }
 
   private invalidateStartRequest(): void {
+    this.abortStartRequest()
+    this.refreshPreparing()
+  }
+
+  private abortStartRequest(): void {
     const request = this.startRequest
     this.startRequest = null
     request?.controller.abort()
@@ -391,39 +410,64 @@ export class SpeakController {
   }
 
   private finishStartPreparation(token: AbortSignal): void {
-    if (this.ownsStart(token)) this.startRequest!.preparing = false
+    if (!this.ownsStart(token)) return
+    this.startRequest!.preparing = false
+    this.refreshPreparing()
   }
 
-  /** Both keyboard and typed speech have the same bounded, cancellable readiness. */
+  /** S4-7: 逐次通訳の収録開始を準備中か(押下を受け付けたが、まだ収録していない) */
+  private recordingPreparing(): boolean {
+    return this.state.phase === 'idle' && this.startRequest?.lane === 'recording' && this.startRequest.preparing
+  }
+
+  private refreshPreparing(): void {
+    if (this.recordingPreparing() !== this.publishedPreparing) this.publishState()
+  }
+
+  /**
+   * S4-7: 押下時の拒否(terminal not_started)は、理由の前提(言語ペア・処理経路・資格)が変わると古くなる。
+   * 結果の表示だけを消す。setState を通さない(idle 遷移の副作用=長押し状態の解除・経路の復元を起こさない)
+   */
+  dismissStartRefusal(): void {
+    if (this.state.phase !== 'idle' || this.state.terminal?.kind !== 'not_started') return
+    this.state = { phase: 'idle' }
+    this.publishState()
+  }
+
+  /**
+   * Both keyboard and typed speech have the same bounded, cancellable readiness.
+   * S4-7: 拒否は何も録っていない結果(`not_started`)で、開始ゲートの理由を添える。「もう一度お話しください」にしない
+   */
   private async prepareConsecutiveStart(token: AbortSignal): Promise<boolean> {
     if (!this.beforeConsecutiveStart) return this.ownsStart(token)
     let timeout: ReturnType<typeof setTimeout> | null = null
     let onAbort: (() => void) | undefined
+    const notReady: ConsecutiveReadiness = { ready: false }
     try {
-      const ready = await Promise.race([
+      const readiness = await Promise.race([
         this.beforeConsecutiveStart(),
-        new Promise<false>((resolve) => {
-          onAbort = () => resolve(false)
+        new Promise<ConsecutiveReadiness>((resolve) => {
+          onAbort = () => resolve(notReady)
           token.addEventListener('abort', onAbort, { once: true })
-          if (token.aborted) resolve(false)
+          if (token.aborted) resolve(notReady)
         }),
-        new Promise<false>((resolve) => {
+        new Promise<ConsecutiveReadiness>((resolve) => {
           timeout = setTimeout(() => {
             if (this.ownsStart(token)) {
               this.onMessage?.('通訳の開始準備がタイムアウトしました。接続・残高・音声経路を確認して再試行してください')
             }
-            resolve(false)
+            resolve(notReady)
           }, SpeakController.TRANSLATION_START_DEADLINE_MS)
         })
       ])
-      if (!ready && this.ownsStart(token) && this.phaseNow() === 'idle') {
-        this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      if (!readiness.ready && this.ownsStart(token) && this.phaseNow() === 'idle') {
+        this.setState({ phase: 'idle', terminal: readiness.guard ? { kind: 'not_started', guard: readiness.guard } : { kind: 'not_started' } })
       }
-      return ready && this.ownsStart(token)
+      return readiness.ready && this.ownsStart(token)
     } catch (error) {
       if (this.ownsStart(token)) {
         this.onMessage?.(`通訳の開始準備に失敗: ${(error as Error).message}`)
-        if (this.phaseNow() === 'idle') this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+        if (this.phaseNow() === 'idle') this.setState({ phase: 'idle', terminal: { kind: 'not_started' } })
       }
       return false
     } finally {
@@ -441,7 +485,7 @@ export class SpeakController {
     } catch (error) {
       if (this.ownsStart(token)) {
         this.onMessage?.(`通訳モードの開始に失敗: ${(error as Error).message}`)
-        this.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+        this.setState({ phase: 'idle', terminal: { kind: 'not_started' } })
       }
     } finally {
       this.finishStartPreparation(token)
@@ -930,7 +974,8 @@ export class SpeakController {
 
   private cancelNow(closeLiveRecording = true, end: DeliveryEnd = 'aborted', result: 'cancelled' | 'failed' = end === 'stalled' ? 'failed' : 'cancelled'): Promise<void> {
     const active = this.state.phase !== 'idle' || this.startRequest?.preparing === true
-    this.invalidateStartRequest()
+    // 公開は末尾の setState が 1 回で行う(ここで preparing の解除だけを先に出すと古い結果が一瞬見える)
+    this.abortStartRequest()
     this.live.clearReconnect()
     this.consecutive.invalidateCurrentUtterance()
     // S35 Phase2: 録音中の中断は中断時刻を発話区間の終端にする(flushの記録より先に確定)
@@ -984,11 +1029,19 @@ export class SpeakController {
     return { ...this.publicState() }
   }
 
-  /** S6-14(v3): 送出する表示状態。live にだけ経路の判定を添える(内部の状態機械は path を持たない) */
+  /**
+   * S6-14(v3): 送出する表示状態。live にだけ経路の判定を添える(内部の状態機械は path を持たない)。
+   * S4-7: 逐次通訳の開始準備中は idle に `preparing` を重ねる(内部の状態機械は preparing を持たない)
+   */
   private publicState(): SpeakState {
-    return this.state.phase === 'live' && this.interpreterPath
-      ? { ...this.state, path: this.interpreterPath }
-      : this.state
+    if (this.state.phase === 'live' && this.interpreterPath) return { ...this.state, path: this.interpreterPath }
+    if (this.state.phase === 'idle' && this.recordingPreparing()) return { ...this.state, preparing: true }
+    return this.state
+  }
+
+  private publishState(): void {
+    this.publishedPreparing = this.recordingPreparing()
+    sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, this.publicState())
   }
 
   /** S11-7: 進行中の逐次発話は旧selectionのままidleまで完走させる。 */
@@ -1184,6 +1237,8 @@ export class SpeakController {
   private setState(s: SpeakState): void {
     const previousPhase = this.state.phase
     this.state = s
+    // S4-7: 結果(terminal)が出た = その開始の試みは終わった。以後は準備中と表示しない
+    if (s.phase === 'idle' && s.terminal && this.startRequest?.lane === 'recording') this.startRequest.preparing = false
     if (s.phase === 'idle') {
       // S35 Phase2: 発話サイクルの後始末。記録された発話はbeginDelivery時点でcommit済みで、
       // ここに残るのは未送出・空発話の断片だけ(次発話へ持ち越さない)
@@ -1220,7 +1275,7 @@ export class SpeakController {
     }
     // S6-8: idle復帰で必ず既定入力を実マイクへ戻す(barge-in・ウォッチドッグ経由でも漏れない)
     if (s.phase === 'idle' && previousPhase !== 'idle') void this.requestRouteOff()
-    sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, this.publicState())
+    this.publishState()
     this.onPhase?.(s.phase)
     if (s.phase === 'idle' && this.idleWaiters.size > 0) {
       const waiters = [...this.idleWaiters]
@@ -1283,9 +1338,7 @@ export class SpeakController {
     const previous = this.interpreterPath
     this.interpreterPath = view
     const unchanged = previous?.state === view.state && previous.apps.join('\n') === view.apps.join('\n')
-    if (!unchanged && this.state.phase === 'live') {
-      sendToWindow(this.win(), IPC.M2R.SPEAK_STATE, this.publicState())
-    }
+    if (!unchanged && this.state.phase === 'live') this.publishState()
   }
 
   private isInterpreterActive(): boolean {

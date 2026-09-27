@@ -173,7 +173,9 @@ describe('LF-16 initial feature selection', () => {
     )
     expect(start).not.toContain('prepareTranslationFeatureStart')
     expect(start).toContain('listen.setInitialCapabilitySelection(null)')
-    expect(consecutive).toMatch(/prepareFeatureStart\(\s*'consecutive'/)
+    // S4-7: 逐次通訳は拒否理由(guard)ごと受け取る。判定本体は prepareFeatureStart と同じ startTranslationFeature
+    expect(consecutive).toMatch(/startTranslationFeature\('consecutive', consecutiveProcessingMode\(\)\)/)
+    expect(source).toMatch(/const prepareFeatureStart = async \([\s\S]*?\(await startTranslationFeature\(feature, requestedProcessingMode, stillAuthorized\)\)\.ready/)
     // S3: ON/OFF と障害停止は同じ effect port(会議世代・同時通訳世代の束縛)を共有する
     expect(simultaneous).toContain('createMeetingSimultaneousHandler(meetingSimultaneousDependencies)')
     expect(simultaneous).toContain('createMeetingSimultaneousFaultStop(meetingSimultaneousDependencies')

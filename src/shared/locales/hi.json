@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} आपका असली माइक्रोफ़ोन सीधे पढ़ रहा है, इसलिए आपकी अपनी आवाज़ सामने वाले तक पहुँच सकती है। {app} में माइक्रोफ़ोन को “सिस्टम के समान (Same as System)” पर सेट करें।",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "कोई मीटिंग ऐप आपका असली माइक्रोफ़ोन सीधे पढ़ रहा है, इसलिए आपकी अपनी आवाज़ सामने वाले तक पहुँच सकती है। मीटिंग ऐप का माइक्रोफ़ोन “सिस्टम के समान (Same as System)” पर सेट करें।",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "मीटिंग ऐप वर्चुअल माइक्रोफ़ोन नहीं पढ़ रहा है, इसलिए अनूदित आवाज़ सामने वाले तक नहीं पहुँचती। मीटिंग में शामिल हों और उसका माइक्रोफ़ोन “सिस्टम के समान (Same as System)” पर सेट करें।",
-  "What the other side hears": "सामने वाले को क्या सुनाई दे रहा है"
+  "What the other side hears": "सामने वाले को क्या सुनाई दे रहा है",
+  "Choose the other party's language to use interpretation.": "व्याख्या (इंटरप्रिटेशन) का उपयोग करने के लिए सामने वाले की भाषा चुनें।",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "दोनों भाषाएँ समान हैं, इसलिए व्याख्या की आवश्यकता नहीं है (कार्यवृत्त मोड)।",
+  "The cloud allowance is used up.": "क्लाउड कोटा समाप्त हो गया है।",
+  "Check the grace status of the cloud allowance.": "क्लाउड कोटे की रियायत (ग्रेस) स्थिति जाँचें।",
+  "Refreshing the cloud allowance.": "क्लाउड कोटा अपडेट हो रहा है।",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "क्लाउड कोटे की पुष्टि नहीं हो सकी, इसलिए व्याख्या शुरू नहीं हो सकती।",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "NinjaMic आउटपुट जाँच विफल रही, इसलिए क्रमिक व्याख्या शुरू नहीं हो सकती।",
+  "Interpretation cannot start because the language settings could not be read.": "भाषा सेटिंग्स पढ़ी नहीं जा सकीं, इसलिए व्याख्या शुरू नहीं हो सकती।",
+  "Could not start consecutive interpretation. Please try again.": "क्रमिक व्याख्या शुरू नहीं हो सकी। फिर से कोशिश करें।",
+  "Preparing… Start speaking when you see “Listening”.": "तैयारी हो रही है… “सुन रहा है” दिखने पर बोलना शुरू करें।",
+  "Could not change the other language. Please try again.": "दूसरी भाषा बदली नहीं जा सकी। फिर से कोशिश करें।"
 }

@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} liest dein echtes Mikrofon direkt, sodass deine eigene Stimme bei der Gegenseite ankommen kann. Stelle in {app} das Mikrofon auf „Wie System (Same as System)“.",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Eine Meeting-App liest dein echtes Mikrofon direkt, sodass deine eigene Stimme bei der Gegenseite ankommen kann. Stelle das Mikrofon der Meeting-App auf „Wie System (Same as System)“.",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "Die Meeting-App liest das virtuelle Mikrofon nicht, daher kommt die übersetzte Stimme bei der Gegenseite nicht an. Tritt dem Meeting bei und stelle das Mikrofon auf „Wie System (Same as System)“.",
-  "What the other side hears": "Was die Gegenseite hört"
+  "What the other side hears": "Was die Gegenseite hört",
+  "Choose the other party's language to use interpretation.": "Wählen Sie die Sprache des Gegenübers, um die Verdolmetschung zu nutzen.",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "Beide Sprachen sind gleich, daher ist keine Verdolmetschung nötig (Protokollmodus).",
+  "The cloud allowance is used up.": "Das Cloud-Kontingent ist aufgebraucht.",
+  "Check the grace status of the cloud allowance.": "Prüfen Sie den Kulanzstatus des Cloud-Kontingents.",
+  "Refreshing the cloud allowance.": "Das Cloud-Kontingent wird aktualisiert.",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "Die Verdolmetschung kann nicht starten, weil das Cloud-Kontingent nicht geprüft werden konnte.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "Die konsekutive Verdolmetschung kann nicht starten, weil die NinjaMic-Ausgabeprüfung fehlgeschlagen ist.",
+  "Interpretation cannot start because the language settings could not be read.": "Die Verdolmetschung kann nicht starten, weil die Spracheinstellungen nicht gelesen werden konnten.",
+  "Could not start consecutive interpretation. Please try again.": "Die konsekutive Verdolmetschung konnte nicht gestartet werden. Versuche es erneut.",
+  "Preparing… Start speaking when you see “Listening”.": "Wird vorbereitet… Sprich erst, wenn „Hört zu“ angezeigt wird.",
+  "Could not change the other language. Please try again.": "Die andere Sprache konnte nicht geändert werden. Versuche es erneut."
 }

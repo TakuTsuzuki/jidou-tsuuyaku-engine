@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "“{app}”正在直接读取你的真实麦克风，你的原声可能会传给对方。请在 {app} 中将麦克风设为“与系统相同(Same as System)”。",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "会议应用正在直接读取你的真实麦克风，你的原声可能会传给对方。请将会议应用的麦克风设为“与系统相同(Same as System)”。",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "会议应用没有读取虚拟麦克风，AI 口译语音不会传给对方。请加入会议，并将其麦克风设为“与系统相同(Same as System)”。",
-  "What the other side hears": "对方听到的内容"
+  "What the other side hears": "对方听到的内容",
+  "Choose the other party's language to use interpretation.": "选择对方的语言即可使用口译。",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "双方语言相同，无需口译（会议记录模式）。",
+  "The cloud allowance is used up.": "云端额度已用尽。",
+  "Check the grace status of the cloud allowance.": "请确认云端额度的宽限状态。",
+  "Refreshing the cloud allowance.": "正在更新云端额度。",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "无法确认云端额度，口译无法开始。",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "NinjaMic 输出检查失败，逐句口译无法开始。",
+  "Interpretation cannot start because the language settings could not be read.": "无法读取语言设置，口译无法开始。",
+  "Could not start consecutive interpretation. Please try again.": "无法开始交替传译。请重试。",
+  "Preparing… Start speaking when you see “Listening”.": "正在准备……显示“正在收听”后再开始说话。",
+  "Could not change the other language. Please try again.": "无法更改对方语言。请重试。"
 }

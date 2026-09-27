@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} đang đọc trực tiếp micro thật của bạn, nên giọng nói của chính bạn có thể đến tai bên kia. Trong {app}, hãy đặt micro thành “Giống hệ thống (Same as System)”.",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Một ứng dụng họp đang đọc trực tiếp micro thật của bạn, nên giọng nói của chính bạn có thể đến tai bên kia. Hãy đặt micro của ứng dụng họp thành “Giống hệ thống (Same as System)”.",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "Ứng dụng họp không đọc micro ảo, nên giọng nói phiên dịch không đến được bên kia. Hãy tham gia cuộc họp và đặt micro thành “Giống hệ thống (Same as System)”.",
-  "What the other side hears": "Những gì bên kia nghe thấy"
+  "What the other side hears": "Những gì bên kia nghe thấy",
+  "Choose the other party's language to use interpretation.": "Chọn ngôn ngữ của đối phương để dùng phiên dịch.",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "Hai ngôn ngữ giống nhau nên không cần phiên dịch (chế độ biên bản).",
+  "The cloud allowance is used up.": "Hạn mức đám mây đã dùng hết.",
+  "Check the grace status of the cloud allowance.": "Hãy kiểm tra trạng thái gia hạn của hạn mức đám mây.",
+  "Refreshing the cloud allowance.": "Đang làm mới hạn mức đám mây.",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "Không thể bắt đầu phiên dịch vì không xác minh được hạn mức đám mây.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "Không thể bắt đầu phiên dịch nối tiếp vì kiểm tra đầu ra NinjaMic thất bại.",
+  "Interpretation cannot start because the language settings could not be read.": "Không thể bắt đầu phiên dịch vì không đọc được cài đặt ngôn ngữ.",
+  "Could not start consecutive interpretation. Please try again.": "Không thể bắt đầu phiên dịch nối tiếp. Vui lòng thử lại.",
+  "Preparing… Start speaking when you see “Listening”.": "Đang chuẩn bị… Hãy bắt đầu nói khi thấy “Đang nghe”.",
+  "Could not change the other language. Please try again.": "Không thể đổi ngôn ngữ người đối thoại. Vui lòng thử lại."
 }

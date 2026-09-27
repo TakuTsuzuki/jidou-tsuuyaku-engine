@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "يقرأ {app} الميكروفون الحقيقي مباشرةً، لذا قد يصل صوتك الأصلي إلى الطرف الآخر. في {app}، اضبط الميكروفون على “مثل النظام (Same as System)”.",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "يقرأ تطبيق اجتماعات الميكروفون الحقيقي مباشرةً، لذا قد يصل صوتك الأصلي إلى الطرف الآخر. اضبط ميكروفون تطبيق الاجتماعات على “مثل النظام (Same as System)”.",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "لا يقرأ تطبيق الاجتماعات الميكروفون الافتراضي، لذا لا يصل الصوت المترجم إلى الطرف الآخر. انضم إلى الاجتماع واضبط الميكروفون على “مثل النظام (Same as System)”.",
-  "What the other side hears": "ما يسمعه الطرف الآخر"
+  "What the other side hears": "ما يسمعه الطرف الآخر",
+  "Choose the other party's language to use interpretation.": "اختر لغة الطرف الآخر لاستخدام الترجمة الفورية.",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "اللغتان متطابقتان، لذا لا حاجة إلى الترجمة الفورية (وضع المحضر).",
+  "The cloud allowance is used up.": "نفد رصيد السحابة.",
+  "Check the grace status of the cloud allowance.": "تحقق من حالة فترة السماح لرصيد السحابة.",
+  "Refreshing the cloud allowance.": "جارٍ تحديث رصيد السحابة.",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "تعذر بدء الترجمة الفورية لأنه لم يتم التحقق من رصيد السحابة.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "تعذر بدء الترجمة التتابعية لأن فحص إخراج NinjaMic فشل.",
+  "Interpretation cannot start because the language settings could not be read.": "تعذر بدء الترجمة الفورية لأنه لم يمكن قراءة إعدادات اللغة.",
+  "Could not start consecutive interpretation. Please try again.": "تعذّر بدء الترجمة التتابعية. يُرجى المحاولة مجددًا.",
+  "Preparing… Start speaking when you see “Listening”.": "جارٍ التحضير… ابدأ الكلام عندما تظهر عبارة «جارٍ الاستماع».",
+  "Could not change the other language. Please try again.": "تعذّر تغيير لغة الآخر. يُرجى المحاولة مجددًا."
 }

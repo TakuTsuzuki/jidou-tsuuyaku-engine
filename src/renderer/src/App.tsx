@@ -1378,6 +1378,8 @@ function AppContent(): React.JSX.Element {
               speakMarkers={speakMarkers}
               playingMarkerIndex={playingMarkerIndex}
               playedBytes={playedBytes}
+              consecutiveGuard={status?.consecutiveGuard}
+              meetingActive={status?.listening === true}
             />
           </section>
           {rightShown && (

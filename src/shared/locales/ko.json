@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "“{app}”이(가) 실제 마이크를 직접 읽고 있어 내 목소리가 상대에게 전달될 수 있습니다. {app}에서 마이크를 “시스템과 동일(Same as System)”로 설정하세요.",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "회의 앱이 실제 마이크를 직접 읽고 있어 내 목소리가 상대에게 전달될 수 있습니다. 회의 앱의 마이크를 “시스템과 동일(Same as System)”로 설정하세요.",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "회의 앱이 가상 마이크를 읽지 않아 AI 통역 음성이 상대에게 전달되지 않습니다. 회의에 참여한 뒤 마이크를 “시스템과 동일(Same as System)”로 설정하세요.",
-  "What the other side hears": "상대에게 들리는 것"
+  "What the other side hears": "상대에게 들리는 것",
+  "Choose the other party's language to use interpretation.": "상대방의 언어를 선택하면 통역을 사용할 수 있습니다.",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "두 언어가 같아 통역이 필요하지 않습니다(회의록 모드).",
+  "The cloud allowance is used up.": "클라우드 이용 한도를 모두 사용했습니다.",
+  "Check the grace status of the cloud allowance.": "클라우드 이용 한도의 유예 상태를 확인하세요.",
+  "Refreshing the cloud allowance.": "클라우드 이용 한도를 갱신하고 있습니다.",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "클라우드 이용 한도를 확인할 수 없어 통역을 시작할 수 없습니다.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "NinjaMic 출력 점검에 실패해 순차 통역을 시작할 수 없습니다.",
+  "Interpretation cannot start because the language settings could not be read.": "언어 설정을 읽을 수 없어 통역을 시작할 수 없습니다.",
+  "Could not start consecutive interpretation. Please try again.": "순차 통역을 시작하지 못했습니다. 다시 시도해 주세요.",
+  "Preparing… Start speaking when you see “Listening”.": "준비하는 중… “듣고 있습니다”가 표시되면 말씀하세요.",
+  "Could not change the other language. Please try again.": "상대방 언어를 변경하지 못했습니다. 다시 시도해 주세요."
 }

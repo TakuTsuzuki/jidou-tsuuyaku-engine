@@ -239,6 +239,8 @@ const speakingAssistApi = {
   getSpeakState: api.getSpeakState,
   getShortcuts: api.getShortcuts,
   languagePreferencesSnapshot: api.languagePreferencesSnapshot,
+  /** S4-7: 同じ言語・未選択で通訳を始められないとき、相手の言語をその場で選ぶ(本体ヘッダーと同じコマンド) */
+  languagePreferencesCommand: api.languagePreferencesCommand,
   speakPtt: api.speakPtt,
   speakCancel: api.speakCancel,
   openMain: api.captionOpenMain,

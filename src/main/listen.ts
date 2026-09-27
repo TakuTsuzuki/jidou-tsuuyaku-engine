@@ -3031,11 +3031,19 @@ export class ListenPipeline {
     this.sendStatus({ processingState })
   }
 
-  /** AP-103: 同時通訳の開始ゲートの現在値。スイッチの有効表示はこれと processingState の両方から導く */
-  setSimultaneousGuard(simultaneousGuard: import('@shared/translationGuard').TranslationFeatureAvailability): void {
-    const current = this.status.simultaneousGuard
-    if (current && JSON.stringify(current) === JSON.stringify(simultaneousGuard)) return
-    this.sendStatus({ simultaneousGuard })
+  /**
+   * AP-103 / AP-128: 通訳の開始ゲートの現在値(同時通訳スイッチ・逐次通訳ボタン)。
+   * 「押せる」表示はこれと processingState の両方から導く。どちらも変わらなければ送らない。
+   * undefined = 判定できなかった(前回値を残さず未計算として公開する)
+   */
+  setTranslationGuards(guards: {
+    simultaneousGuard: import('@shared/translationGuard').TranslationFeatureAvailability | undefined
+    consecutiveGuard: import('@shared/translationGuard').TranslationFeatureAvailability | undefined
+  }): void {
+    const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+    if (same(this.status.simultaneousGuard, guards.simultaneousGuard) &&
+      same(this.status.consecutiveGuard, guards.consecutiveGuard)) return
+    this.sendStatus(guards)
   }
 
   /**

@@ -27,7 +27,7 @@ import type { CommercialRelayPort } from '../editionBridge'
 import { BoostReconciler } from '../boost/reconciler'
 import type { BoostJournalEntry, BoostLeaveCause, BoostPorts, CloudSessionFact } from '../boost/types'
 import type { LaneReadiness } from '../boost/derive'
-import { commercialEdition, languageRuntime, listen, prepareFeatureStart, refreshSimultaneousGuard, speak } from './compositionState'
+import { commercialEdition, languageRuntime, listen, prepareFeatureStart, refreshTranslationGuards, speak } from './compositionState'
 
 export interface BoostRuntimeInit {
   readonly relay: () => CommercialRelayPort | null
@@ -187,8 +187,8 @@ const ports: BoostPorts = {
   speakIdle: () => !speak || speak.phaseNow() === 'idle',
   publish(state) {
     listen.setProcessingState(state)
-    // AP-103: スイッチの有効表示は処理状態だけでなく開始ゲートにも従う
-    refreshSimultaneousGuard()
+    // AP-103 / AP-128: 通訳の「押せる」表示は処理状態だけでなく開始ゲートにも従う
+    refreshTranslationGuards()
     armLaneCommitDeadline(state)
     if (state.kind === 'boost_active') {
       // Direct/BYOK: transport-ready の PCM は boost_active の公開後にだけ流す(root §10)

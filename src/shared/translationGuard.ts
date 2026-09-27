@@ -60,11 +60,13 @@ export type TranslationFeatureAvailability =
 const TEXT = {
   other_language_missing: {
     ja: '相手の言語を選ぶと通訳を利用できます。録音と文字起こしは継続します。',
-    en: 'Choose the other party\'s language to use interpretation. Recording and transcription continue.'
+    en: 'Choose the other party\'s language to use interpretation. Recording and transcription continue.',
+    outsideMeeting: { ja: '相手の言語を選ぶと通訳を利用できます。', en: 'Choose the other party\'s language to use interpretation.' }
   },
   same_language_pair: {
     ja: '相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。録音と文字起こしは継続します。',
-    en: 'The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.'
+    en: 'The two languages are the same, so interpretation is not needed (minutes mode). Recording and transcription continue.',
+    outsideMeeting: { ja: '相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。', en: 'The two languages are the same, so interpretation is not needed (minutes mode).' }
   },
   pair_unavailable: {
     ja: 'この言語ペアの通訳は現在の処理経路では利用できません。',
@@ -76,23 +78,28 @@ const TEXT = {
   },
   quota_exhausted: {
     ja: 'クラウド利用枠を使い切りました。録音と文字起こしは継続します。',
-    en: 'The cloud allowance is used up. Recording and transcription continue.'
+    en: 'The cloud allowance is used up. Recording and transcription continue.',
+    outsideMeeting: { ja: 'クラウド利用枠を使い切りました。', en: 'The cloud allowance is used up.' }
   },
   grace: {
     ja: 'クラウド利用枠の猶予状態を確認してください。録音と文字起こしは継続します。',
-    en: 'Check the grace status of the cloud allowance. Recording and transcription continue.'
+    en: 'Check the grace status of the cloud allowance. Recording and transcription continue.',
+    outsideMeeting: { ja: 'クラウド利用枠の猶予状態を確認してください。', en: 'Check the grace status of the cloud allowance.' }
   },
   recovery_pending: {
     ja: 'クラウド利用枠を更新しています。録音と文字起こしは継続します。',
-    en: 'Refreshing the cloud allowance. Recording and transcription continue.'
+    en: 'Refreshing the cloud allowance. Recording and transcription continue.',
+    outsideMeeting: { ja: 'クラウド利用枠を更新しています。', en: 'Refreshing the cloud allowance.' }
   },
   quota_unavailable: {
     ja: 'クラウド利用枠を確認できないため通訳を開始できません。録音と文字起こしは継続します。',
-    en: 'Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.'
+    en: 'Interpretation cannot start because the cloud allowance could not be verified. Recording and transcription continue.',
+    outsideMeeting: { ja: 'クラウド利用枠を確認できないため通訳を開始できません。', en: 'Interpretation cannot start because the cloud allowance could not be verified.' }
   },
   ninjamic_unavailable: {
     ja: 'NinjaMicの送出診断を確認できないため逐次通訳を開始できません。録音と文字起こしは継続します。',
-    en: 'Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.'
+    en: 'Consecutive interpretation cannot start because the NinjaMic output check failed. Recording and transcription continue.',
+    outsideMeeting: { ja: 'NinjaMicの送出診断を確認できないため逐次通訳を開始できません。', en: 'Consecutive interpretation cannot start because the NinjaMic output check failed.' }
   },
   model_missing: {
     ja: '音声認識モデルの準備完了後に通訳を再試行してください。録音は継続します。',
@@ -100,7 +107,8 @@ const TEXT = {
   },
   preferences_unreadable: {
     ja: '言語設定を読み取れないため通訳を開始できません。録音と文字起こしは継続します。',
-    en: 'Interpretation cannot start because the language settings could not be read. Recording and transcription continue.'
+    en: 'Interpretation cannot start because the language settings could not be read. Recording and transcription continue.',
+    outsideMeeting: { ja: '言語設定を読み取れないため通訳を開始できません。', en: 'Interpretation cannot start because the language settings could not be read.' }
   },
   local_language_download_required: {
     ja: 'ローカル翻訳の言語データを準備してください。',
@@ -126,13 +134,32 @@ const TEXT = {
     ja: '同時通訳を開始できませんでした。もう一度お試しください。',
     en: 'Simultaneous interpretation could not start. Try again.'
   }
-} as const satisfies Record<TranslationGuardReason, { ja: string; en: string }>
+} as const satisfies Record<TranslationGuardReason, GuardCopy>
+
+interface GuardCopy {
+  readonly ja: string
+  readonly en: string
+  /**
+   * 会議(録音・文字起こし)が動いていないときの文。本文の「録音と文字起こしは継続します」を落としただけで、
+   * 理由の文は同じ。発話アシストは会議なしでも使えるため、動いていない録音を「継続します」と書かない(S4-7)
+   */
+  readonly outsideMeeting?: { readonly ja: string; readonly en: string }
+}
 
 export const TRANSLATION_GUARD_REASONS = Object.keys(TEXT) as readonly TranslationGuardReason[]
 
-export function translationGuardText(reason: TranslationGuardReason, language: UiLanguage = 'ja'): string {
-  const value = TEXT[reason]
-  return uiText(language, value.ja, value.en)
+/**
+ * @param options.meetingActive 会議(Listen)が動いているか。false なら「録音と文字起こしは継続します」を付けない。
+ *   既定 true = 従来の文(ヘッダーの注釈は会議中だけ出す)
+ */
+export function translationGuardText(
+  reason: TranslationGuardReason,
+  language: UiLanguage = 'ja',
+  options: { readonly meetingActive?: boolean } = {}
+): string {
+  const value: GuardCopy = TEXT[reason]
+  const copy = options.meetingActive === false && value.outsideMeeting ? value.outsideMeeting : value
+  return uiText(language, copy.ja, copy.en)
 }
 
 /** 押下後の失敗を、スイッチに残す理由へ写す(Route の理由 → 閉じた理由。それ以外は start_failed) */

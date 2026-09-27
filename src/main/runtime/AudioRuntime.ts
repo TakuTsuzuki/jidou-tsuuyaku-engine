@@ -38,7 +38,7 @@ import { MicSessionController, type MicDeviceSnapshot } from '../audio/micSessio
 import type { AcousticEchoSession } from '../audio/acousticEcho'
 import { gainListenSttAfterAec, splitListenMicFrame } from '../audio/listenMicSignal'
 import { resolveVirtualMicName } from '@shared/virtualMic'
-import { SpeakController } from '../speak'
+import { SpeakController, type ConsecutiveReadiness } from '../speak'
 import { admitSpeechUtterance } from '../speak/utteranceAdmission'
 import {
   createMeetingSimultaneousFaultStop,
@@ -91,7 +91,7 @@ import {
   setLanguageRuntime,
   setListen,
   setPrepareFeatureStart,
-  setRefreshSimultaneousGuard,
+  setRefreshTranslationGuards,
   setSpeak,
   speak
 } from './compositionState'
@@ -374,8 +374,8 @@ let featureLanguageRuntime: LanguageRuntimeCoordinator
 /** LanguageRuntimeCoordinator over listen/speak with the safe switch boundary. */
 export function bootLanguageRuntime(): void {
   const runtimeLanguageBootstrap = languageBootstrap
-  // AP-103: 言語設定が変わるたびに同時通訳の開始ゲートを再公開する(開始時に初めて拒否しない)
-  languagePreferences.subscribe(() => { forgetSimultaneousStartFailure(); publishSimultaneousGuard() })
+  // AP-103 / AP-128: 言語設定が変わるたびに通訳(同時・逐次)の開始ゲートを再公開する(開始時に初めて拒否しない)
+  languagePreferences.subscribe(() => { forgetSimultaneousStartFailure(); publishTranslationGuards() })
   const switchBoundary = new SpeakLanguageSwitchBoundary({
     phaseNow: () => speak.phaseNow(),
     waitUntilIdle: () => speak.waitUntilIdle(),
@@ -453,8 +453,9 @@ const announceTranslationGuard = (
   result: Exclude<TranslationFeatureAvailability, { available: true }>
 ): void => {
   // AP-103: 文言の正本は shared/translationGuard。スイッチの無効理由と同じ文になる
-  listen.announceMessage(translationGuardText(result.reason))
-  publishSimultaneousGuard()
+  // S4-7: 会議が動いていないときに「録音と文字起こしは継続します」と書かない(発話アシストは会議なしでも使える)
+  listen.announceMessage(translationGuardText(result.reason, 'ja', { meetingActive: listen.getStatus().listening }))
+  publishTranslationGuards()
 }
 
 const sameRuntimeSelection = (
@@ -468,11 +469,15 @@ const sameRuntimeSelection = (
 )
 
 let languageRuntimeTransitionDepth = 0
-const prepareFeatureStart = async (
+/**
+ * 通訳機能の開始準備。拒否は開始ゲートの理由(guard)を添えて返す(S4-7: 逐次通訳は理由を発話アシストへ出す)。
+ * guard absent = ゲート以外の理由(クラウド接続失敗等)。案内文は announceMessage が出す
+ */
+const startTranslationFeature = async (
   feature: TranslationFeature,
   requestedProcessingMode: ProcessingMode = getProcessingMode(),
   stillAuthorized: () => boolean = () => true
-): Promise<boolean> => {
+): Promise<ConsecutiveReadiness> => {
   if (feature === 'simultaneous') forgetSimultaneousStartFailure() // 押し直しで前回の失敗理由は消える
   let quotaAllowance: import('@shared/processingState').AllowancePresentation | null = null
   const availability = await prepareTranslationFeatureStart(feature, {
@@ -500,7 +505,9 @@ const prepareFeatureStart = async (
             config.virtualMic.candidates
           )
           ninjaDevice = virtualMic ? 'ready' : 'missing'
-          if (virtualMic && latestNinjaMicSelfTest === 'unavailable') {
+          // AP-128: 合格以外の結果を覚えたままにしない。一度の無信号(会議アプリの占有・起動直後等)で
+          // 逐次通訳が再起動まで永久に開始できなくなっていた。合格するまで押下ごとに測り直す
+          if (virtualMic && latestNinjaMicSelfTest !== 'ok') {
             latestNinjaMicSelfTest = await runConfiguredVirtualMicSelfTest()
           }
           ninjaSelfTest = latestNinjaMicSelfTest
@@ -556,19 +563,24 @@ const prepareFeatureStart = async (
       if (stillAuthorized()) announceTranslationGuard(result)
     }
   })
-  if (!availability.available) return false
-  if (!stillAuthorized()) return false
+  if (!availability.available) return { ready: false, guard: availability }
+  if (!stillAuthorized()) return { ready: false }
   if (requestedProcessingMode === 'cloud' && relay) {
     const accepted = await cloudReadyTransition
-    if (!stillAuthorized()) return false
+    if (!stillAuthorized()) return { ready: false }
     if (!accepted || !relay.available()) {
       listen.announceMessage('クラウドに接続できませんでした。会議は端末内処理で継続しています。')
-      return false
+      return { ready: false }
     }
     if (quotaAllowance && stillAuthorized()) setBoostAllowance(quotaAllowance)
   }
-  return true
+  return { ready: true }
 }
+const prepareFeatureStart = async (
+  feature: TranslationFeature,
+  requestedProcessingMode: ProcessingMode = getProcessingMode(),
+  stillAuthorized: () => boolean = () => true
+): Promise<boolean> => (await startTranslationFeature(feature, requestedProcessingMode, stillAuthorized)).ready
 setPrepareFeatureStart(prepareFeatureStart)
 
 // ---- AP-103: 同時通訳の開始ゲートの現在値を、開始時と同じ判定関数で先に公開する ----------
@@ -590,7 +602,7 @@ export function rememberSimultaneousStartFailure(failure: unknown): void {
   lastSimultaneousStartFailure = startFailureGuard(lastRouteFailureReason)
   lastRouteFailureReason = null
   void failure
-  publishSimultaneousGuard()
+  publishTranslationGuards()
 }
 export function forgetSimultaneousStartFailure(): void {
   lastSimultaneousStartFailure = null
@@ -625,15 +637,74 @@ export function simultaneousGuardPreview(): TranslationFeatureAvailability {
   return gate.available && lastSimultaneousStartFailure ? lastSimultaneousStartFailure : gate
 }
 
-export function publishSimultaneousGuard(): void {
-  if (!listen) return
-  try {
-    listen.setSimultaneousGuard(simultaneousGuardPreview())
-  } catch {
-    // 判定自体の失敗は「有効」に倒さない(未計算のまま=スイッチは Boost 状態だけで決まる)
+/** 逐次通訳の押下時と同じ処理経路の選び方(beforeConsecutiveStart と共有) */
+const consecutiveProcessingMode = (): ProcessingMode => processingSnapshot().kind === 'boost_active' ? 'cloud' : 'local'
+
+/**
+ * AP-128: 逐次通訳の開始ゲートのうち、押す前に分かる理由だけを押下時と同じ判定関数で評価する。
+ * 言語ペア・処理経路の対応(capability)・資格情報・言語設定の読取は手元の事実で決まる。
+ * 押した後にしか分からない事実(NinjaMic の送出診断・音声認識の準備・端末内翻訳の言語データ・利用枠)は
+ * ここでは「通る」とみなす(古い観測で押せなくしない)。押下時に判定し、拒否は terminal `not_started` の理由で返す
+ */
+export function consecutiveGuardPreview(): TranslationFeatureAvailability {
+  const snapshot = languagePreferences.snapshot
+  const stored = snapshot.preferences
+  const pair = { selfLanguage: stored.selfLanguage, otherLanguage: stored.otherLanguage }
+  const requestedMode = consecutiveProcessingMode()
+  let selection: ReturnType<typeof selectRuntimeCapability> | null = null
+  if (snapshot.hydration === 'ready' && stored.otherLanguage !== null && stored.otherLanguage !== stored.selfLanguage) {
+    try {
+      selection = selectRuntimeCapability(
+        { myLanguage: stored.selfLanguage, meetingLanguage: stored.otherLanguage }, 'consecutive', requestedMode
+      )
+    } catch {
+      selection = null
+    }
   }
+  // prepareTranslationFeatureStart と同じく、処理経路は静的な選択が決める(cloud 希望でも local へ倒れうる)
+  const path = selection ? (selection.displayPath === 'local' ? 'local' : 'cloud') : requestedMode === 'cloud' ? 'cloud' : 'local'
+  return resolveTranslationFeatureAvailability('consecutive', pair, {
+    hasPairCapability: selection !== null,
+    path,
+    localPairReadiness: 'installed',
+    hasCredential: relay ? relay.configured() : getOpenAiApiKey() !== null,
+    quotaState: { kind: 'available' },
+    ninjaMic: { device: 'ready', selfTest: 'ok' },
+    appleSpeechReady: true,
+    preferencesReadable: snapshot.hydration === 'ready'
+  })
 }
-setRefreshSimultaneousGuard(publishSimultaneousGuard)
+
+let lastConsecutiveGuardKey: string | null = null
+/**
+ * AP-103 / AP-128: 通訳(同時・逐次)の開始ゲートの現在値を status へ公開する。処理状態の公開(BoostRuntime)と
+ * 言語設定の変更(AudioRuntime)の両方から呼ぶ
+ */
+export function publishTranslationGuards(): void {
+  if (!listen) return
+  const published = listen.getStatus()
+  let simultaneousGuard = published.simultaneousGuard
+  let consecutiveGuard = published.consecutiveGuard
+  try {
+    simultaneousGuard = simultaneousGuardPreview()
+  } catch {
+    // 判定自体の失敗は「有効」に倒さない(公開済みの値を残す)
+  }
+  try {
+    consecutiveGuard = consecutiveGuardPreview()
+  } catch {
+    // 公開済みの値を残す(未計算なら押せる扱い)。押下時の判定が正で、拒否は理由つきで返る
+  }
+  const consecutiveKey = consecutiveGuard ? JSON.stringify(consecutiveGuard) : null
+  if (consecutiveKey !== null && consecutiveKey !== lastConsecutiveGuardKey) {
+    // 押下時の拒否表示は、理由の前提が変わったら古い。status より先に消す(古い理由が一瞬でも残らない順序)
+    // speak は listen の直後に組み立てる。その隙間の公開では消すべき結果がまだ無い
+    if (lastConsecutiveGuardKey !== null && speak) speak.dismissStartRefusal()
+    lastConsecutiveGuardKey = consecutiveKey
+  }
+  listen.setTranslationGuards({ simultaneousGuard, consecutiveGuard })
+}
+setRefreshTranslationGuards(publishTranslationGuards)
 
 /** E2E debug server (JIDO_E2E only) and the first-run mic permission prompt (S7-12). */
 export function bootDiagnostics(): void {
@@ -1017,12 +1088,10 @@ export function bootMicSession(): void {
     if (processing.kind === 'boost_admitting' || processing.kind === 'boost_starting' ||
       processing.kind === 'boost_leaving') {
       listen.announceMessage('処理モードの切り替え完了後に通訳を開始してください')
-      return false
+      return { ready: false }
     }
-    return prepareFeatureStart(
-      'consecutive',
-      processing.kind === 'boost_active' ? 'cloud' : 'local'
-    )
+    // S4-7: 拒否理由(guard)は発話アシストへそのまま届く。押下のたびに NinjaMic 等を測り直す
+    return startTranslationFeature('consecutive', consecutiveProcessingMode())
   }
   // 起動直後の表示用(設定画面の音声デバイス欄): 一度だけ現在のデバイス状態を公開する
   void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})

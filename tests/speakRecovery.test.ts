@@ -43,6 +43,12 @@ import {
   type ConsecutiveInterpreterDeps
 } from '../src/main/speak/consecutive'
 
+import type { ConsecutiveReadiness } from '../src/main/speak'
+
+/** S4-7: 開始準備の結果(拒否は理由つき)。READY/NOT_READY は旧 true/false と同じ意味 */
+const READY: ConsecutiveReadiness = { ready: true }
+const NOT_READY: ConsecutiveReadiness = { ready: false }
+
 const deferred = <T>() => {
   let resolve!: (value: T) => void
   let reject!: (error: unknown) => void
@@ -613,7 +619,11 @@ describe('S60-8 standalone speech and terminal state', () => {
     })
     if (entry === 'recording') controller.onHotkeyTap()
     else await controller.commitText('保存できない発話')
-    await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
+    // S4-7: 収録を始める前の失敗は not_started(「もう一度お話しください」にしない)。
+    // 手入力は本文を受け取った後の失敗なので従来どおり failed(手入力の結果はどの画面も terminal を読まない)
+    await vi.waitFor(() => expect(controller.getState()).toEqual({
+      phase: 'idle', terminal: { kind: entry === 'recording' ? 'not_started' : 'failed' }
+    }))
     expect(sttSessions).toHaveLength(0)
     expect(routeOn).not.toHaveBeenCalled()
     expect(synthesize).not.toHaveBeenCalled()
@@ -683,13 +693,13 @@ describe('S60-8 standalone speech and terminal state', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('initial idle has no result; failed readiness and cancellation have distinct terminal results', async () => {
+  it('initial idle has no result; refused readiness (S4-7 not_started) and cancellation have distinct terminal results', async () => {
     const { controller } = makeSpeakController({ win: false })
     expect(controller.getState()).toEqual({ phase: 'idle' })
-    controller.beforeConsecutiveStart = async () => false
+    controller.beforeConsecutiveStart = async () => NOT_READY
     controller.onHotkeyTap()
-    await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'failed' } }))
-    const old = deferred<boolean>()
+    await vi.waitFor(() => expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'not_started' } }))
+    const old = deferred<ConsecutiveReadiness>()
     controller.beforeConsecutiveStart = () => old.promise
     controller.onHotkeyTap()
     controller.cancel()
@@ -704,7 +714,7 @@ describe('S60-8 standalone speech and terminal state', () => {
 describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけをguardする', () => {
   it.each(['pointer', 'fn'] as const)('S60-8 %s hold release cancels preparation before it can open the mic', async (entry) => {
     vi.useFakeTimers()
-    const ready = deferred<boolean>()
+    const ready = deferred<ConsecutiveReadiness>()
     const { controller } = makeSpeakController({ win: false })
     controller.beforeConsecutiveStart = () => ready.promise
     if (entry === 'fn') {
@@ -716,7 +726,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
       controller.onPointerHoldStart()
       controller.onPointerHoldEnd()
     }
-    ready.resolve(true)
+    ready.resolve(READY)
     await vi.advanceTimersByTimeAsync(0)
     expect(controller.phaseNow()).toBe('idle')
     expect(sttSessions).toHaveLength(0)
@@ -756,12 +766,12 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
   })
 
   it('取消後に開始準備が完了しても録音と入力切替を始めない', async () => {
-    const ready = deferred<boolean>()
+    const ready = deferred<ConsecutiveReadiness>()
     const { controller } = makeSpeakController()
     controller.beforeConsecutiveStart = () => ready.promise
     controller.onHotkeyTap()
     controller.cancel()
-    ready.resolve(true)
+    ready.resolve(READY)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(sttSessions).toHaveLength(0)
     expect(routeOn).not.toHaveBeenCalled()
@@ -769,8 +779,8 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
   })
 
   it('取消直後に再開始でき、旧準備のfinallyが新準備の重複抑止を解除しない', async () => {
-    const oldReady = deferred<boolean>()
-    const newReady = deferred<boolean>()
+    const oldReady = deferred<ConsecutiveReadiness>()
+    const newReady = deferred<ConsecutiveReadiness>()
     const { controller } = makeSpeakController()
     const readiness = vi.fn().mockReturnValueOnce(oldReady.promise).mockReturnValue(newReady.promise)
     controller.beforeConsecutiveStart = readiness
@@ -778,40 +788,40 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     controller.cancel()
     controller.onHotkeyTap()
     expect(readiness).toHaveBeenCalledTimes(2)
-    oldReady.resolve(true)
+    oldReady.resolve(READY)
     await new Promise((resolve) => setTimeout(resolve, 0))
     controller.onHotkeyTap()
     expect(readiness).toHaveBeenCalledTimes(2)
     expect(sttSessions).toHaveLength(0)
-    newReady.resolve(true)
+    newReady.resolve(READY)
     await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
     expect(sttSessions).toHaveLength(1)
   })
 
   it('手入力も準備中の取消で完了し、遅着した許可からTTSを開始しない', async () => {
-    const ready = deferred<boolean>()
+    const ready = deferred<ConsecutiveReadiness>()
     const { controller } = makeSpeakController()
     controller.beforeConsecutiveStart = () => ready.promise
     const completion = controller.commitText('取消した発話')
     controller.cancel()
-    ready.resolve(true)
+    ready.resolve(READY)
     await completion
     expect(synthesize).not.toHaveBeenCalled()
     expect(routeOn).not.toHaveBeenCalled()
   })
 
   it('手入力の準備が逆順で完了しても新しい発話だけを再生する', async () => {
-    const oldReady = deferred<boolean>()
-    const newReady = deferred<boolean>()
+    const oldReady = deferred<ConsecutiveReadiness>()
+    const newReady = deferred<ConsecutiveReadiness>()
     const { controller, onSpoken } = makeSpeakController()
     resetTtsMock(Buffer.from(pcm16ToWav(new Int16Array(16_000), 16_000)))
     controller.beforeConsecutiveStart = vi.fn()
       .mockReturnValueOnce(oldReady.promise).mockReturnValueOnce(newReady.promise)
     const oldCompletion = controller.commitText('古い発話')
     const newCompletion = controller.commitText('新しい発話')
-    newReady.resolve(true)
+    newReady.resolve(READY)
     await newCompletion
-    oldReady.resolve(true)
+    oldReady.resolve(READY)
     await oldCompletion
     expect(synthesize).toHaveBeenCalledTimes(1)
     expect(synthesize).toHaveBeenCalledWith('新しい発話', expect.anything())
@@ -821,7 +831,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
   it('開始準備の例外は通知して閉じ、次の録音を開始できる', async () => {
     const { controller, onMessage } = makeSpeakController()
     controller.beforeConsecutiveStart = vi.fn().mockRejectedValueOnce(new Error('readiness failed'))
-      .mockResolvedValue(true)
+      .mockResolvedValue(READY)
     controller.onHotkeyTap()
     await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('readiness failed')))
     controller.onHotkeyTap()
@@ -831,14 +841,14 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
   it('開始準備がsettleしなくても15秒で可視失敗し、次のPTTを再試行できる', async () => {
     vi.useFakeTimers()
     const { controller, onMessage } = makeSpeakController()
-    const never = vi.fn(() => new Promise<boolean>(() => undefined))
+    const never = vi.fn(() => new Promise<ConsecutiveReadiness>(() => undefined))
     controller.beforeConsecutiveStart = never
 
     controller.onFnHold()
     await vi.advanceTimersByTimeAsync(15_000)
     expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('タイムアウト'))
 
-    controller.beforeConsecutiveStart = vi.fn().mockResolvedValue(false)
+    controller.beforeConsecutiveStart = vi.fn().mockResolvedValue(NOT_READY)
     controller.onFnHold()
     await vi.advanceTimersByTimeAsync(0)
     expect(controller.beforeConsecutiveStart).toHaveBeenCalledOnce()
@@ -846,8 +856,8 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
 
   it('未導入のペアでは録音を開始せず、rapid tapも単1回の実測に集約する', async () => {
     const { controller } = makeSpeakController()
-    let resolveReadiness!: (available: boolean) => void
-    const beforeConsecutiveStart = vi.fn(() => new Promise<boolean>((resolve) => {
+    let resolveReadiness!: (readiness: ConsecutiveReadiness) => void
+    const beforeConsecutiveStart = vi.fn(() => new Promise<ConsecutiveReadiness>((resolve) => {
       resolveReadiness = resolve
     }))
     controller.beforeConsecutiveStart = beforeConsecutiveStart
@@ -858,7 +868,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
     expect(controller.phaseNow()).toBe('idle')
     expect(sttSessions).toHaveLength(0)
 
-    resolveReadiness(false)
+    resolveReadiness(NOT_READY)
     await vi.waitFor(() => expect(beforeConsecutiveStart).toHaveBeenCalledTimes(1))
     expect(controller.phaseNow()).toBe('idle')
     expect(sttSessions).toHaveLength(0)
@@ -866,7 +876,7 @@ describe('Language V2: 端末のローカル翻訳可否は逐次通訳だけを
 
   it('強制再確認でinstalledのときだけ既存の逐次録音を開始する', async () => {
     const { controller } = makeSpeakController()
-    controller.beforeConsecutiveStart = vi.fn().mockResolvedValue(true)
+    controller.beforeConsecutiveStart = vi.fn().mockResolvedValue(READY)
 
     controller.onHotkeyTap()
 

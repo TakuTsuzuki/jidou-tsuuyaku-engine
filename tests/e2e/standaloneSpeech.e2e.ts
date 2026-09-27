@@ -148,7 +148,10 @@ test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and
     expect(() => selectApplicationForProcessingMode({ myLanguage: 'zh-Hans', meetingLanguage: 'ja' },
       'consecutive', 'local', false, productionLanguageCatalog)).toThrow('local_capability_unavailable')
     await main.evaluate(() => window.cockpit!.speakPtt('tap'))
-    await expect.poll(() => main.evaluate(() => window.cockpit!.getSpeakState())).toMatchObject({ phase: 'idle', terminal: { kind: 'failed' } })
+    // S4-7: 収録前の拒否は理由つきの not_started(「もう一度お話しください」の failed ではない)
+    await expect.poll(() => main.evaluate(() => window.cockpit!.getSpeakState())).toMatchObject({
+      phase: 'idle', terminal: { kind: 'not_started', guard: { reason: 'pair_unavailable' } }
+    })
     expect(journals()).toEqual([])
     expect((await state()).ttsAudioBytes).toBe(0)
     const allowedLanguage = await main.evaluate(async () => {

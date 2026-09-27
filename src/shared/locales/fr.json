@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} lit directement votre vrai micro : votre propre voix peut parvenir à l’autre partie. Dans {app}, réglez le micro sur « Identique au système (Same as System) ».",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Une application de réunion lit directement votre vrai micro : votre propre voix peut parvenir à l’autre partie. Réglez le micro de l’application de réunion sur « Identique au système (Same as System) ».",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "L’application de réunion ne lit pas le micro virtuel : la voix traduite ne parvient pas à l’autre partie. Rejoignez la réunion et réglez son micro sur « Identique au système (Same as System) ».",
-  "What the other side hears": "Ce que l’autre partie entend"
+  "What the other side hears": "Ce que l’autre partie entend",
+  "Choose the other party's language to use interpretation.": "Choisissez la langue de votre interlocuteur pour utiliser l’interprétation.",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "Les deux langues sont identiques : l’interprétation n’est pas nécessaire (mode compte rendu).",
+  "The cloud allowance is used up.": "Le crédit cloud est épuisé.",
+  "Check the grace status of the cloud allowance.": "Vérifiez l’état de grâce du crédit cloud.",
+  "Refreshing the cloud allowance.": "Actualisation du crédit cloud.",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "L’interprétation ne peut pas démarrer car le crédit cloud n’a pas pu être vérifié.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "L’interprétation consécutive ne peut pas démarrer car la vérification de sortie NinjaMic a échoué.",
+  "Interpretation cannot start because the language settings could not be read.": "L’interprétation ne peut pas démarrer car les réglages de langue n’ont pas pu être lus.",
+  "Could not start consecutive interpretation. Please try again.": "Impossible de démarrer l’interprétation consécutive. Réessayez.",
+  "Preparing… Start speaking when you see “Listening”.": "Préparation… Commencez à parler lorsque « À l’écoute » s’affiche.",
+  "Could not change the other language. Please try again.": "Impossible de changer l’autre langue. Réessayez."
 }

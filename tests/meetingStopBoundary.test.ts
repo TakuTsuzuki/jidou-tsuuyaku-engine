@@ -45,8 +45,8 @@ vi.mock('../src/main/runtime/compositionState', () => ({
   speak: { stopForMeetingEnd: () => ports.speakStop(), phaseNow: () => 'idle' },
   languageRuntime: { endMeeting: vi.fn() },
   setPrepareFeatureStart: () => {},
-  setRefreshSimultaneousGuard: () => {},
-  refreshSimultaneousGuard: () => {},
+  setRefreshTranslationGuards: () => {},
+  refreshTranslationGuards: () => {},
   commercialUiPreviewRun: false
 }))
 vi.mock('../src/main/runtime/BillingRuntime', () => ({

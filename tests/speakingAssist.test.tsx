@@ -110,3 +110,81 @@ it('S60-9 can close the window while a tap-start is preparing without cancelling
   expect(ui.cancel).not.toHaveBeenCalled()
   await act(async () => { finish() })
 })
+
+// ---- S4-7 / AP-128: 始められない理由と直し方を、発話アシストの中で完結させる ----
+
+const SAME_LANGUAGE_GUARD = { available: false, reason: 'same_language_pair', action: 'select_other_language' }
+function setupSameLanguage(initial: unknown = { phase: 'idle' }) {
+  const listeners = new Map<string, (value: any) => void>()
+  const snapshot = (otherLanguage: string, revision: number) => ({
+    hydration: 'ready', pending: false, issue: 'none', selectableLanguages: ['ja', 'en', 'zh-Hans'],
+    preferences: { selfLanguage: 'ja', otherLanguage, revision }
+  })
+  const command = vi.fn(async (value: { otherLanguage: string }) => ({ ok: true, snapshot: snapshot(value.otherLanguage, 30) }))
+  const ptt = vi.fn(async () => {})
+  window.speakingAssist = {
+    getUiLanguage: async () => 'ja', getSpeakState: async () => initial,
+    getStatus: async () => ({ virtualMicLabel: 'NinjaMic 16ch', listening: false, consecutiveGuard: SAME_LANGUAGE_GUARD }),
+    languagePreferencesSnapshot: async () => ({ ok: true, snapshot: snapshot('ja', 29) }),
+    languagePreferencesCommand: command,
+    speakPtt: ptt, speakCancel: vi.fn(async () => {}), openMain: vi.fn(async () => {}), close: vi.fn(async () => {}),
+    on: (channel: string, listener: (value: unknown) => void) => { listeners.set(channel, listener); return () => listeners.delete(channel) }
+  } as any
+  const view = render(<SpeakingAssist />)
+  return { ...view, command, ptt, snapshot, push: (channel: string, value: unknown) => act(() => listeners.get(channel)?.(value)) }
+}
+
+it('S4-7 自分=相手=日本語では押せなくし、理由と相手の言語の選択をその場に出す', async () => {
+  const ui = setupSameLanguage()
+  const note = await screen.findByText('相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。')
+  expect(note).toHaveAttribute('role', 'status')
+  // 会議外なので「録音と文字起こしは継続します」とは書かない
+  expect(screen.queryByText(/録音と文字起こしは継続します/u)).toBeNull()
+  expect(screen.queryByText(/もう一度お話しください/u)).toBeNull()
+  const button = screen.getByRole('button', { name: /逐次通訳する/u })
+  expect(button).toBeDisabled()
+  expect(button).toHaveAttribute('title', '相手の言語と自分の言語が同じため通訳は不要です(議事録モード)。')
+  const select = screen.getByRole('combobox', { name: '相手の言語' })
+  // 自分の言語は選択肢に出さない(選んでも通訳は始まらない)
+  expect([...select.querySelectorAll('option')].map(option => option.textContent)).toEqual(['選択してください', 'English', '简体中文'])
+  fireEvent.change(select, { target: { value: 'en' } })
+  expect(ui.command).toHaveBeenCalledWith({ kind: 'set_pair', selfLanguage: 'ja', otherLanguage: 'en', expectedRevision: 29 })
+  // main が新しい判定を公開すると押せるようになり、理由は消える
+  ui.push(IPC.M2R.STATUS, { virtualMicLabel: 'NinjaMic 16ch', listening: false, consecutiveGuard: { available: true } })
+  await waitFor(() => expect(screen.getByRole('button', { name: /逐次通訳する/u })).not.toBeDisabled())
+  expect(screen.getByText('English')).toBeVisible()
+  expect(screen.queryByRole('combobox', { name: '相手の言語' })).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('待機中')
+})
+
+it('S4-7 言語の変更に失敗したら元の選択のまま失敗を知らせる', async () => {
+  const ui = setupSameLanguage()
+  ui.command.mockResolvedValueOnce({ ok: false, reason: 'revision_conflict' } as any)
+  fireEvent.change(await screen.findByRole('combobox', { name: '相手の言語' }), { target: { value: 'en' } })
+  expect(await screen.findByRole('alert')).toHaveTextContent('相手の言語を変更できませんでした。もう一度お試しください。')
+  expect(screen.getByRole('button', { name: /逐次通訳する/u })).toBeDisabled()
+})
+
+it('S4-7 キーで押して断られたら、理由を出す(「もう一度お話しください」にしない)', async () => {
+  const ui = setup({ phase: 'idle', terminal: { kind: 'not_started', guard: { available: false, reason: 'ninjamic_unavailable', action: 'rerun_ninjamic_diagnostics' } } })
+  expect(await screen.findByRole('alert')).toHaveTextContent('NinjaMicの送出診断を確認できないため逐次通訳を開始できません。')
+  expect(screen.queryByText(/もう一度お話しください/u)).toBeNull()
+  // 押す前の判定では分からない理由なので、ボタンは押せる(次の押下で測り直す)
+  expect(screen.getByRole('button', { name: /逐次通訳する/u })).not.toBeDisabled()
+  ui.push(IPC.M2R.SPEAK_STATE, { phase: 'idle', terminal: { kind: 'not_started' } })
+  expect(screen.getByRole('alert')).toHaveTextContent('逐次通訳を開始できませんでした。もう一度お試しください。')
+})
+
+it('S4-7 押した直後から準備中を出し、話し始めてよいのは「聞いています」からと伝える', async () => {
+  const ui = setup()
+  await screen.findByRole('button', { name: /逐次通訳する/u })
+  ui.push(IPC.M2R.SPEAK_STATE, { phase: 'idle', preparing: true })
+  expect(screen.getByRole('status')).toHaveTextContent('準備しています…「聞いています」と出たら話してください')
+  const button = screen.getByRole('button', { name: /準備しています…/u })
+  expect(button).toHaveAttribute('aria-busy', 'true')
+  expect(button).not.toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '発話を取り消す' }))
+  expect(ui.cancel).toHaveBeenCalledOnce()
+  ui.push(IPC.M2R.SPEAK_STATE, { phase: 'recording', partial: '' })
+  expect(screen.getByRole('status')).toHaveTextContent('聞いています')
+})

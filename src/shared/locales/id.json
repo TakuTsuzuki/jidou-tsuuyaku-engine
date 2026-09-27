@@ -1023,5 +1023,16 @@
   "{app} is reading your real microphone directly, so your own voice can reach the other side. In {app}, set the microphone to “Same as System”.": "{app} membaca mikrofon asli Anda secara langsung, sehingga suara Anda sendiri bisa sampai ke pihak lain. Di {app}, atur mikrofon ke “Sama dengan Sistem (Same as System)”.",
   "A meeting app is reading your real microphone directly, so your own voice can reach the other side. Set the meeting app’s microphone to “Same as System”.": "Aplikasi rapat membaca mikrofon asli Anda secara langsung, sehingga suara Anda sendiri bisa sampai ke pihak lain. Atur mikrofon aplikasi rapat ke “Sama dengan Sistem (Same as System)”.",
   "The meeting app is not reading the virtual microphone, so interpreted audio does not reach the other side. Join the meeting and set its microphone to “Same as System”.": "Aplikasi rapat tidak membaca mikrofon virtual, sehingga suara terjemahan tidak sampai ke pihak lain. Bergabunglah ke rapat dan atur mikrofonnya ke “Sama dengan Sistem (Same as System)”.",
-  "What the other side hears": "Yang didengar pihak lain"
+  "What the other side hears": "Yang didengar pihak lain",
+  "Choose the other party's language to use interpretation.": "Pilih bahasa lawan bicara untuk menggunakan interpretasi.",
+  "The two languages are the same, so interpretation is not needed (minutes mode).": "Kedua bahasa sama, jadi interpretasi tidak diperlukan (mode notulen).",
+  "The cloud allowance is used up.": "Kuota cloud telah habis.",
+  "Check the grace status of the cloud allowance.": "Periksa status tenggang kuota cloud.",
+  "Refreshing the cloud allowance.": "Memperbarui kuota cloud.",
+  "Interpretation cannot start because the cloud allowance could not be verified.": "Interpretasi tidak dapat dimulai karena kuota cloud tidak dapat diverifikasi.",
+  "Consecutive interpretation cannot start because the NinjaMic output check failed.": "Interpretasi konsekutif tidak dapat dimulai karena pemeriksaan keluaran NinjaMic gagal.",
+  "Interpretation cannot start because the language settings could not be read.": "Interpretasi tidak dapat dimulai karena pengaturan bahasa tidak dapat dibaca.",
+  "Could not start consecutive interpretation. Please try again.": "Interpretasi konsekutif tidak dapat dimulai. Coba lagi.",
+  "Preparing… Start speaking when you see “Listening”.": "Menyiapkan… Mulailah berbicara setelah muncul “Mendengarkan”.",
+  "Could not change the other language. Please try again.": "Bahasa lain tidak dapat diubah. Coba lagi."
 }

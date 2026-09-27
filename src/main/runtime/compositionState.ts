@@ -87,12 +87,12 @@ export function setPrepareFeatureStart(value: typeof prepareFeatureStart): void 
 }
 
 /**
- * AP-103: 同時通訳の開始ゲートを再計算して status へ公開する。処理状態の公開(BoostRuntime)と
+ * AP-103 / AP-128: 通訳(同時・逐次)の開始ゲートを再計算して status へ公開する。処理状態の公開(BoostRuntime)と
  * 言語設定の変更(AudioRuntime)の両方から呼ぶ。未配線なら no-op(起動順の都合)。
  */
-export let refreshSimultaneousGuard: () => void = () => undefined
-export function setRefreshSimultaneousGuard(value: () => void): void {
-  refreshSimultaneousGuard = value
+export let refreshTranslationGuards: () => void = () => undefined
+export function setRefreshTranslationGuards(value: () => void): void {
+  refreshTranslationGuards = value
 }
 
 /** AUDIO (language wiring): runtime coordinator built over listen/speak. */

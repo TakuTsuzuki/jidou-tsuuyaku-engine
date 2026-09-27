@@ -8,6 +8,8 @@
 .speaking-assist p { font-size: 15px; line-height: 1.5; margin-block: 10px; }
 .speaking-assist-languages { display: flex; flex-wrap: wrap; gap: 6px; }
 .speaking-assist-state { font-weight: 600; }
+.speaking-assist-language-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px 10px; font-size: 15px; }
+.speaking-assist-language-choice select { flex: 1 1 160px; min-width: 0; min-height: 36px; font: inherit; }
 .speaking-assist-text { padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; white-space: pre-wrap; }
 .speaking-assist-error, .speaking-assist-state.is-error { color: var(--danger, #c74c45); }
 .speaking-assist-actions { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-block: 18px 12px; }

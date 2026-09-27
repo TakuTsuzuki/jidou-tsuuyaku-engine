@@ -1,7 +1,10 @@
 import type { PttKey, SpeakState } from '@shared/types'
+import type { TranslationFeatureAvailability } from '@shared/translationGuard'
+import { consecutiveStartView } from '@shared/consecutiveStart'
 import { liveKaraokeWindow, type SpeakMarker } from '@shared/playbackPosition'
 import { InterpretButton } from './InterpretButton'
 import { useUiLanguage } from '../language/UiLanguageProvider'
+import { OTHER_LANGUAGE_SELECT_ID } from './HeaderBar'
 
 /**
  * 発話ドック(v1.3 §2.5 / S31-1): 発話ログカラム下端の固定領域。スクロールで消えない
@@ -11,6 +14,8 @@ import { useUiLanguage } from '../language/UiLanguageProvider'
  * ドックは常設し、フェーズで見た目だけを変える(録音時だけ出現させると
  * レイアウトが動いて確定クリックの狙いが外れる)。
  * S15-2/R22-3: 発話中は文マーカー+再生位置で「いま再生中の文」をハイライトする。
+ * S4-7(AP-128): 押す前に分かる「始められない理由」があれば、通訳ボタンと手入力の発話を無効にし、
+ * 入力欄の位置に理由と直し方を出す(発話アシストと同じ判定 consecutiveStartView)。
  */
 export function SpeakBar({
   speakState,
@@ -23,7 +28,9 @@ export function SpeakBar({
   onRouteWarningClick,
   speakMarkers = [],
   playingMarkerIndex = -1,
-  playedBytes = 0
+  playedBytes = 0,
+  consecutiveGuard,
+  meetingActive = false
 }: {
   speakState: SpeakState
   draftEn: string
@@ -43,13 +50,20 @@ export function SpeakBar({
   playingMarkerIndex?: number
   /** S18-1: liveストリームで再生済みの入力PCM16バイト数 */
   playedBytes?: number
+  /** S4-7: 逐次通訳の開始ゲート(押す前に分かる理由)。AppStatus.consecutiveGuard */
+  consecutiveGuard?: TranslationFeatureAvailability
+  /** 会議(Listen)が動いているか。理由文の「録音と文字起こしは継続します」の要否 */
+  meetingActive?: boolean
 }): React.JSX.Element {
-  const { text: t } = useUiLanguage()
+  const { text: t, language } = useUiLanguage()
   const phase = speakState.phase
   const liveKaraoke = liveKaraokeWindow(speakMarkers, playedBytes)
+  const start = consecutiveStartView({ state: speakState, guard: consecutiveGuard, language, meetingActive })
+  const blockedNotice = start.blocked ? start.notice : null
   return (
     <div className={`speakbar speakdock phase-${phase}`}>
-      <InterpretButton phase={phase} pttKey={pttKey} pttReady={pttReady} pttFallbackReady={pttFallbackReady} />
+      <InterpretButton phase={phase} pttKey={pttKey} pttReady={pttReady} pttFallbackReady={pttFallbackReady}
+        disabled={start.blocked} preparing={start.preparing} blockedReason={blockedNotice?.text} />
       {routeWarning && (
         <button
           className="route-warn"
@@ -59,7 +73,18 @@ export function SpeakBar({
           {t('⚠︎ 相手に未送出', '⚠︎ Not sent to participant')}
         </button>
       )}
-      {phase === 'idle' && (
+      {phase === 'idle' && blockedNotice && (
+        <span className="speak-guard" role="note">
+          <span>{blockedNotice.text}</span>
+          {blockedNotice.action === 'select_other_language' && (
+            <button type="button" onClick={() => {
+              const select = document.getElementById(OTHER_LANGUAGE_SELECT_ID)
+              if (select instanceof HTMLSelectElement) { select.focus(); select.showPicker?.() }
+            }}>{t('相手の言語を選ぶ', 'Choose the other language')}</button>
+          )}
+        </span>
+      )}
+      {phase === 'idle' && !blockedNotice && (
         <>
           <input
             className="draft"

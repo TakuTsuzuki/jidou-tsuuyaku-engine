@@ -1732,6 +1732,17 @@ body {
   white-space: nowrap;
 }
 .send:disabled { opacity: 0.4; cursor: default; }
+/* S4-7(AP-128): 逐次通訳を始められない理由。手入力欄の位置に出す(ドックの高さ・ボタン位置を変えない) */
+.speak-guard {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--warning);
+}
 
 /* 必須操作を中央ペイン幅で折り返す。ウィンドウ全体が広くても、左右ペインを
    広げて中央だけが狭くなる場合があるためviewport media queryにはしない。 */
@@ -1743,7 +1754,8 @@ body {
     gap: 8px;
     padding: 8px 10px;
   }
-  .speakbar:not(.phase-live) .draft {
+  .speakbar:not(.phase-live) .draft,
+  .speakbar:not(.phase-live) .speak-guard {
     grid-column: 1 / -1;
     grid-row: 1;
     width: 100%;

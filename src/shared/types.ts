@@ -123,11 +123,23 @@ export const DEFAULT_TRANSCRIPT_DISPLAY: TranscriptDisplayPreferences = {
  */
 export type SpeakTerminalResult =
   | { kind: 'cancelled' }
+  /** 収録を始めた後の失敗(話した内容を通訳できなかった)。「もう一度お話しください」はこれだけ */
   | { kind: 'failed' }
+  /**
+   * S4-7: 収録を始める前に断った・始められなかった(何も録っていない)。
+   * guard = 開始ゲートの拒否理由(言語ペア・資格・NinjaMic 等)。absent = 理由を特定できない開始失敗
+   */
+  | { kind: 'not_started'; guard?: RefusedTranslationGuard }
   | { kind: 'playback'; outcome: SpeechTerminalOutcome }
 
+export type RefusedTranslationGuard = Extract<
+  import('./translationGuard').TranslationFeatureAvailability,
+  { available: false }
+>
+
 export type SpeakState =
-  | { phase: 'idle'; terminal?: SpeakTerminalResult }
+  /** preparing = S4-7: 逐次通訳の開始準備中(まだ収録していない)。表示だけの重ね書きで、状態機械の相ではない */
+  | { phase: 'idle'; terminal?: SpeakTerminalResult; preparing?: true }
   | { phase: 'recording'; partial: string } // 録音中(自言語のpartial表示)
   | { phase: 'translating'; source: string; partial: string } // Rewriter生成中
   | { phase: 'speaking'; text: string } // TTS送出中
@@ -429,6 +441,13 @@ export interface AppStatus {
    * 言語設定・処理状態・資格情報が変わるたびに公開する。absent = 未計算(有効扱いにしない)
    */
   simultaneousGuard?: import('./translationGuard').TranslationFeatureAvailability
+  /**
+   * S4-7(AP-128): 逐次通訳の開始ゲートのうち、押す前に分かる理由(言語ペア・処理経路の対応・資格・言語設定の読取)の
+   * 現在の判定。押下時と同じ関数で main が計算する。押した後にしか分からない理由(NinjaMic 診断・音声認識の準備・
+   * 端末内翻訳の言語データ・利用枠)は押下時に判定し、結果を SpeakState の terminal `not_started` で返す。
+   * absent = 未計算(押せる扱い。押下時の判定が正)
+   */
+  consecutiveGuard?: import('./translationGuard').TranslationFeatureAvailability
   /**
    * 使用中LLMの技術的な表示名(例: "OpenAI" / "ローカル Qwen3-4B (llama.cpp, Metal)")。
    * S29-1: UIの主表示には使わない(診断・E2E判定専用)。ユーザー向け表示はllmLocalから

@@ -2,23 +2,28 @@ import { useEffect, useRef, useState } from 'react'
 import { IPC } from '@shared/ipc'
 import type { AppStatus, SpeakState } from '@shared/types'
 import type { LanguagePreferencesSnapshot } from '@shared/languagePreferences'
-import { CORE_LANGUAGE_METADATA } from '@shared/coreLanguages'
+import { CORE_LANGUAGE_METADATA, isCoreLanguageId } from '@shared/coreLanguages'
+import { consecutiveStartView } from '@shared/consecutiveStart'
 import { InterpretButton } from './InterpretButton'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import appIcon from '../../../../build/icon.png'
 import './SpeakingAssist.css'
 
 export function SpeakingAssist(): React.JSX.Element {
-  const { text: t } = useUiLanguage()
+  const { text: t, language: uiLanguage } = useUiLanguage()
   const [state, setState] = useState<SpeakState | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [preferences, setPreferences] = useState<LanguagePreferencesSnapshot | null>(null)
-  const [error, setError] = useState<'read' | 'action' | 'open' | 'close' | null>(null)
+  const [error, setError] = useState<'read' | 'action' | 'open' | 'close' | 'language' | null>(null)
   const [pending, setPending] = useState<'speech' | 'window' | null>(null)
+  const [languageApplying, setLanguageApplying] = useState(false)
   const [readAttempt, setReadAttempt] = useState(0)
   const speechRevision = useRef(0)
   const mounted = useRef(false)
   const requestId = useRef(0)
+
+  const acceptPreferences = (next: LanguagePreferencesSnapshot): void =>
+    setPreferences(previous => !previous || previous.preferences.revision <= next.preferences.revision ? next : previous)
 
   useEffect(() => {
     mounted.current = true
@@ -27,7 +32,7 @@ export function SpeakingAssist(): React.JSX.Element {
     let statusPush = false
     const bridge = window.speakingAssist
     const receivePreferences = (next: LanguagePreferencesSnapshot): void => {
-      if (current) setPreferences(previous => !previous || previous.preferences.revision <= next.preferences.revision ? next : previous)
+      if (current) acceptPreferences(next)
     }
     const offs = [
       bridge?.on(IPC.M2R.SPEAK_STATE, value => {
@@ -53,11 +58,37 @@ export function SpeakingAssist(): React.JSX.Element {
     catch { if (mounted.current && id === requestId.current && revision === speechRevision.current) setError(failure) }
     finally { if (mounted.current && id === requestId.current) setPending(null) }
   }
+  /** S4-7: 相手の言語をその場で選ぶ(同じ言語・未選択で通訳を始められないとき)。本体のヘッダーと同じコマンド */
+  const chooseOtherLanguage = async (raw: string): Promise<void> => {
+    const current = preferences?.preferences
+    if (!current || languageApplying || !isCoreLanguageId(raw) || raw === current.otherLanguage) return
+    setLanguageApplying(true); setError(null)
+    try {
+      const result = await window.speakingAssist!.languagePreferencesCommand({
+        kind: 'set_pair', selfLanguage: current.selfLanguage, otherLanguage: raw, expectedRevision: current.revision
+      })
+      if (!mounted.current) return
+      if (result.ok) acceptPreferences(result.snapshot)
+      else setError('language')
+    } catch {
+      if (mounted.current) setError('language')
+    } finally {
+      if (mounted.current) setLanguageApplying(false)
+    }
+  }
   const phase = state?.phase ?? 'idle'
   const terminal = state?.phase === 'idle' ? state.terminal : undefined
   const terminalKind = terminal?.kind === 'playback' ? terminal.outcome.kind : terminal?.kind
   const failed = terminalKind === 'failed' || terminalKind === 'undelivered'
-  const phaseText = terminalKind === 'cancelled' ? t('発話を取り消しました。', 'Speech cancelled.')
+  // S4-7(AP-128): 始められない理由・準備中は、本体の発話ドックと同じ判定から導く
+  const start = consecutiveStartView({
+    state, guard: status?.consecutiveGuard, language: uiLanguage, meetingActive: status?.listening === true
+  })
+  // 準備中・始められない理由が出ている間は、前回の発話の失敗色を引きずらない
+  const alertTone = start.preparing ? false : start.notice ? start.notice.pressed : failed
+  const phaseText = start.preparing ? t('準備しています…「聞いています」と出たら話してください', 'Preparing… Start speaking when you see “Listening”.')
+    : start.notice ? start.notice.text
+    : terminalKind === 'cancelled' ? t('発話を取り消しました。', 'Speech cancelled.')
     : failed ? terminal?.kind === 'playback' ? t('音声を送れませんでした。', 'Could not send the audio.') : t('通訳できませんでした。もう一度お話しください。', 'Interpretation failed. Please try speaking again.')
       : phase === 'recording' ? t('聞いています…（もう一度タップで送出）', 'Listening… Tap again to send')
         : phase === 'translating' ? t('翻訳中', 'Translating')
@@ -66,7 +97,11 @@ export function SpeakingAssist(): React.JSX.Element {
               : t('待機中', 'Standby')
   const text = state?.phase === 'recording' ? state.partial : state?.phase === 'translating' ? state.partial || state.source
     : state?.phase === 'speaking' || state?.phase === 'live' ? state.text : ''
-  const languageReady = preferences?.hydration === 'ready' && !preferences.pending && preferences.preferences.otherLanguage !== null
+  const languageReady = preferences?.hydration === 'ready' && !preferences.pending && preferences.preferences.otherLanguage !== null &&
+    !languageApplying && !start.blocked
+  const otherLanguageChoices = preferences?.hydration === 'ready' && start.notice?.action === 'select_other_language'
+    ? preferences.selectableLanguages.filter(id => id !== preferences.preferences.selfLanguage)
+    : null
   const source = preferences ? CORE_LANGUAGE_METADATA[preferences.preferences.selfLanguage] : null
   const target = preferences?.preferences.otherLanguage ? CORE_LANGUAGE_METADATA[preferences.preferences.otherLanguage] : null
 
@@ -81,19 +116,30 @@ export function SpeakingAssist(): React.JSX.Element {
     {source && target ? <p className="speaking-assist-languages" dir="ltr">
       <span lang={source.id} dir={source.direction}>{source.endonym}</span><span aria-hidden="true"> → </span><span lang={target.id} dir={target.direction}>{target.endonym}</span>
     </p> : <p>{t('本体で通訳する言語を選んでください。', 'Choose your interpretation languages in the main window.')}</p>}
-    <p className={`speaking-assist-state${failed ? ' is-error' : ''}`} role={failed ? 'alert' : 'status'}>{state ? phaseText : t('状態を確認しています…', 'Checking status…')}</p>
+    <p className={`speaking-assist-state${alertTone ? ' is-error' : ''}`} role={alertTone ? 'alert' : 'status'}>{state ? phaseText : t('状態を確認しています…', 'Checking status…')}</p>
+    {preferences && otherLanguageChoices && <label className="speaking-assist-language-choice">
+      <span>{t('相手の言語', 'Other language')}</span>
+      <select value={preferences.preferences.otherLanguage !== null && otherLanguageChoices.includes(preferences.preferences.otherLanguage) ? preferences.preferences.otherLanguage : ''}
+        disabled={languageApplying || preferences.pending}
+        onChange={event => void chooseOtherLanguage(event.target.value)}>
+        <option value="">{t('選択してください', 'Choose a language')}</option>
+        {otherLanguageChoices.map(id => <option key={id} value={id} lang={id} dir="auto">{CORE_LANGUAGE_METADATA[id].endonym}</option>)}
+      </select>
+    </label>}
     {text && <p className="speaking-assist-text" dir="auto">{text}</p>}
     {status?.virtualMicLabel === null && <p className="speaking-assist-error">{t('仮想マイクが見つかりません。本体で音声設定を確認してください。', 'Virtual microphone not found. Check audio settings in the main window.')}</p>}
     {error && <p role="alert" className="speaking-assist-error">{error === 'read' ? t('状態を読み込めませんでした。', 'Could not load the current status.')
       : error === 'open' ? t('本体を開けませんでした。もう一度お試しください。', 'Could not open the main window. Please try again.')
         : error === 'close' ? t('ウィンドウを閉じられませんでした。', 'Could not close the window.')
+          : error === 'language' ? t('相手の言語を変更できませんでした。もう一度お試しください。', 'Could not change the other language. Please try again.')
           : t('操作を反映できませんでした。もう一度お試しください。', 'Could not apply your choice. Please try again.')}</p>}
     {error === 'read' && <button type="button" className="secondary" onClick={() => { setError(null); setReadAttempt(value => value + 1) }}>{t('再試行', 'Retry')}</button>}
     <div className="speaking-assist-actions">
       <InterpretButton phase={phase} pttKey="none" pttReady={false} disabled={!state || !languageReady || pending === 'window'}
+        preparing={start.preparing} blockedReason={start.blocked ? start.notice?.text : undefined}
         onAction={action => void act(() => window.speakingAssist!.speakPtt(action))}
         onCancel={() => void act(() => window.speakingAssist!.speakCancel())} />
-      {state && (phase !== 'idle' || pending === 'speech') && phase !== 'live' && <button type="button" className="secondary" onClick={() => void act(() => window.speakingAssist!.speakCancel())}>{t('発話を取り消す', 'Cancel speech')}</button>}
+      {state && (phase !== 'idle' || pending === 'speech' || start.preparing) && phase !== 'live' && <button type="button" className="secondary" onClick={() => void act(() => window.speakingAssist!.speakCancel())}>{t('発話を取り消す', 'Cancel speech')}</button>}
     </div>
     <button type="button" className="secondary speaking-assist-main" disabled={pending !== null} onClick={() => void act(() => window.speakingAssist!.openMain(), 'open')}>{t('本体を開く', 'Open main window')}</button>
   </main>

@@ -30,7 +30,9 @@ export function InterpretButton({
   pttFallbackReady = false,
   onAction,
   onCancel,
-  disabled = false
+  disabled = false,
+  preparing = false,
+  blockedReason
 }: {
   phase: SpeakState['phase']
   pttKey: PttKey
@@ -40,6 +42,13 @@ export function InterpretButton({
   onAction?: (action: 'tap' | 'hold-start' | 'hold-end') => void
   onCancel?: () => void
   disabled?: boolean
+  /**
+   * S4-7: 押下を受け付け、開始を準備中(まだ収録していない)。無効にはしない
+   * (無効化すると長押しの「離す」を取りこぼし、準備中の取消・確定が効かなくなる)
+   */
+  preparing?: boolean
+  /** S4-7(AP-128): 押す前に分かる「始められない理由」。disabled と併せて渡し、title に出す(本文の常時表示は各画面) */
+  blockedReason?: string
 }): React.JSX.Element {
   const { text: t } = useUiLanguage()
   const [elapsedSec, setElapsedSec] = useState(0)
@@ -130,8 +139,10 @@ export function InterpretButton({
         ? t('翻訳中…', 'Translating…')
         : phase === 'speaking'
           ? t('中断', 'Stop')
-          : t('逐次通訳する', 'Interpret')
-  const title = liveBlocked
+          : preparing
+            ? t('準備しています…', 'Preparing…')
+            : t('逐次通訳する', 'Interpret')
+  const title = blockedReason && phase === 'idle' ? blockedReason : liveBlocked
     ? t('同時通訳中は逐次通訳を使えません（同時通訳をOFFにしてください）', 'Consecutive interpretation is unavailable while simultaneous interpretation is on.')
     : phase === 'recording'
       ? t("もう一度押すと翻訳して相手へ送ります（通訳キー: {0}）。押しっぱなしにした場合は離すと送出します", "Press again to translate and send (shortcut: {0}). If holding, release to send.", { 0: badge })
@@ -145,7 +156,8 @@ export function InterpretButton({
       className={`interpret-btn phase-${phase}`}
       disabled={disabled || liveBlocked || phase === 'translating'}
       aria-pressed={phase === 'recording'}
-      aria-label={phase === 'idle' ? `${t('逐次通訳する', 'Interpret')}. ${title}` : undefined}
+      aria-busy={preparing || undefined}
+      aria-label={phase === 'idle' ? `${label}. ${title}` : undefined}
       title={title}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
@@ -162,7 +174,7 @@ export function InterpretButton({
           {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, '0')}
         </span>
       ) : (
-        !liveBlocked && phase === 'idle' && <span className="interpret-btn-badge" dir="auto">{badge}</span>
+        !liveBlocked && phase === 'idle' && !preparing && <span className="interpret-btn-badge" dir="auto">{badge}</span>
       )}
     </button>
   )

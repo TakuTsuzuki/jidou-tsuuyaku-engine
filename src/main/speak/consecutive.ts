@@ -140,7 +140,8 @@ export class ConsecutiveInterpreter {
     const scope = this.deps.admitUtterance('consecutive')
     if (!scope) {
       this.deps.onMessage?.('会議セッションが有効でないため通訳を開始できません')
-      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      // S4-7: 何も録っていない(開始できなかった)。収録後の失敗と区別する
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'not_started' } })
       return null
     }
     this.scope = scope
@@ -241,7 +242,7 @@ export class ConsecutiveInterpreter {
       if (!this.owns(scope)) return
       // enterInterpreterRoute済みのため、開始失敗時も既定入力を実マイクへ必ず復元する(S6-8)
       this.deps.exitRoute()
-      this.deps.setState({ phase: 'idle', terminal: { kind: 'failed' } })
+      this.deps.setState({ phase: 'idle', terminal: { kind: 'not_started' } })
       this.finish(scope)
       throw err
     }
