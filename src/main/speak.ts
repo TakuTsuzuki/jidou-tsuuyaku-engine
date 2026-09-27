@@ -475,8 +475,17 @@ export class SpeakController {
       if (!readiness.ready && this.ownsStart(token) && this.phaseNow() === 'idle') {
         this.setState({ phase: 'idle', terminal: readiness.guard ? { kind: 'not_started', guard: readiness.guard } : { kind: 'not_started' } })
       }
-      if (interrupted) this.reportLateRefusal(gate)
-      return readiness.ready && this.ownsStart(token)
+      if (!interrupted) return readiness.ready && this.ownsStart(token)
+      // S4-7: 準備中に取り消された(長押しを離した・取消・期限切れ)開始でも、ゲートが後から理由つきで断ったら
+      // その理由を出す。取り消しを「理由なし」で終わらせると、診断の遅い拒否(NinjaMic 等)が永遠に見えない。
+      // 新しい開始が始まっていれば出さない(その結果を上書きしない)
+      const late = await gate.catch((): ConsecutiveReadiness => notReady)
+      const terminal = this.state.phase === 'idle' ? this.state.terminal : undefined
+      const replaceable = terminal?.kind === 'cancelled' || (terminal?.kind === 'not_started' && !terminal.guard)
+      if (!late.ready && late.guard && replaceable && (this.startRequest === null || this.ownsStart(token))) {
+        this.setState({ phase: 'idle', terminal: { kind: 'not_started', guard: late.guard } })
+      }
+      return false
     } catch (error) {
       if (this.ownsStart(token)) {
         this.onMessage?.(`通訳の開始準備に失敗: ${(error as Error).message}`)
@@ -489,20 +498,6 @@ export class SpeakController {
     }
   }
 
-  /**
-   * S4-7: 準備中に取り消された(長押しを離した・取消・準備の期限切れ)開始でも、ゲートが後から理由つきで断ったら
-   * その理由を出す。取り消しを「理由なし」で終わらせると、診断の遅い拒否(NinjaMic 等)が永遠に見えない。
-   * 新しい開始が始まっていれば出さない(その結果を上書きしない)
-   */
-  private reportLateRefusal(gate: Promise<ConsecutiveReadiness>): void {
-    void gate.then((late) => {
-      if (late.ready || !late.guard || this.startRequest !== null || this.state.phase !== 'idle') return
-      const terminal = this.state.terminal
-      if (terminal?.kind !== 'cancelled' && !(terminal?.kind === 'not_started' && !terminal.guard)) return
-      this.setState({ phase: 'idle', terminal: { kind: 'not_started', guard: late.guard } })
-    }, () => undefined)
-  }
-
   private async startConsecutiveRecording(token: AbortSignal): Promise<void> {
     let stalled: ReturnType<typeof setTimeout> | null = null
     try {
@@ -512,9 +507,7 @@ export class SpeakController {
       stalled = setTimeout(() => {
         if (!this.ownsStart(token) || !this.recordingPreparing()) return
         this.onMessage?.('逐次通訳の開始が時間内に終わりませんでした。もう一度お試しください')
-        void this.cancelNow(true, 'aborted', 'not_started').catch((error: unknown) => {
-          this.onMessage?.(`通訳の停止処理に失敗: ${(error as Error).message}`)
-        })
+        this.cancel('not_started')
       }, SpeakController.RECORDING_START_DEADLINE_MS)
       await this.consecutive.startRecording()
     } catch (error) {
@@ -1051,7 +1044,8 @@ export class SpeakController {
       : sttClose
   }
 
-  cancel(result: 'cancelled' | 'failed' = 'cancelled'): void {
+  /** result=not_started は S4-7: 収録を始める前に打ち切った(準備の期限切れ) */
+  cancel(result: 'cancelled' | 'failed' | 'not_started' = 'cancelled'): void {
     void this.cancelNow(true, 'aborted', result).catch((error: unknown) => {
       this.onMessage?.(`通訳の停止処理に失敗: ${(error as Error).message}`)
     })
