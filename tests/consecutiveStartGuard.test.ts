@@ -29,7 +29,7 @@ import { IPC } from '@shared/ipc'
 import type { SpeakState } from '@shared/types'
 import type { ConsecutiveReadiness } from '../src/main/speak'
 import { resetAudioSetupMock } from './helpers/audioSetupMock'
-import { resetLlmMock } from './helpers/llmMock'
+import { getLlm, resetLlmMock } from './helpers/llmMock'
 import { resetRealtimeMock } from './helpers/realtimeMock'
 import { resetRouteMock, routeOff, routeOn } from './helpers/routeMock'
 import { resetSettingsMock } from './helpers/settingsMock'
@@ -122,8 +122,8 @@ describe('S4-7 開始ゲートの拒否は理由つきの not_started で返る'
     await vi.waitFor(() => expect(controller.getState()).toMatchObject({ terminal: { kind: 'not_started' } }))
     controller.beforeConsecutiveStart = () => readiness.promise
     controller.onHotkeyTap()
-    // 再押下の準備中は、前回の拒否の上に準備中を重ねる
-    expect(controller.getState()).toMatchObject({ phase: 'idle', preparing: true, terminal: { kind: 'not_started' } })
+    // 新しい押下は前回の結果を置き換える(準備中だけを出す)
+    expect(controller.getState()).toEqual({ phase: 'idle', preparing: true })
     const before = published(send).length
     controller.cancel()
     expect(published(send).slice(before)).toEqual([{ phase: 'idle', terminal: { kind: 'cancelled' } }])
@@ -187,5 +187,65 @@ describe('S4-7 古い拒否表示は理由の前提が変われば消える(状�
     controller.onPointerHoldEnd()
     expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'cancelled' } })
     readiness.resolve({ ready: true })
+  })
+})
+
+describe('S4-7 独立レビューの指摘(2026-09-27): 理由を落とさず、古い結果を今回の結果に見せず、準備を必ず終わらせる', () => {
+  it('長押しを準備中に離して取り消しても、後から届いた拒否理由を出す(遅い診断の理由が永遠に見えない事故を防ぐ)', async () => {
+    const readiness = deferred<ConsecutiveReadiness>()
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = () => readiness.promise
+    controller.onPointerHoldStart()
+    controller.onPointerHoldEnd()
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'cancelled' } })
+    readiness.resolve({ ready: false, guard: { available: false, reason: 'ninjamic_unavailable', action: 'rerun_ninjamic_diagnostics' } })
+    await vi.waitFor(() => expect(controller.getState()).toEqual({
+      phase: 'idle',
+      terminal: { kind: 'not_started', guard: { available: false, reason: 'ninjamic_unavailable', action: 'rerun_ninjamic_diagnostics' } }
+    }))
+    expect(sttSessions).toHaveLength(0)
+  })
+
+  it('取り消した開始の遅い拒否は、その後の新しい押下の結果を上書きしない', async () => {
+    const old = deferred<ConsecutiveReadiness>()
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = () => old.promise
+    controller.onHotkeyTap()
+    controller.cancel()
+    controller.beforeConsecutiveStart = async () => ({ ready: true })
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.phaseNow()).toBe('recording'))
+    old.resolve(SAME_LANGUAGE)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(controller.phaseNow()).toBe('recording')
+  })
+
+  it('新しい押下が別の操作で黙って打ち切られても、前回の拒否理由を再表示しない', async () => {
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = async () => SAME_LANGUAGE
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.getState()).toMatchObject({ terminal: { kind: 'not_started' } }))
+    const pending = deferred<ConsecutiveReadiness>()
+    controller.beforeConsecutiveStart = () => pending.promise
+    controller.onHotkeyTap()
+    // 手入力の発話が開始を引き継ぐ(録音の準備は結果なしで打ち切られる)
+    void controller.commitText('')
+    expect(controller.getState()).toEqual({ phase: 'idle' })
+    pending.resolve({ ready: true })
+  })
+
+  it('ゲートを通った後の準備が終わらなくても、期限で理由つきの開始失敗に閉じ、入力を実マイクへ戻す', async () => {
+    vi.useFakeTimers()
+    getLlm.mockImplementation(() => new Promise(() => undefined))
+    const { controller, onMessage } = makeSpeakController()
+    controller.beforeConsecutiveStart = async () => ({ ready: true })
+    controller.onHotkeyTap()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.getState()).toEqual({ phase: 'idle', preparing: true })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'not_started' } })
+    expect(onMessage).toHaveBeenCalledWith(expect.stringContaining('時間内に終わりませんでした'))
+    expect(routeOff).toHaveBeenCalled()
+    expect(sttSessions).toHaveLength(0)
   })
 })

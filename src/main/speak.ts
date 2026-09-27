@@ -175,6 +175,11 @@ export class SpeakController {
   private utterStartedWallMs: number | null = null
   private utterEndedWallMs: number | null = null
   private static readonly TRANSLATION_START_DEADLINE_MS = 15_000
+  /**
+   * S4-7: 開始ゲートを通った後、収録開始までの上限(経路の切替 5 秒 + 認識 helper の起動 10 秒 + 余裕)。
+   * 超えたら準備中のまま待たせず、理由を特定できない開始失敗として閉じる
+   */
+  private static readonly RECORDING_START_DEADLINE_MS = 20_000
   /** Language V2: optional main-owned readiness gate for consecutive translation only. */
   beforeConsecutiveStart: (() => Promise<ConsecutiveReadiness>) | null = null
   /** Main-owned admission from the active meeting or a standalone local scope. */
@@ -382,6 +387,9 @@ export class SpeakController {
   /** void文脈からの録音開始。失敗をunhandledRejectionにせずユーザーへ通知する(R10) */
   private beginRecording(): void {
     if (this.startRequest?.preparing) return
+    // S4-7: 新しい押下は前回の結果を置き換える。新しい試みが別の操作で黙って打ち切られても、
+    // 古い結果(前回の拒否理由など)を今回の結果として再表示しない
+    if (this.state.phase === 'idle' && this.state.terminal) this.state = { phase: 'idle' }
     const token = this.beginStartRequest('recording')
     void this.startConsecutiveRecording(token)
   }
@@ -444,18 +452,22 @@ export class SpeakController {
     let onAbort: (() => void) | undefined
     const notReady: ConsecutiveReadiness = { ready: false }
     try {
+      const gate = this.beforeConsecutiveStart()
+      /** 取消・期限切れがゲートの答えより先に結果を決めた(ゲートの答えは後から届く) */
+      let interrupted = false
       const readiness = await Promise.race([
-        this.beforeConsecutiveStart(),
+        gate,
         new Promise<ConsecutiveReadiness>((resolve) => {
-          onAbort = () => resolve(notReady)
+          onAbort = () => { interrupted = true; resolve(notReady) }
           token.addEventListener('abort', onAbort, { once: true })
-          if (token.aborted) resolve(notReady)
+          if (token.aborted) { interrupted = true; resolve(notReady) }
         }),
         new Promise<ConsecutiveReadiness>((resolve) => {
           timeout = setTimeout(() => {
             if (this.ownsStart(token)) {
               this.onMessage?.('通訳の開始準備がタイムアウトしました。接続・残高・音声経路を確認して再試行してください')
             }
+            interrupted = true
             resolve(notReady)
           }, SpeakController.TRANSLATION_START_DEADLINE_MS)
         })
@@ -463,6 +475,7 @@ export class SpeakController {
       if (!readiness.ready && this.ownsStart(token) && this.phaseNow() === 'idle') {
         this.setState({ phase: 'idle', terminal: readiness.guard ? { kind: 'not_started', guard: readiness.guard } : { kind: 'not_started' } })
       }
+      if (interrupted) this.reportLateRefusal(gate)
       return readiness.ready && this.ownsStart(token)
     } catch (error) {
       if (this.ownsStart(token)) {
@@ -476,11 +489,33 @@ export class SpeakController {
     }
   }
 
+  /**
+   * S4-7: 準備中に取り消された(長押しを離した・取消・準備の期限切れ)開始でも、ゲートが後から理由つきで断ったら
+   * その理由を出す。取り消しを「理由なし」で終わらせると、診断の遅い拒否(NinjaMic 等)が永遠に見えない。
+   * 新しい開始が始まっていれば出さない(その結果を上書きしない)
+   */
+  private reportLateRefusal(gate: Promise<ConsecutiveReadiness>): void {
+    void gate.then((late) => {
+      if (late.ready || !late.guard || this.startRequest !== null || this.state.phase !== 'idle') return
+      const terminal = this.state.terminal
+      if (terminal?.kind !== 'cancelled' && !(terminal?.kind === 'not_started' && !terminal.guard)) return
+      this.setState({ phase: 'idle', terminal: { kind: 'not_started', guard: late.guard } })
+    }, () => undefined)
+  }
+
   private async startConsecutiveRecording(token: AbortSignal): Promise<void> {
+    let stalled: ReturnType<typeof setTimeout> | null = null
     try {
       if (!(await this.prepareConsecutiveStart(token)) || !this.ownsStart(token) || this.phaseNow() !== 'idle') return
       this.utterStartedWallMs = Date.now()
       this.utterEndedWallMs = null
+      stalled = setTimeout(() => {
+        if (!this.ownsStart(token) || !this.recordingPreparing()) return
+        this.onMessage?.('逐次通訳の開始が時間内に終わりませんでした。もう一度お試しください')
+        void this.cancelNow(true, 'aborted', 'not_started').catch((error: unknown) => {
+          this.onMessage?.(`通訳の停止処理に失敗: ${(error as Error).message}`)
+        })
+      }, SpeakController.RECORDING_START_DEADLINE_MS)
       await this.consecutive.startRecording()
     } catch (error) {
       if (this.ownsStart(token)) {
@@ -488,6 +523,7 @@ export class SpeakController {
         this.setState({ phase: 'idle', terminal: { kind: 'not_started' } })
       }
     } finally {
+      if (stalled) clearTimeout(stalled)
       this.finishStartPreparation(token)
     }
   }
@@ -972,7 +1008,11 @@ export class SpeakController {
     return publication?.outcome ?? null
   }
 
-  private cancelNow(closeLiveRecording = true, end: DeliveryEnd = 'aborted', result: 'cancelled' | 'failed' = end === 'stalled' ? 'failed' : 'cancelled'): Promise<void> {
+  private cancelNow(
+    closeLiveRecording = true,
+    end: DeliveryEnd = 'aborted',
+    result: 'cancelled' | 'failed' | 'not_started' = end === 'stalled' ? 'failed' : 'cancelled'
+  ): Promise<void> {
     const active = this.state.phase !== 'idle' || this.startRequest?.preparing === true
     // 公開は末尾の setState が 1 回で行う(ここで preparing の解除だけを先に出すと古い結果が一瞬見える)
     this.abortStartRequest()
