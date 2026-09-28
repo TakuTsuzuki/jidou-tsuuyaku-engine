@@ -228,8 +228,23 @@ const isCaptureReader = (value: unknown): value is CaptureReader => {
     typeof row.output === 'boolean' && Array.isArray(row.inputs) && row.inputs.every((uid) => typeof uid === 'string')
 }
 
+/**
+ * 入力 IO 中の全プロセス(観測だけ。判定は呼び出し側の純関数)。S6-14 v3 の通訳経路と S75-3 の通話の始まりが使う。
+ * `null` = 観測できない(macOS 14 未満・旧 helper・helper 失敗)。
+ */
+export async function captureReaders(options: AudioSetupHelperOptions = {}): Promise<CaptureReader[] | null> {
+  try {
+    const { stdout } = await run(options.helperBin ?? HELPER, ['capture-readers'])
+    const parsed = JSON.parse(stdout) as { ok?: unknown; readers?: unknown }
+    if (parsed.ok !== true || !Array.isArray(parsed.readers) || !parsed.readers.every(isCaptureReader)) return null
+    return parsed.readers
+  } catch {
+    return null
+  }
+}
+
 /** 自分(main)と全子孫(helper・renderer・中継プロセス越しの孫)の PID。取れなければ main だけ */
-async function ownProcessTree(): Promise<number[]> {
+export async function ownProcessTree(): Promise<number[]> {
   try {
     const { stdout } = await run('/bin/ps', ['-Ao', 'pid=,ppid='], { timeout: 2_000 })
     const table = stdout.split('\n').map((line) => line.trim().split(/\s+/u).map(Number))
@@ -252,12 +267,11 @@ export async function interpreterPathVerdict(options: AudioSetupHelperOptions = 
     const st = await audioStatus(options)
     const vmic = findVirtualMic(st)
     if (!vmic) return null
-    const { stdout } = await run(options.helperBin ?? HELPER, ['capture-readers'])
-    const parsed = JSON.parse(stdout) as { ok?: unknown; readers?: unknown }
-    if (parsed.ok !== true || !Array.isArray(parsed.readers) || !parsed.readers.every(isCaptureReader)) return null
+    const readers = await captureReaders(options)
+    if (!readers) return null
     const devices = new Map(st.devices.map((device) => [device.uid, device]))
     return judgeInterpreterPath({
-      readers: parsed.readers,
+      readers,
       ninjaUID: vmic.uid,
       selfPids: await ownProcessTree(),
       isPhysicalInput: (uid) => {

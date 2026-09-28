@@ -55,7 +55,9 @@ import { saveMinutesToFolder } from '../minutesFile'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
 import { createCalendarHelperRunner, listCalendars, listOverlappingEvents, requestCalendarAccess, requestContactsAccess } from '../calendarSync'
-import { MeetingStartPrompt } from '../meetingStartPrompt'
+import { currentMeetingEvent, MEETING_PROMPT_LEAD_MS, MeetingStartPrompt } from '../meetingStartPrompt'
+import { calendarPromptText, callPromptText, createMinutesQuestionSlot, MeetingCallPrompt } from '../meetingCallPrompt'
+import type { CaptureReader } from '@shared/interpreterPath'
 import { CALENDAR_TITLE } from '@shared/calendarEntry'
 import {
   confirmMinutes,
@@ -148,6 +150,8 @@ export interface UiIpcHandlerPorts {
   speakLive: (on: unknown) => Promise<void>
   runAudioSetup: () => Promise<SetupSummary>
   runSetupDiagnostics: () => Promise<LoopbackResult>
+  /** S75-3: 入力 IO 中の全プロセスと自分のプロセス木。null=観測不能 */
+  observeCall: () => Promise<{ readers: CaptureReader[]; selfPids: number[] } | null>
 }
 
 let recoverPurchaseSingleFlight: UiIpcRegistryDeps['recoverPurchaseSingleFlight']
@@ -172,6 +176,7 @@ const meetingActivityState = (): MeetingActivityState | null =>
   activityStartedAtMs === null ? null : { startedAtMs: activityStartedAtMs }
 let meetingShortcut: MeetingShortcutToggle | null = null
 let meetingStartPrompt: MeetingStartPrompt | null = null
+let meetingCallPrompt: MeetingCallPrompt | null = null
 let shortcuts: ShortcutController | null = null
 let currentScreenShareProtection = true
 
@@ -704,7 +709,8 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     resetThread,
     speakLive,
     runAudioSetup,
-    runSetupDiagnostics
+    runSetupDiagnostics,
+    observeCall
   } = handlers
   const minutesConfirmDeps = (): MinutesConfirmDeps => {
     const settings = loadSettings({ deferOpenAiCredential: true })
@@ -762,35 +768,51 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   meetingShortcut = new MeetingShortcutToggle(
     () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(), startListening, stopListening
   )
-  // S75: 予定の開始時に「議事録を取りますか?」。連携 ON のときだけ。押したら会議(議事録)を始める
+  // S75: 会議の始まりに「会議が始まっていませんか? 議事録を取りますか?」。予定の開始時(連携 ON)と、通話の始まり(S75-3)の 2 つの合図。
+  // 押したら会議(議事録)を始める。通知は 1 枠で、新しい問いは前の問いを置き換える(S75-5)
   meetingStartPrompt?.stop()
-  let meetingNotification: Notification | null = null
+  meetingCallPrompt?.stop()
+  const meetingInProgress = (): boolean => listen.getStatus().listening || meetingRuntime.hasPendingCleanup()
+  const askInSlot = createMinutesQuestionSlot(({ title, body }) => {
+    if (!Notification.isSupported()) return null
+    const language = currentUiLanguage()
+    return new Notification({
+      title,
+      body,
+      actions: [{ type: 'button', text: uiText(language, '議事録を取る', 'Take minutes') }],
+      closeButtonText: uiText(language, '今はしない', 'Not now')
+    })
+  })
+  const askToTakeMinutes = (text: { title: string; body: string }, accept: () => void): void => askInSlot(text, () => {
+    if (cockpit && !cockpit.isDestroyed()) { cockpit.show(); cockpit.focus() }
+    accept()
+  })
   meetingStartPrompt = new MeetingStartPrompt({
     enabled: () => loadSettings({ deferOpenAiCredential: true }).calendarSync,
-    listening: () => listen.getStatus().listening || meetingRuntime.hasPendingCleanup(),
+    listening: meetingInProgress,
     listEvents: window => listOverlappingEvents(createCalendarHelperRunner(), window),
     ownCalendarTitles: () => [CALENDAR_TITLE],
     now: () => Date.now(),
     startMinutes: () => startListening(),
-    ask: (event, accept) => {
-      if (!Notification.isSupported()) return
-      const language = currentUiLanguage()
-      const acceptAndShow = (): void => {
-        if (cockpit && !cockpit.isDestroyed()) { cockpit.show(); cockpit.focus() }
-        accept()
-      }
-      meetingNotification = new Notification({
-        title: uiText(language, '予定の時間です: {title}', 'Your event is starting: {title}', { title: event.title }),
-        body: uiText(language, '議事録を取りますか?', 'Take minutes for this meeting?'),
-        actions: [{ type: 'button', text: uiText(language, '議事録を取る', 'Take minutes') }],
-        closeButtonText: uiText(language, '今はしない', 'Not now')
-      })
-      meetingNotification.on('action', acceptAndShow)
-      meetingNotification.on('click', acceptAndShow)
-      meetingNotification.show()
-    }
+    ask: (event, accept) => askToTakeMinutes(calendarPromptText(currentUiLanguage(), event.title), accept)
   })
   meetingStartPrompt.start()
+  meetingCallPrompt = new MeetingCallPrompt({
+    enabled: () => loadSettings({ deferOpenAiCredential: true }).meetingCallPrompt,
+    listening: meetingInProgress,
+    observe: observeCall,
+    currentEvent: async () => {
+      if (!loadSettings({ deferOpenAiCredential: true }).calendarSync) return null
+      const now = Date.now()
+      // overlapping は時間帯に重なる予定を返すので、進行中の予定も入る
+      const events = await listOverlappingEvents(createCalendarHelperRunner(), { startMs: now, endMs: now + MEETING_PROMPT_LEAD_MS })
+      return currentMeetingEvent(events, now, [CALENDAR_TITLE])?.title ?? null
+    },
+    now: () => Date.now(),
+    startMinutes: () => startListening(),
+    ask: (call, accept) => askToTakeMinutes(callPromptText(currentUiLanguage(), call), accept)
+  })
+  meetingCallPrompt.start()
   // AP-94: 停止のcleanupが保留中(hasPendingCleanup)の「再開/開始」は meeting-cleanup-pending で
   // 拒否されるだけだった。ショートカット(MeetingShortcutToggle)と同じく停止の再試行へ振る。
   ipcMain.handle(IPC.R2M.LISTEN_START, () =>

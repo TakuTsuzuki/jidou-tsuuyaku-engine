@@ -981,8 +981,6 @@
   "Writing to Calendar…": "Gravando no Calendário…",
   "Kept the detailed minutes in your calendar event.": "A ata detalhada foi mantida no evento do calendário.",
   "access is not allowed": "o acesso não é permitido",
-  "Your event is starting: {title}": "Seu evento está começando: {title}",
-  "Take minutes for this meeting?": "Fazer a ata desta reunião?",
   "Take minutes": "Fazer ata",
   "Could not create the minutes.": "Não foi possível criar a ata.",
   "No meeting was found for the minutes.": "Nenhuma reunião encontrada para a ata.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "A interpretação não pode começar porque as configurações de idioma não puderam ser lidas.",
   "Could not start consecutive interpretation. Please try again.": "Não foi possível iniciar a interpretação consecutiva. Tente novamente.",
   "Preparing… Start speaking when you see “Listening”.": "Preparando… Comece a falar quando aparecer “Ouvindo”.",
-  "Could not change the other language. Please try again.": "Não foi possível alterar o outro idioma. Tente novamente."
+  "Could not change the other language. Please try again.": "Não foi possível alterar o outro idioma. Tente novamente.",
+  "Ask to take minutes when a meeting starts": "Perguntar se deve fazer a ata quando uma reunião começar",
+  "Has a meeting started?": "Uma reunião começou?",
+  "It’s time for “{title}”. Take minutes?": "É hora de “{title}”. Fazer a ata?",
+  "A call started in {app} during “{title}”. Take minutes?": "Uma chamada começou no {app} durante “{title}”. Fazer a ata?",
+  "A call started during “{title}”. Take minutes?": "Uma chamada começou durante “{title}”. Fazer a ata?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} está usando o microfone e o alto-falante. Fazer a ata?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "Um app está usando o microfone e o alto-falante ao mesmo tempo. Fazer a ata?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Quando um app usa o microfone e o alto-falante ao mesmo tempo por 10 segundos (Zoom, Teams, Meet no navegador etc.), uma notificação pergunta a você. O app não escuta o áudio. Ditado de apps como o Aqua Voice não conta. Com a sincronização da agenda ativada, também pergunta quando um evento começa."
 }

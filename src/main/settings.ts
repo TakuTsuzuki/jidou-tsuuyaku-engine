@@ -161,6 +161,7 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
       ...migrated,
       showMeetingIndicator: typeof migrated.showMeetingIndicator === 'boolean'
         ? migrated.showMeetingIndicator : DEFAULT_SETTINGS.showMeetingIndicator,
+      meetingCallPrompt: typeof migrated.meetingCallPrompt === 'boolean' ? migrated.meetingCallPrompt : DEFAULT_SETTINGS.meetingCallPrompt,
       transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
       // S73-6(v3): 旧既定(OFF)がそのまま保存されていただけの設定は、利用者が選ぶまで新しい既定(ON)に従う
       ...(migrated.calendarSyncDecided === true ? {} : { calendarSync: DEFAULT_SETTINGS.calendarSync, calendarSyncDecided: false }),
@@ -264,7 +265,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'hotkeySetup', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'calendarSync', 'calendarSyncDecided', 'calendarTargetId', 'appCalendarId', 'showMeetingIndicator', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
+    'screenShareProtection', 'calendarSync', 'calendarSyncDecided', 'calendarTargetId', 'appCalendarId', 'showMeetingIndicator', 'meetingCallPrompt', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
     'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
@@ -278,6 +279,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if ('calendarTargetId' in input && input.calendarTargetId !== null && !boundedString(input.calendarTargetId, 4_096)) return null
   if ('appCalendarId' in input && input.appCalendarId !== null && !boundedString(input.appCalendarId, 4_096)) return null
   if ('showMeetingIndicator' in input && typeof input.showMeetingIndicator !== 'boolean') return null
+  if ('meetingCallPrompt' in input && typeof input.meetingCallPrompt !== 'boolean') return null
   if ('confirmBeforeBoost' in input && typeof input.confirmBeforeBoost !== 'boolean') return null
   if ('uiLanguage' in input && !isUiLanguagePreference(input.uiLanguage)) return null
   if ('transcriptDisplay' in input) {

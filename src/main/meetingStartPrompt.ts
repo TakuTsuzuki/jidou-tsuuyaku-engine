@@ -16,23 +16,39 @@ export function promptKey(event: OverlappingCalendarEvent): string {
   return `${event.eventId ?? event.title}@${event.startMs}`
 }
 
+/** 会議らしい予定: 終日でない・アプリ自身のカレンダーでない・自分が辞退していない・自分以外の出席者か会議 URL がある */
+function isMeetingLike(event: OverlappingCalendarEvent, ownCalendarTitles: readonly string[]): boolean {
+  if (event.allDay || ownCalendarTitles.includes(event.calendar)) return false
+  const attendees = event.attendees ?? []
+  if (attendees.some((attendee) => attendee.isCurrentUser && attendee.declined)) return false
+  const hasOthers = attendees.some((attendee) => !attendee.isCurrentUser && !attendee.declined)
+  return hasOthers || MEETING_URL.test(`${event.title}\n${event.notes ?? ''}`)
+}
+
+/** 複数あれば開始が今に最も近いもの */
+const nearestStart = (events: OverlappingCalendarEvent[], nowMs: number): OverlappingCalendarEvent | null =>
+  events.sort((a, b) => Math.abs(a.startMs - nowMs) - Math.abs(b.startMs - nowMs))[0] ?? null
+
 export function dueMeetingEvent(
   events: readonly OverlappingCalendarEvent[],
   nowMs: number,
   asked: ReadonlySet<string>,
   ownCalendarTitles: readonly string[]
 ): OverlappingCalendarEvent | null {
-  const candidates = events.filter((event) => {
-    if (event.allDay || asked.has(promptKey(event))) return false
-    if (event.startMs > nowMs + MEETING_PROMPT_LEAD_MS || event.startMs < nowMs - MEETING_PROMPT_GRACE_MS || event.endMs <= nowMs) return false
-    if (ownCalendarTitles.includes(event.calendar)) return false
-    const attendees = event.attendees ?? []
-    if (attendees.some((attendee) => attendee.isCurrentUser && attendee.declined)) return false
-    const hasOthers = attendees.some((attendee) => !attendee.isCurrentUser && !attendee.declined)
-    return hasOthers || MEETING_URL.test(`${event.title}\n${event.notes ?? ''}`)
-  })
-  // 複数が同時に始まるなら、開始が今に最も近いもの
-  return candidates.sort((a, b) => Math.abs(a.startMs - nowMs) - Math.abs(b.startMs - nowMs))[0] ?? null
+  return nearestStart(events.filter((event) =>
+    !asked.has(promptKey(event)) &&
+    event.startMs <= nowMs + MEETING_PROMPT_LEAD_MS && event.startMs >= nowMs - MEETING_PROMPT_GRACE_MS && event.endMs > nowMs &&
+    isMeetingLike(event, ownCalendarTitles)), nowMs)
+}
+
+/** S75-3: 通話の問いに添える今の予定。会議らしい予定のうち開始 1 分前〜終了の時間帯にあるもの */
+export function currentMeetingEvent(
+  events: readonly OverlappingCalendarEvent[],
+  nowMs: number,
+  ownCalendarTitles: readonly string[]
+): OverlappingCalendarEvent | null {
+  return nearestStart(events.filter((event) =>
+    event.startMs <= nowMs + MEETING_PROMPT_LEAD_MS && event.endMs > nowMs && isMeetingLike(event, ownCalendarTitles)), nowMs)
 }
 
 export interface MeetingStartPromptPorts {

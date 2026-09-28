@@ -981,8 +981,6 @@
   "Writing to Calendar…": "캘린더에 기록하는 중…",
   "Kept the detailed minutes in your calendar event.": "상세 회의록을 캘린더 일정에 남겼습니다.",
   "access is not allowed": "접근이 허용되지 않았습니다",
-  "Your event is starting: {title}": "일정이 시작됩니다: {title}",
-  "Take minutes for this meeting?": "이 회의의 회의록을 작성할까요?",
   "Take minutes": "회의록 작성",
   "Could not create the minutes.": "회의록을 만들 수 없습니다.",
   "No meeting was found for the minutes.": "회의록을 만들 회의를 찾을 수 없습니다.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "언어 설정을 읽을 수 없어 통역을 시작할 수 없습니다.",
   "Could not start consecutive interpretation. Please try again.": "순차 통역을 시작하지 못했습니다. 다시 시도해 주세요.",
   "Preparing… Start speaking when you see “Listening”.": "준비하는 중… “듣고 있습니다”가 표시되면 말씀하세요.",
-  "Could not change the other language. Please try again.": "상대방 언어를 변경하지 못했습니다. 다시 시도해 주세요."
+  "Could not change the other language. Please try again.": "상대방 언어를 변경하지 못했습니다. 다시 시도해 주세요.",
+  "Ask to take minutes when a meeting starts": "회의가 시작되면 회의록 작성 여부 묻기",
+  "Has a meeting started?": "회의가 시작되지 않았나요?",
+  "It’s time for “{title}”. Take minutes?": "일정 “{title}” 시간입니다. 회의록을 작성할까요?",
+  "A call started in {app} during “{title}”. Take minutes?": "“{title}” 시간에 {app}에서 통화가 시작되었습니다. 회의록을 작성할까요?",
+  "A call started during “{title}”. Take minutes?": "“{title}” 시간에 통화가 시작되었습니다. 회의록을 작성할까요?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app}에서 마이크와 스피커를 사용하고 있습니다. 회의록을 작성할까요?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "마이크와 스피커를 동시에 사용하는 앱이 있습니다. 회의록을 작성할까요?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "앱이 마이크와 스피커를 동시에 10초 동안 사용하면(Zoom, Teams, 브라우저의 Meet 등) 알림으로 묻습니다. 음성 내용은 듣지 않습니다. Aqua Voice 같은 음성 입력은 포함하지 않습니다. 캘린더 연동이 켜져 있으면 일정 시작 시에도 묻습니다."
 }

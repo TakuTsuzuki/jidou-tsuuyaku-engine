@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { dueMeetingEvent, MeetingStartPrompt, promptKey } from '../src/main/meetingStartPrompt'
+import { currentMeetingEvent, dueMeetingEvent, MeetingStartPrompt, promptKey } from '../src/main/meetingStartPrompt'
 import type { OverlappingCalendarEvent } from '../src/main/calendarSync'
 
 const NOW = Date.UTC(2026, 8, 23, 8)
@@ -62,5 +62,19 @@ describe('S75 予定の開始時に「議事録を取りますか?」', () => {
   it('予定の取得に失敗しても例外を外へ出さない(会議を妨げない)', async () => {
     const prompt = new MeetingStartPrompt({ enabled: () => true, listening: () => false, listEvents: async () => { throw new Error('access_denied') }, ownCalendarTitles: () => [], ask: vi.fn(), startMinutes: vi.fn(), now: () => NOW })
     await expect(prompt.tick()).resolves.toBeUndefined()
+  })
+})
+
+describe('S75-3 通話の問いに添える「今の予定」', () => {
+  it('会議らしい予定のうち、開始 1 分前〜終了までの時間帯にあるものを返す(開始が今に最も近いもの)', () => {
+    const now = (events: OverlappingCalendarEvent[]) => currentMeetingEvent(events, NOW, ['自動通訳くん'])?.eventId
+    expect(now([ev('running', -25)])).toBe('running')
+    expect(now([ev('soon', 1)])).toBe('soon')
+    expect(now([ev('later', 2)])).toBeUndefined()
+    expect(now([ev('ended', -30)])).toBeUndefined()
+    expect(now([ev('allday', -60, { allDay: true })])).toBeUndefined()
+    expect(now([ev('mine', -5, { calendar: '自動通訳くん' })])).toBeUndefined()
+    expect(now([ev('solo', -5, { attendees: [] })])).toBeUndefined()
+    expect(now([ev('long', -25), ev('next', 0)])).toBe('next')
   })
 })

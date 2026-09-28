@@ -211,6 +211,11 @@ export interface UserSettings {
   appCalendarId: string | null
   /** S60-6: show a reminder in the screen corner while meeting capture is active. */
   showMeetingIndicator: boolean
+  /**
+   * S75-3: 通話(マイク入力と音声出力を同時に使うアプリ)が 10 秒続いたら「会議が始まっていませんか?」と聞く。**既定 ON**
+   * (owner 2026-09-28: 誤検知がひどすぎなければよい。うるさければ利用者が外す)。
+   */
+  meetingCallPrompt: boolean
   /** 初回はtrue。明示的に省略した利用者だけ、次回からBoostを直接切り替える。 */
   confirmBeforeBoost: boolean
   /** UI copy only. It never changes STT, translation or meeting language selection. */
@@ -233,6 +238,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   calendarTargetId: null,
   appCalendarId: null,
   showMeetingIndicator: true,
+  meetingCallPrompt: true,
   confirmBeforeBoost: true,
   uiLanguage: 'system',
   transcriptDisplay: DEFAULT_TRANSCRIPT_DISPLAY,
@@ -258,6 +264,7 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   calendarTargetId: true,
   appCalendarId: true,
   showMeetingIndicator: true,
+  meetingCallPrompt: true,
   confirmBeforeBoost: true,
   uiLanguage: true,
   transcriptDisplay: true,

@@ -981,8 +981,6 @@
   "Writing to Calendar…": "Wird in den Kalender geschrieben…",
   "Kept the detailed minutes in your calendar event.": "Das ausführliche Protokoll wurde im Kalendertermin gespeichert.",
   "access is not allowed": "der Zugriff ist nicht erlaubt",
-  "Your event is starting: {title}": "Ihr Termin beginnt: {title}",
-  "Take minutes for this meeting?": "Protokoll für diese Besprechung führen?",
   "Take minutes": "Protokoll führen",
   "Could not create the minutes.": "Das Protokoll konnte nicht erstellt werden.",
   "No meeting was found for the minutes.": "Keine Besprechung für das Protokoll gefunden.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "Die Verdolmetschung kann nicht starten, weil die Spracheinstellungen nicht gelesen werden konnten.",
   "Could not start consecutive interpretation. Please try again.": "Die konsekutive Verdolmetschung konnte nicht gestartet werden. Versuche es erneut.",
   "Preparing… Start speaking when you see “Listening”.": "Wird vorbereitet… Sprich erst, wenn „Hört zu“ angezeigt wird.",
-  "Could not change the other language. Please try again.": "Die andere Sprache konnte nicht geändert werden. Versuche es erneut."
+  "Could not change the other language. Please try again.": "Die andere Sprache konnte nicht geändert werden. Versuche es erneut.",
+  "Ask to take minutes when a meeting starts": "Beim Start einer Besprechung fragen, ob protokolliert werden soll",
+  "Has a meeting started?": "Hat eine Besprechung begonnen?",
+  "It’s time for “{title}”. Take minutes?": "Es ist Zeit für „{title}“. Protokoll führen?",
+  "A call started in {app} during “{title}”. Take minutes?": "Während „{title}“ hat in {app} ein Anruf begonnen. Protokoll führen?",
+  "A call started during “{title}”. Take minutes?": "Während „{title}“ hat ein Anruf begonnen. Protokoll führen?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} verwendet Mikrofon und Lautsprecher. Protokoll führen?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "Eine App verwendet Mikrofon und Lautsprecher gleichzeitig. Protokoll führen?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Wenn eine App 10 Sekunden lang gleichzeitig Mikrofon und Lautsprecher verwendet (Zoom, Teams, Meet im Browser usw.), fragt eine Mitteilung nach. Die App hört den Ton nicht mit. Diktier-Apps wie Aqua Voice zählen nicht. Bei aktivierter Kalendersynchronisierung wird auch zu Beginn eines Termins gefragt."
 }

@@ -981,8 +981,6 @@
   "Writing to Calendar…": "Menulis ke Kalender…",
   "Kept the detailed minutes in your calendar event.": "Notulen terperinci disimpan di acara kalender.",
   "access is not allowed": "akses tidak diizinkan",
-  "Your event is starting: {title}": "Acara Anda dimulai: {title}",
-  "Take minutes for this meeting?": "Buat notulen untuk rapat ini?",
   "Take minutes": "Buat notulen",
   "Could not create the minutes.": "Tidak dapat membuat notulen.",
   "No meeting was found for the minutes.": "Rapat untuk notulen tidak ditemukan.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "Interpretasi tidak dapat dimulai karena pengaturan bahasa tidak dapat dibaca.",
   "Could not start consecutive interpretation. Please try again.": "Interpretasi konsekutif tidak dapat dimulai. Coba lagi.",
   "Preparing… Start speaking when you see “Listening”.": "Menyiapkan… Mulailah berbicara setelah muncul “Mendengarkan”.",
-  "Could not change the other language. Please try again.": "Bahasa lain tidak dapat diubah. Coba lagi."
+  "Could not change the other language. Please try again.": "Bahasa lain tidak dapat diubah. Coba lagi.",
+  "Ask to take minutes when a meeting starts": "Tanyakan untuk mencatat notula saat rapat dimulai",
+  "Has a meeting started?": "Apakah rapat sudah dimulai?",
+  "It’s time for “{title}”. Take minutes?": "Sudah waktunya “{title}”. Catat notula?",
+  "A call started in {app} during “{title}”. Take minutes?": "Panggilan dimulai di {app} selama “{title}”. Catat notula?",
+  "A call started during “{title}”. Take minutes?": "Panggilan dimulai selama “{title}”. Catat notula?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} sedang memakai mikrofon dan speaker. Catat notula?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "Ada aplikasi yang memakai mikrofon dan speaker bersamaan. Catat notula?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Saat aplikasi memakai mikrofon dan speaker bersamaan selama 10 detik (Zoom, Teams, Meet di browser, dll.), notifikasi akan menanyakan Anda. Aplikasi ini tidak mendengarkan audionya. Dikte seperti Aqua Voice tidak dihitung. Jika sinkronisasi kalender aktif, juga bertanya saat acara dimulai."
 }

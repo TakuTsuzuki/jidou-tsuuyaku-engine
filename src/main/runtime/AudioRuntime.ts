@@ -28,6 +28,7 @@ import {
   createMicFeed,
   ensureAudioDrivers,
   getMtLane,
+  callObservation,
   removeLegacyAudioAggregate,
   startSystemTapSession
 } from '../helperProcesses'
@@ -1194,5 +1195,7 @@ export const ipcPorts = {
   resetThread,
   speakLive,
   runAudioSetup,
-  runSetupDiagnostics
+  runSetupDiagnostics,
+  // S75-3: 通話の始まりの観測(読むだけ。既定入出力に触れない)
+  observeCall: () => callObservation()
 }

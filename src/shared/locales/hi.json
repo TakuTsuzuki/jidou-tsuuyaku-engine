@@ -981,8 +981,6 @@
   "Writing to Calendar…": "कैलेंडर में लिखा जा रहा है…",
   "Kept the detailed minutes in your calendar event.": "विस्तृत कार्यवृत्त कैलेंडर इवेंट में रखा गया।",
   "access is not allowed": "पहुँच की अनुमति नहीं है",
-  "Your event is starting: {title}": "आपका इवेंट शुरू हो रहा है: {title}",
-  "Take minutes for this meeting?": "क्या इस बैठक का कार्यवृत्त लें?",
   "Take minutes": "कार्यवृत्त लें",
   "Could not create the minutes.": "मीटिंग नोट्स नहीं बन सके।",
   "No meeting was found for the minutes.": "नोट्स के लिए मीटिंग नहीं मिली।",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "भाषा सेटिंग्स पढ़ी नहीं जा सकीं, इसलिए व्याख्या शुरू नहीं हो सकती।",
   "Could not start consecutive interpretation. Please try again.": "क्रमिक व्याख्या शुरू नहीं हो सकी। फिर से कोशिश करें।",
   "Preparing… Start speaking when you see “Listening”.": "तैयारी हो रही है… “सुन रहा है” दिखने पर बोलना शुरू करें।",
-  "Could not change the other language. Please try again.": "दूसरी भाषा बदली नहीं जा सकी। फिर से कोशिश करें।"
+  "Could not change the other language. Please try again.": "दूसरी भाषा बदली नहीं जा सकी। फिर से कोशिश करें।",
+  "Ask to take minutes when a meeting starts": "मीटिंग शुरू होने पर मिनट्स लेने के बारे में पूछें",
+  "Has a meeting started?": "क्या मीटिंग शुरू हो गई है?",
+  "It’s time for “{title}”. Take minutes?": "“{title}” का समय हो गया है। मिनट्स लें?",
+  "A call started in {app} during “{title}”. Take minutes?": "“{title}” के दौरान {app} में कॉल शुरू हुई। मिनट्स लें?",
+  "A call started during “{title}”. Take minutes?": "“{title}” के दौरान कॉल शुरू हुई। मिनट्स लें?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} माइक्रोफ़ोन और स्पीकर का उपयोग कर रहा है। मिनट्स लें?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "कोई ऐप एक साथ माइक्रोफ़ोन और स्पीकर का उपयोग कर रहा है। मिनट्स लें?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "जब कोई ऐप 10 सेकंड तक एक साथ माइक्रोफ़ोन और स्पीकर का उपयोग करता है (Zoom, Teams, ब्राउज़र में Meet आदि), तो एक सूचना आपसे पूछती है। यह ऐप ऑडियो नहीं सुनता। Aqua Voice जैसे वॉइस इनपुट नहीं गिने जाते। कैलेंडर सिंक चालू होने पर इवेंट शुरू होने पर भी पूछता है।"
 }

@@ -981,8 +981,6 @@
   "Writing to Calendar…": "Đang ghi vào Lịch…",
   "Kept the detailed minutes in your calendar event.": "Đã lưu biên bản chi tiết vào sự kiện lịch.",
   "access is not allowed": "không được phép truy cập",
-  "Your event is starting: {title}": "Sự kiện của bạn đang bắt đầu: {title}",
-  "Take minutes for this meeting?": "Ghi biên bản cho cuộc họp này?",
   "Take minutes": "Ghi biên bản",
   "Could not create the minutes.": "Không thể tạo biên bản.",
   "No meeting was found for the minutes.": "Không tìm thấy cuộc họp để tạo biên bản.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "Không thể bắt đầu phiên dịch vì không đọc được cài đặt ngôn ngữ.",
   "Could not start consecutive interpretation. Please try again.": "Không thể bắt đầu phiên dịch nối tiếp. Vui lòng thử lại.",
   "Preparing… Start speaking when you see “Listening”.": "Đang chuẩn bị… Hãy bắt đầu nói khi thấy “Đang nghe”.",
-  "Could not change the other language. Please try again.": "Không thể đổi ngôn ngữ người đối thoại. Vui lòng thử lại."
+  "Could not change the other language. Please try again.": "Không thể đổi ngôn ngữ người đối thoại. Vui lòng thử lại.",
+  "Ask to take minutes when a meeting starts": "Hỏi có ghi biên bản khi cuộc họp bắt đầu không",
+  "Has a meeting started?": "Cuộc họp đã bắt đầu chưa?",
+  "It’s time for “{title}”. Take minutes?": "Đã đến giờ “{title}”. Ghi biên bản?",
+  "A call started in {app} during “{title}”. Take minutes?": "Một cuộc gọi đã bắt đầu trong {app} trong “{title}”. Ghi biên bản?",
+  "A call started during “{title}”. Take minutes?": "Một cuộc gọi đã bắt đầu trong “{title}”. Ghi biên bản?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} đang dùng micrô và loa. Ghi biên bản?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "Có ứng dụng đang dùng micrô và loa cùng lúc. Ghi biên bản?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Khi một ứng dụng dùng micrô và loa cùng lúc trong 10 giây (Zoom, Teams, Meet trên trình duyệt, v.v.), thông báo sẽ hỏi bạn. Ứng dụng không nghe nội dung âm thanh. Nhập bằng giọng nói như Aqua Voice không được tính. Khi bật đồng bộ lịch, ứng dụng cũng hỏi lúc sự kiện bắt đầu."
 }

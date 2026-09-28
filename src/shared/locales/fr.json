@@ -981,8 +981,6 @@
   "Writing to Calendar…": "Écriture dans Calendrier…",
   "Kept the detailed minutes in your calendar event.": "Le compte rendu détaillé a été conservé dans l’événement du calendrier.",
   "access is not allowed": "l’accès n’est pas autorisé",
-  "Your event is starting: {title}": "Votre événement commence : {title}",
-  "Take minutes for this meeting?": "Prendre le compte rendu de cette réunion ?",
   "Take minutes": "Prendre le compte rendu",
   "Could not create the minutes.": "Impossible de créer le compte rendu.",
   "No meeting was found for the minutes.": "Aucune réunion trouvée pour le compte rendu.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "L’interprétation ne peut pas démarrer car les réglages de langue n’ont pas pu être lus.",
   "Could not start consecutive interpretation. Please try again.": "Impossible de démarrer l’interprétation consécutive. Réessayez.",
   "Preparing… Start speaking when you see “Listening”.": "Préparation… Commencez à parler lorsque « À l’écoute » s’affiche.",
-  "Could not change the other language. Please try again.": "Impossible de changer l’autre langue. Réessayez."
+  "Could not change the other language. Please try again.": "Impossible de changer l’autre langue. Réessayez.",
+  "Ask to take minutes when a meeting starts": "Proposer de prendre le compte rendu au début d’une réunion",
+  "Has a meeting started?": "Une réunion a-t-elle commencé ?",
+  "It’s time for “{title}”. Take minutes?": "C’est l’heure de « {title} ». Prendre le compte rendu ?",
+  "A call started in {app} during “{title}”. Take minutes?": "Un appel a commencé dans {app} pendant « {title} ». Prendre le compte rendu ?",
+  "A call started during “{title}”. Take minutes?": "Un appel a commencé pendant « {title} ». Prendre le compte rendu ?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} utilise le micro et le haut-parleur. Prendre le compte rendu ?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "Une app utilise le micro et le haut-parleur en même temps. Prendre le compte rendu ?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Quand une app utilise le micro et le haut-parleur en même temps pendant 10 secondes (Zoom, Teams, Meet dans un navigateur, etc.), une notification vous le propose. L’app n’écoute pas l’audio. La dictée d’apps comme Aqua Voice n’est pas comptée. Si la synchronisation du calendrier est activée, elle le propose aussi au début d’un événement."
 }

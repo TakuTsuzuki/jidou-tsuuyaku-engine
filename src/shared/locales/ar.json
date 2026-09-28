@@ -981,8 +981,6 @@
   "Writing to Calendar…": "جارٍ الكتابة في التقويم…",
   "Kept the detailed minutes in your calendar event.": "تم حفظ المحضر المفصل في حدث التقويم.",
   "access is not allowed": "الوصول غير مسموح",
-  "Your event is starting: {title}": "يبدأ حدثك الآن: {title}",
-  "Take minutes for this meeting?": "هل تريد تدوين محضر لهذا الاجتماع؟",
   "Take minutes": "دوّن المحضر",
   "Could not create the minutes.": "تعذّر إنشاء المحضر.",
   "No meeting was found for the minutes.": "لم يُعثر على اجتماع لإنشاء المحضر.",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "تعذر بدء الترجمة الفورية لأنه لم يمكن قراءة إعدادات اللغة.",
   "Could not start consecutive interpretation. Please try again.": "تعذّر بدء الترجمة التتابعية. يُرجى المحاولة مجددًا.",
   "Preparing… Start speaking when you see “Listening”.": "جارٍ التحضير… ابدأ الكلام عندما تظهر عبارة «جارٍ الاستماع».",
-  "Could not change the other language. Please try again.": "تعذّر تغيير لغة الآخر. يُرجى المحاولة مجددًا."
+  "Could not change the other language. Please try again.": "تعذّر تغيير لغة الآخر. يُرجى المحاولة مجددًا.",
+  "Ask to take minutes when a meeting starts": "السؤال عن تدوين المحضر عند بدء اجتماع",
+  "Has a meeting started?": "هل بدأ اجتماع؟",
+  "It’s time for “{title}”. Take minutes?": "حان وقت «{title}». هل تريد تدوين المحضر؟",
+  "A call started in {app} during “{title}”. Take minutes?": "بدأت مكالمة في {app} خلال «{title}». هل تريد تدوين المحضر؟",
+  "A call started during “{title}”. Take minutes?": "بدأت مكالمة خلال «{title}». هل تريد تدوين المحضر؟",
+  "{app} is using the microphone and speaker. Take minutes?": "يستخدم {app} الميكروفون ومكبر الصوت. هل تريد تدوين المحضر؟",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "هناك تطبيق يستخدم الميكروفون ومكبر الصوت في الوقت نفسه. هل تريد تدوين المحضر؟",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "عندما يستخدم تطبيق الميكروفون ومكبر الصوت معًا لمدة 10 ثوانٍ (Zoom وTeams وMeet في المتصفح وغيرها)، يسألك إشعار. لا يستمع التطبيق إلى الصوت. لا يُحتسب الإملاء الصوتي مثل Aqua Voice. عند تشغيل مزامنة التقويم، يسأل أيضًا عند بدء حدث."
 }

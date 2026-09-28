@@ -62,6 +62,16 @@ describe('S2-9: settings.jsonの永続化(loadSettings/saveSettings)', () => {
     expect(loadSettings().uiLanguage).toBe('zh-Hans')
   })
 
+  it('S75-3 通話の始まりで聞くのは既定 ON。明示の OFF を保存し、壊れた値は既定へ戻す', () => {
+    expect(loadSettings().meetingCallPrompt).toBe(true)
+    expect(parseSettingsPatch({ meetingCallPrompt: false })).toEqual({ meetingCallPrompt: false })
+    expect(parseSettingsPatch({ meetingCallPrompt: 'off' })).toBeNull()
+    saveSettings({ ...loadSettings(), meetingCallPrompt: false })
+    expect(loadSettings().meetingCallPrompt).toBe(false)
+    writeFileSync(join(electronMock.userDataDir, 'settings.json'), JSON.stringify({ meetingCallPrompt: 'off' }))
+    expect(loadSettings().meetingCallPrompt).toBe(true)
+  })
+
   it('S73-6(v3) カレンダー連携は既定 ON。旧既定の OFF が保存されていただけなら ON に移し、利用者が選んだ OFF は守る', () => {
     const path = join(electronMock.userDataDir, 'settings.json')
     writeFileSync(path, JSON.stringify({ calendarSync: false, uiLanguage: 'ja' }))

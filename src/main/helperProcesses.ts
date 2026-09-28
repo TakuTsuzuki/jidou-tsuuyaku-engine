@@ -1,4 +1,4 @@
-import type { InterpreterPathView } from '@shared/interpreterPath'
+import type { CaptureReader, InterpreterPathView } from '@shared/interpreterPath'
 import { config } from './config'
 import {
   disposeAppleFmClients,
@@ -465,6 +465,14 @@ export function virtualMicInUse(): Promise<boolean> {
 /** 読み取り(非排他): S6-14 v3 通訳経路の検証(会議アプリが実際に読んでいる入力)。null=観測不能 */
 export function interpreterPathVerdict(): Promise<InterpreterPathView | null> {
   return loadAudioSetup().then((mod) => mod.interpreterPathVerdict())
+}
+
+/** 読み取り(非排他): S75-3 通話の始まり(入力 IO 中の全プロセスと自分のプロセス木)。null=観測不能 */
+export function callObservation(): Promise<{ readers: CaptureReader[]; selfPids: number[] } | null> {
+  return loadAudioSetup().then(async (mod) => {
+    const readers = await mod.captureReaders()
+    return readers ? { readers, selfPids: await mod.ownProcessTree() } : null
+  }).catch(() => null)
 }
 
 /** Read-only nmws ABI consumer routed through the single helper manager. */

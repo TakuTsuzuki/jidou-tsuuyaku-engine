@@ -447,6 +447,24 @@ export function SettingsModal({
                       if (current) scheduleSave({ meetingBrief: { ...current.meetingBrief, glossary: parseGlossary(value) } }, TEXT_SAVE_DELAY_MS)
                     }} />
                   </label>
+                  {/* S75-3: 通話(マイク入力と音声出力を同時に使うアプリ)が続いたら議事録を取るか聞く */}
+                  <label className="privacy-toggle">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-labelledby="settings-meeting-call-prompt-label"
+                      aria-describedby="settings-meeting-call-prompt-help"
+                      checked={s.meetingCallPrompt}
+                      onChange={(event) => scheduleSave({ meetingCallPrompt: event.target.checked })}
+                    />
+                    <span>
+                      <span id="settings-meeting-call-prompt-label">{t('会議が始まったら議事録を取るか聞く', 'Ask to take minutes when a meeting starts')}</span>
+                      <small id="settings-meeting-call-prompt-help">{t(
+                        'マイクと音声出力を同時に使うアプリ(Zoom・Teams・ブラウザのMeetなど)が10秒続いたら、通知で聞きます。音声の中身は聞きません。Aqua Voiceなどの音声入力は数えません。カレンダー連携がオンなら、予定の開始時にも聞きます。',
+                        'When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.'
+                      )}</small>
+                    </span>
+                  </label>
                 </section>
               )}
 

@@ -10,7 +10,10 @@
  * 漏れの方が重いので、両方あれば `raw_mic` を返す。
  */
 import { uiText } from './uiLanguage'
+import { meetingAppName } from './meetingApps'
 import type { UiLanguage } from './types'
+
+export { meetingAppName }
 
 export interface CaptureReader {
   pid: number
@@ -30,32 +33,6 @@ export type InterpreterPathState = 'ok' | 'raw_mic' | 'no_reader'
 export interface InterpreterPathView {
   state: InterpreterPathState
   apps: string[]
-}
-
-/** bundle ID(完全一致か「.」区切りの接頭辞)→ 利用者に見せる名前 */
-const MEETING_APPS: ReadonlyArray<readonly [string, string]> = [
-  ['com.microsoft.teams2', 'Microsoft Teams'],
-  ['com.microsoft.teams', 'Microsoft Teams'],
-  ['us.zoom.xos', 'Zoom'],
-  ['com.google.Chrome', 'Google Chrome'],
-  ['com.apple.Safari', 'Safari'],
-  ['com.apple.WebKit', 'Safari'],
-  ['com.microsoft.edgemac', 'Microsoft Edge'],
-  ['company.thebrowser.Browser', 'Arc'],
-  ['com.brave.Browser', 'Brave'],
-  ['org.mozilla.firefox', 'Firefox'],
-  ['com.tinyspeck.slackmacgap', 'Slack'],
-  ['com.cisco.webexmeetingsapp', 'Webex'],
-  ['Cisco-Systems.Spark', 'Webex'],
-  ['com.apple.FaceTime', 'FaceTime'],
-  ['com.hnc.Discord', 'Discord']
-]
-
-export function meetingAppName(bundleId: string): string | null {
-  for (const [prefix, name] of MEETING_APPS) {
-    if (bundleId === prefix || bundleId.startsWith(`${prefix}.`)) return name
-  }
-  return null
 }
 
 /** `root` とその全子孫の PID。`table` は `[pid, ppid]`(`ps -Ao pid=,ppid=`)。helper が中継プロセス越しでも除外する */

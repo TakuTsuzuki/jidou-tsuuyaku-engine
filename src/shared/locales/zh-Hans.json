@@ -981,8 +981,6 @@
   "Writing to Calendar…": "正在写入日历…",
   "Kept the detailed minutes in your calendar event.": "已将详细会议纪要保留到日历日程。",
   "access is not allowed": "未获得访问权限",
-  "Your event is starting: {title}": "日程即将开始:{title}",
-  "Take minutes for this meeting?": "要记录会议纪要吗?",
   "Take minutes": "记录纪要",
   "Could not create the minutes.": "无法生成会议纪要。",
   "No meeting was found for the minutes.": "找不到要生成纪要的会议。",
@@ -1034,5 +1032,13 @@
   "Interpretation cannot start because the language settings could not be read.": "无法读取语言设置，口译无法开始。",
   "Could not start consecutive interpretation. Please try again.": "无法开始交替传译。请重试。",
   "Preparing… Start speaking when you see “Listening”.": "正在准备……显示“正在收听”后再开始说话。",
-  "Could not change the other language. Please try again.": "无法更改对方语言。请重试。"
+  "Could not change the other language. Please try again.": "无法更改对方语言。请重试。",
+  "Ask to take minutes when a meeting starts": "会议开始时询问是否记录会议纪要",
+  "Has a meeting started?": "会议是否已经开始?",
+  "It’s time for “{title}”. Take minutes?": "现在是日程“{title}”的时间。要记录会议纪要吗?",
+  "A call started in {app} during “{title}”. Take minutes?": "在“{title}”期间,{app} 中开始了通话。要记录会议纪要吗?",
+  "A call started during “{title}”. Take minutes?": "在“{title}”期间开始了通话。要记录会议纪要吗?",
+  "{app} is using the microphone and speaker. Take minutes?": "{app} 正在使用麦克风和扬声器。要记录会议纪要吗?",
+  "An app is using the microphone and speaker at the same time. Take minutes?": "有应用正在同时使用麦克风和扬声器。要记录会议纪要吗?",
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "当某个应用同时使用麦克风和扬声器达 10 秒(Zoom、Teams、浏览器中的 Meet 等)时,会通过通知询问你。本应用不会收听音频内容。Aqua Voice 等语音输入不计入。开启日历同步后,日程开始时也会询问。"
 }
