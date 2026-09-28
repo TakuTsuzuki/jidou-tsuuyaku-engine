@@ -4,7 +4,8 @@ import { dirname } from 'node:path'
 import type { CalendarSourceType, UiLanguage, UserSettings, WritableCalendar } from '@shared/types'
 import {
   CALENDAR_TITLE,
-  buildCalendarEntry
+  buildCalendarEntry,
+  isDayBlockEvent
 } from '@shared/calendarEntry'
 import type { CalendarAttendee } from '@shared/counterparts'
 import type { CalendarCandidateEvent } from '@shared/history'
@@ -237,7 +238,7 @@ export interface MeetingCalendarSyncResult {
 
 export type OverlappingCalendarEvent = CalendarCandidateEvent
 
-/** S74-0: 開始時刻を含む非終日予定のうち、開始後窓との重なりが最大の候補。 */
+/** S74-0: 開始時刻を含む予定(その日の枠=S74-9 を除く)のうち、開始後窓との重なりが最大の候補。 */
 export function pickStartingEvent(
   events: readonly OverlappingCalendarEvent[],
   startedWallMs: number,
@@ -246,7 +247,7 @@ export function pickStartingEvent(
   const windowEnd = startedWallMs + contextWindowMs
   let best: { event: OverlappingCalendarEvent; overlap: number } | null = null
   for (const event of events) {
-    if (event.allDay || event.startMs > startedWallMs || event.endMs <= startedWallMs) continue
+    if (isDayBlockEvent(event) || event.startMs > startedWallMs || event.endMs <= startedWallMs) continue
     const overlap = Math.min(event.endMs, windowEnd) - startedWallMs
     if (!best || overlap > best.overlap) best = { event, overlap }
   }

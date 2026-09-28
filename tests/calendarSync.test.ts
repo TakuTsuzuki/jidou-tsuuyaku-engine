@@ -182,6 +182,12 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     expect(pickStartingEvent(events, T0)?.title).toBe('本会議')
   })
 
+  it('S74-9: 0:00〜24:00 の時間指定の予定(Google の「不在」)を開始時の候補にしない', () => {
+    const dayOff = { title: '代休（9/23）', startMs: T0 - 10 * 60 * MIN, endMs: T0 + 14 * 60 * MIN, calendar: 'Tozuka (Epistra)' }
+    expect(pickStartingEvent([dayOff], T0)).toBeNull()
+    expect(pickStartingEvent([dayOff, { title: '本会議', startMs: T0 - 5 * MIN, endMs: T0 + 30 * MIN, calendar: 'Work' }], T0)?.title).toBe('本会議')
+  })
+
   it('CORE-5: 中国語の会議も同じ経路(題名・本文をそのまま渡す)', async () => {
     const { run, calls } = fakeRunner({ upsert: { eventId: 'ev-zh', created: true } })
     await syncMeetingNoteToCalendar({ ...input, historyTitle: '周会', minutes: '## 决定\n- 下周发布', language: 'zh-Hans' }, deps(run))

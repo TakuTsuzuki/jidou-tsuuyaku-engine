@@ -163,6 +163,13 @@ describe('S74-6 議事録生成時にノートの予定を読む', () => {
       .resolves.toMatchObject({ eventId: 'short' })
   })
 
+  it('S74-9: 開始時に保存した候補が 12 時間以上の予定でも、議事録の文脈に使わない', async () => {
+    const run = async (command: string) => command === 'status'
+      ? { authorization: 'fullAccess' }
+      : { events: [event('dayoff', T - 10 * 3_600_000, T + 14 * 3_600_000, { title: '代休（9/23）' })] }
+    await expect(readNoteCalendarContext('meeting-20260923-100000', deps({ run, candidateEventIdOf: () => 'dayoff' }))).resolves.toBeNull()
+  })
+
   it('許可が無ければダイアログを出さず null', async () => {
     const run = vi.fn(async () => ({ authorization: 'notDetermined' }))
     await expect(readNoteCalendarContext('meeting-20260923-100000', deps({ run }))).resolves.toBeNull()

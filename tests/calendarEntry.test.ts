@@ -47,6 +47,15 @@ describe('S73-3 既存予定との一致(pickMatchingEvent)', () => {
   it('候補がなければ null', () => {
     expect(pickMatchingEvent(meeting, [])).toBeNull()
   })
+
+  // S74-9: Google の「不在」予定は終日にできず 0:00〜24:00 の時間指定で届く(owner 2026-09-28 実地:
+  // 同僚の「代休（9/23）」が会議の予定になり、題名・議事録・保存ファイル名に入った)
+  it('12 時間以上の時間指定の予定は終日予定と同じく会議の予定とみなさない', () => {
+    expect(pickMatchingEvent(meeting, [event('代休（9/23）', -10 * 60, 14 * 60)])).toBeNull()
+    expect(pickMatchingEvent(meeting, [event('代休（9/23）', -10 * 60, 14 * 60), event('週次同期', 0, 60)])?.title).toBe('週次同期')
+    // 半日に満たない長い会議(研修・ワークショップ)は従来どおり採る
+    expect(pickMatchingEvent(meeting, [event('終日ワークショップ', -60, 8 * 60)])?.title).toBe('終日ワークショップ')
+  })
 })
 
 describe('S73-3(v3) 題名(companionTitle)', () => {

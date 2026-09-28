@@ -73,6 +73,8 @@ describe('S75-3 通話の問いに添える「今の予定」', () => {
     expect(now([ev('later', 2)])).toBeUndefined()
     expect(now([ev('ended', -30)])).toBeUndefined()
     expect(now([ev('allday', -60, { allDay: true })])).toBeUndefined()
+    // S74-9: 0:00〜24:00 の時間指定の予定は終日予定と同じ扱い
+    expect(now([ev('dayblock', -60, { endMs: NOW + 23 * 60 * MIN })])).toBeUndefined()
     expect(now([ev('mine', -5, { calendar: '自動通訳くん' })])).toBeUndefined()
     expect(now([ev('solo', -5, { attendees: [] })])).toBeUndefined()
     expect(now([ev('long', -25), ev('next', 0)])).toBe('next')

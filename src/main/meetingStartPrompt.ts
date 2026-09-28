@@ -1,3 +1,4 @@
+import { isDayBlockEvent } from '@shared/calendarEntry'
 import type { OverlappingCalendarEvent } from './calendarSync'
 
 /**
@@ -16,9 +17,9 @@ export function promptKey(event: OverlappingCalendarEvent): string {
   return `${event.eventId ?? event.title}@${event.startMs}`
 }
 
-/** 会議らしい予定: 終日でない・アプリ自身のカレンダーでない・自分が辞退していない・自分以外の出席者か会議 URL がある */
+/** 会議らしい予定: その日の枠(終日・12 時間以上=S74-9)でない・アプリ自身のカレンダーでない・自分が辞退していない・自分以外の出席者か会議 URL がある */
 function isMeetingLike(event: OverlappingCalendarEvent, ownCalendarTitles: readonly string[]): boolean {
-  if (event.allDay || ownCalendarTitles.includes(event.calendar)) return false
+  if (isDayBlockEvent(event) || ownCalendarTitles.includes(event.calendar)) return false
   const attendees = event.attendees ?? []
   if (attendees.some((attendee) => attendee.isCurrentUser && attendee.declined)) return false
   const hasOthers = attendees.some((attendee) => !attendee.isCurrentUser && !attendee.declined)

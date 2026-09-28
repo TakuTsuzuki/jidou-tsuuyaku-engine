@@ -8,11 +8,37 @@ import { join } from 'node:path'
  * frontmatter(title/created/updated/tags: [議事録])はObsidian互換の汎用形式。
  */
 
+/** 連番「 (9999)」と拡張子を足してもファイル名の上限(APFS 255 バイト)に収まる幹の長さ */
+const STEM_MAX_BYTES = 240
+
+/**
+ * S5-1a: 題名(予定名・会議名)をファイル名の幹にする。題名は利用者や予定が決めるので、
+ * パスの区切り `/`・Finder で `/` に見える `:`・制御文字・先頭のドット(隠しファイル)をそのまま使わない
+ * (owner 2026-09-28: 予定名「代休（9/23）」で保存が ENOENT になった)。
+ */
+export function noteFileStem(titleBase: string): string {
+  const cleaned = titleBase
+    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
+    .replace(/\//gu, '／')
+    .replace(/:/gu, '：')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/^\.+/u, '')
+    .trim()
+  let stem = ''
+  for (const char of cleaned) {
+    if (Buffer.byteLength(stem + char) > STEM_MAX_BYTES) break
+    stem += char
+  }
+  return stem.trim() || '議事録'
+}
+
 /** frontmatter付きノートを重複しないファイル名でdirへ書き出す */
 export function writeNoteUnique(dir: string, titleBase: string, body: string): string {
   mkdirSync(dir, { recursive: true })
-  let file = join(dir, `${titleBase}.md`)
-  for (let i = 2; existsSync(file); i++) file = join(dir, `${titleBase} (${i}).md`)
+  const stem = noteFileStem(titleBase)
+  let file = join(dir, `${stem}.md`)
+  for (let i = 2; existsSync(file); i++) file = join(dir, `${stem} (${i}).md`)
 
   const now = new Date().toISOString()
   const md = [

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pickMatchingEvent } from '@shared/calendarEntry'
+import { isDayBlockEvent, pickMatchingEvent } from '@shared/calendarEntry'
 import { foldMeetingSession } from '@shared/meetingLog'
 import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult } from '@shared/minutesRecord'
 import type { UiLanguage, UserSettings } from '@shared/types'
@@ -89,7 +89,7 @@ export async function listMinutesCalendarCandidates(stamp: string, deps: Minutes
   const ownId = deps.calendarEventOf(stamp)?.eventId
   const found = await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])
   const preferredId = deps.candidateEventIdOf(stamp)
-  const preferred = preferredId ? found.find(event => event.eventId === preferredId) : undefined
+  const preferred = preferredId ? found.find(event => event.eventId === preferredId && !isDayBlockEvent(event)) : undefined
   const events = matchingOrder(session.window, preferred ? found.filter(event => event !== preferred) : found)
   if (preferred) events.unshift(preferred)
   return { window: session.window, candidates: events }
@@ -175,7 +175,8 @@ export async function readNoteCalendarContext(stamp: string, deps: MinutesConfir
   const status = await deps.run('status')
   if (status.authorization !== 'fullAccess') return null
   const ownId = deps.calendarEventOf(stamp)?.eventId
-  const found = (await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])).filter(event => !event.allDay)
+  // S74-9: 開始時に保存した候補がその日の枠(同僚の「不在」など)でも文脈に使わない
+  const found = (await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])).filter(event => !isDayBlockEvent(event))
   const preferredId = deps.candidateEventIdOf(stamp)
   return found.find(event => preferredId && event.eventId === preferredId) ?? matchingOrder(session.window, found)[0] ?? null
 }

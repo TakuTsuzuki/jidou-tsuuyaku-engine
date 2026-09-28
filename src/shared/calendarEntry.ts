@@ -29,6 +29,9 @@ export const CALENDAR_MIN_DURATION_MS = 60_000
 /** 既存予定を「同じ会議」とみなす重なり(短い方の長さに対する比) */
 export const CALENDAR_MATCH_MIN_OVERLAP = 0.5
 
+/** これ以上続く時間指定の予定は会議ではなく「その日の枠」(S74-9) */
+export const CALENDAR_DAY_BLOCK_MS = 12 * 60 * 60_000
+
 export interface OverlappingCalendarEvent {
   title: string
   startMs: number
@@ -69,7 +72,16 @@ export function calendarWindow(startMs: number, endMs: number): { startMs: numbe
 }
 
 /**
- * 会議の時間帯と最も重なる既存予定。終日予定は「その日の枠」であって会議ではないので除外する。
+ * S74-9: 終日予定と、12 時間以上続く時間指定の予定は「その日の枠」であって会議ではない。
+ * Google の「不在」予定は終日にできず 0:00〜24:00 の時間指定で届く(owner 2026-09-28 実地: 同僚の
+ * 「代休（9/23）」が会議の予定になり、題名・議事録の文脈・保存ファイル名に入った)。
+ */
+export function isDayBlockEvent(event: { allDay?: boolean; startMs: number; endMs: number }): boolean {
+  return event.allDay === true || event.endMs - event.startMs >= CALENDAR_DAY_BLOCK_MS
+}
+
+/**
+ * 会議の時間帯と最も重なる既存予定。その日の枠(isDayBlockEvent)は会議ではないので除外する。
  * 重なりが短い方の長さの半分に満たないものは同じ会議とみなさない。
  */
 export function pickMatchingEvent(
@@ -79,7 +91,7 @@ export function pickMatchingEvent(
 ): OverlappingCalendarEvent | null {
   let best: { event: OverlappingCalendarEvent; overlap: number } | null = null
   for (const event of events) {
-    if (event.allDay) continue
+    if (isDayBlockEvent(event)) continue
     if (!event.title.trim()) continue
     const overlap = Math.min(meeting.endMs, event.endMs) - Math.max(meeting.startMs, event.startMs)
     if (overlap <= 0) continue
