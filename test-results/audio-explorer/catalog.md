@@ -1,4 +1,4 @@
-# 音声経路の継ぎ目カタログ(2026-09-28T01:04:40.305Z)
+# 音声経路の継ぎ目カタログ(2026-09-28T06:59:19.781Z)
 
 設計: [AUDIO-MEETING-RECONCILER-BOUNDARY](../../docs/design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md) §3/§6。
 **継ぎ目を数え、増えたら落とす**ための表。減らすのは移行(同 §5 段 1)の仕事。
@@ -21,11 +21,11 @@
 | src/main/audio/pcmPlayer.ts:412 | pumpFixedBridge | `void mixer.finishSource(sequence).then((outcome) => {` |
 | src/main/audio/pcmPlayer.ts:428 | sealFixedBridge | `void mixer.sealAndDrain().then((report) => {` |
 | src/main/audioSetup.ts:122 | read | `void this.send(session, request).catch((error: unknown) => {` |
-| src/main/runtime/AudioRuntime.ts:185 | restartListenTap | `void listenTapLifecycle?.restart().then((result) => {` |
-| src/main/runtime/AudioRuntime.ts:311 | ? | `void simultaneousFaultStop().catch((error: unknown) => {` |
-| src/main/runtime/AudioRuntime.ts:714 | bootDiagnostics | `void startDebugServer(listen, speak, {` |
-| src/main/runtime/AudioRuntime.ts:723 | bootDiagnostics | `if (!languageUiParityRun) void ensureMicAccess()` |
-| src/main/runtime/AudioRuntime.ts:1097 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
+| src/main/runtime/AudioRuntime.ts:186 | restartListenTap | `void listenTapLifecycle?.restart().then((result) => {` |
+| src/main/runtime/AudioRuntime.ts:312 | ? | `void simultaneousFaultStop().catch((error: unknown) => {` |
+| src/main/runtime/AudioRuntime.ts:715 | bootDiagnostics | `void startDebugServer(listen, speak, {` |
+| src/main/runtime/AudioRuntime.ts:724 | bootDiagnostics | `if (!languageUiParityRun) void ensureMicAccess()` |
+| src/main/runtime/AudioRuntime.ts:1098 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
 | src/main/runtime/MeetingRuntimeCoordinator.ts:186 | settled | `void run.then(settled, settled)` |
 | src/main/runtime/MeetingRuntimeCoordinator.ts:222 | settled | `void promise.then(settled, settled)` |
 | src/main/runtime/MeetingRuntimeCoordinator.ts:349 | ? | `void owned.promise.then(` |
@@ -50,11 +50,11 @@
 
 | 場所 | 関数 | 呼び出し |
 |---|---|---|
-| src/main/runtime/AudioRuntime.ts:201 | openMicPrivacySettings | `.catch(() => {})` |
-| src/main/runtime/AudioRuntime.ts:840 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
-| src/main/runtime/AudioRuntime.ts:847 | ? | `boostMeetingStart.catch(() => undefined)` |
-| src/main/runtime/AudioRuntime.ts:861 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
-| src/main/runtime/AudioRuntime.ts:1097 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
+| src/main/runtime/AudioRuntime.ts:202 | openMicPrivacySettings | `.catch(() => {})` |
+| src/main/runtime/AudioRuntime.ts:841 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
+| src/main/runtime/AudioRuntime.ts:848 | ? | `boostMeetingStart.catch(() => undefined)` |
+| src/main/runtime/AudioRuntime.ts:862 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
+| src/main/runtime/AudioRuntime.ts:1098 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
 
 ## X2 期限の無い helper 待ち
 
@@ -71,9 +71,9 @@
 
 ## X6 戻り方が二通りの port(同じ関数が await と void の両方で呼ばれる)
 
-- `audioDeviceStatus` — void: src/main/runtime/AudioRuntime.ts:1097
+- `audioDeviceStatus` — void: src/main/runtime/AudioRuntime.ts:1098
 - `close` — void: src/main/speak/consecutive.ts:235
 - `closeLive` — void: src/main/speak.ts:1095
-- `ensureMicAccess` — void: src/main/runtime/AudioRuntime.ts:723
+- `ensureMicAccess` — void: src/main/runtime/AudioRuntime.ts:724
 - `readWriterDiagnostics` — void: src/main/speak/playback.ts:615
 - `requestRouteOff` — void: src/main/speak.ts:286, src/main/speak.ts:857, src/main/speak.ts:1040, src/main/speak.ts:1311

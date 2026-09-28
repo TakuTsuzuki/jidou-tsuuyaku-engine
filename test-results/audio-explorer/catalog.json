@@ -10,7 +10,7 @@
   {
    "name": "audioDeviceStatus",
    "voided": [
-    "src/main/runtime/AudioRuntime.ts:1097"
+    "src/main/runtime/AudioRuntime.ts:1098"
    ]
   },
   {
@@ -28,7 +28,7 @@
   {
    "name": "ensureMicAccess",
    "voided": [
-    "src/main/runtime/AudioRuntime.ts:723"
+    "src/main/runtime/AudioRuntime.ts:724"
    ]
   },
   {
@@ -120,70 +120,70 @@
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 185,
+   "line": 186,
    "kind": "X1-void",
    "code": "void listenTapLifecycle?.restart().then((result) => {",
    "note": "restartListenTap"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 201,
+   "line": 202,
    "kind": "X1-catch",
    "code": ".catch(() => {})",
    "note": "openMicPrivacySettings"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 311,
+   "line": 312,
    "kind": "X1-void",
    "code": "void simultaneousFaultStop().catch((error: unknown) => {",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 714,
+   "line": 715,
    "kind": "X1-void",
    "code": "void startDebugServer(listen, speak, {",
    "note": "bootDiagnostics"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 723,
+   "line": 724,
    "kind": "X1-void",
    "code": "if (!languageUiParityRun) void ensureMicAccess()",
    "note": "bootDiagnostics"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 840,
+   "line": 841,
    "kind": "X1-catch",
    "code": "await restoreDefaultProcessingMode().catch(() => undefined)",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 847,
+   "line": 848,
    "kind": "X1-catch",
    "code": "boostMeetingStart.catch(() => undefined)",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 861,
+   "line": 862,
    "kind": "X1-catch",
    "code": "await restoreDefaultProcessingMode().catch(() => undefined)",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 1097,
+   "line": 1098,
    "kind": "X1-void",
    "code": "void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 1097,
+   "line": 1098,
    "kind": "X1-catch",
    "code": "void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})",
    "note": "?"
