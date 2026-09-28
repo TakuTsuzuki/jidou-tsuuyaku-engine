@@ -47,6 +47,7 @@ updated: 2026-09-24
 
 - [OPEN] 2026-09-25: 同時通訳中に生声が届く件(AP-114)の再発は、導入物が修正を含まないビルドだったため([AP-124](ANTIPATTERNS.md#ap-124))。加えて、会議アプリが実際に読んでいるマイクを観測して表示する S6-14(v3)([AP-125](ANTIPATTERNS.md#ap-125))を入れた。2026-09-25 に master のビルドを `install-personal.sh` で導入済み(導入物の commit と master との差は `install-personal.sh --status` で確かめる。配布ビルドは AP-126 の修正後に通った)。残り = Teams / Zoom / ブラウザ会議で、(1) 会議アプリを実マイク固定にして ON → スイッチが赤くなりアプリ名が出る、(2)「システムと同一」に直すと数秒で緑に戻る、(3) 相手側に AI 訳だけが届く、を実機で確かめる。draft 設計(branch `fix/simul-drift-reassert` の `docs/design/INTERPRETER-AUDIO-PROMISE-2026-09-23.md`)の §7 OWNER 裁定3点(会議参加前の待機・奪い合いの上限・翻訳停止時の扱い)は未決。
 
+- [OPEN] 2026-09-28: 逐次通訳が自分=相手=日本語で始まらず「もう一度お話しください」だけが出ていた件を修正した([AP-128](ANTIPATTERNS.md#ap-128) / [S4-7](SPECS.md))。master a5f2238 を `install-personal.sh` で導入済み。確認済み = 単体 3697 件・型検査・文書検査、実画面 E2E `consecutiveStartGuard`(端末内レーン: ja/ja→理由と無効→発話アシストで en→準備中→収録→取消で実マイク復帰)と `standaloneSpeech`(zh→en の AI 音声が仮想マイクへ出る)。残り = owner の実機確認(ja/ja で Fn 2回タップ→発話アシストに理由と「相手の言語」→英語を選んで逐次通訳できる)と、クラウド(Realtime)レーンの逐次通訳の実機確認(経路は変えていないが今回の E2E は端末内レーンのみ)。記録: `standaloneSpeech` が TTS 完了待ちで 1 回だけ時間切れ(再実行 3 回は通過、ログ上書きで原因未特定)、配布ビルドの S63 gate が `clock_skew` 16.6ms で 1 回 RED(再実行で GREEN)。
 - [OPEN] 9/20音声経路レビューのP2-9/P2-10と通知の意味喪失は [VMIC runlog](runlogs/RUNLOG-VMIC-DELIVERY-2026-09-19.md) で再開する。
 - [OPEN] 9/16のCommercial C-5・実機M項目は [状態機械監査](../../docs/audits/STATE-MACHINE-AUDIT-2026-09-16.md) の処遇を確認する。
 - [OPEN] onedariの接続・図鑑・言語文言、T144の月次計測は [TASKS](TASKS.md)。製品判断・料金はrootの正本へ戻る。
