@@ -40,7 +40,7 @@ updated: 2026-09-28
 | P10-5 追い掛け文字起こし / P10-7 NinjaMic 3層診断 | 契約(時間幅・dedupe・順序 / state union・copy)が未裁定。裁定前に実装しない | **owner裁定** |
 | S33-4b `out=8/played=0` 1回観察 | 未切り分け。ログはgitignore配下(`data/e2e-logs/2026-08-15-v11-flake-watch/`) | engine(要再現) |
 | S35-7 SQLite派生索引 | FTS5検索を作るときに。真実はJSONLのまま | 着手しない |
-| S75-3〜5 通話の始まりで「会議が始まっていませんか?」 | 2026-09-28 masterへ統合(単体テスト・typecheck・check:docs 通過)。実測で確かめたのは判定の入力だけ: Brave 上の Teams 会議を通話中と判定(OWNER 確認)、Aqua Voice は `aquavoice.macOSBridge` が出力なしで取り込み→除外。**未確認**: Zoom・Chrome の Meet・Slack の実通話、実アプリでの通知表示と「議事録を取る」、進行中の予定名の添付(実カレンダー) | owner(実会議)+engine(ログ確認) |
+| S75-3〜5 通話の始まりで「会議が始まっていませんか?」 | 2026-09-28 masterへ統合(単体テスト・typecheck・check:docs 通過)。実測(製品と同じ判定コードを実 helper の観測に当てた記録、通知は osascript で代用): **Teams デスクトップの会議**で 13:30:21 の通話開始から 15 秒後に 1 回だけ聞き、以後 20 分以上の通話中は聞き直さなかった。Brave の 7 秒・2 秒の短いマイク+出力は聞かなかった(10 秒条件)。Aqua Voice の音声入力 4 回はすべて `aquavoice.macOSBridge`・出力なしで除外。12:00〜12:30 の Brave 上の Teams 会議も通話中と判定(OWNER 確認)。**未確認**: Zoom・Chrome の Meet・Slack の実通話、実アプリでの通知表示と「議事録を取る」、進行中の予定名の添付(実カレンダー) | owner(実会議)+engine(ログ確認) |
 
 ## 2. その他の未確認事項
 
