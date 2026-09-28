@@ -1,5 +1,5 @@
 import type { Lang, LiveMinutes, MeetingBrief, TranscriptSegment } from '@shared/types'
-import { displaySpeakerLabel, isUnknownSpeaker } from '@shared/speakerLabel'
+import { displaySpeakerLabel, isSpeakerPlaceholder, isUnknownSpeaker, minutesSpeakerLabel, replaceUnknownSpeakerSentinel, speakerForLabel } from '@shared/speakerLabel'
 import { LANG_LABEL } from '@shared/types'
 import { minutesProseLanguageMismatch, minutesUnavailableText } from '@shared/minutesLanguage'
 import { minutesTextRestates, minutesTextsEquivalent } from '@shared/liveMinutes'
@@ -97,18 +97,20 @@ function briefContext(brief: MeetingBrief): string {
   ].filter(Boolean).join('\n'), 1_000)
 }
 
-function renderEvidencePrompt(evidence: DetailedEvidence[], brief: MeetingBrief, maxChars: number): string {
+function renderEvidencePrompt(evidence: DetailedEvidence[], brief: MeetingBrief, maxChars: number, lang: Lang): string {
   // Reserve most of each request for the actual transcript, even with a long brief.
-  return JSON.stringify({ brief: boundedText(briefContext(brief), Math.floor(maxChars / 4)), evidence: evidence.map(({ evidenceId, speaker, text }) => ({ evidenceId, speaker, text })) })
+  // S5-3c: 話者は表示名で渡す。内部 ID(`S?` 等)を渡すと LLM が本文に「S? は…」と書く
+  return JSON.stringify({ brief: boundedText(briefContext(brief), Math.floor(maxChars / 4)), evidence: evidence.map(({ evidenceId, speaker, text }) => ({ evidenceId, speaker: minutesSpeakerLabel(speaker, lang), text })) })
 }
 
 function splitEvidence(
   evidence: DetailedEvidence,
   brief: MeetingBrief,
   maxChars: number,
-  maxTokens: number
+  maxTokens: number,
+  lang: Lang
 ): DetailedEvidence[] {
-  if (fitsEvidence([evidence], brief, maxChars, maxTokens)) return [evidence]
+  if (fitsEvidence([evidence], brief, maxChars, maxTokens, lang)) return [evidence]
   const chars = Array.from(evidence.text)
   const fragments: DetailedEvidence[] = []
   let offset = 0
@@ -124,7 +126,7 @@ function splitEvidence(
         evidenceId: `${evidence.evidenceId}.${part}`,
         text: chars.slice(offset, offset + middle).join('')
       }
-      if (fitsEvidence([candidate], brief, maxChars, maxTokens)) {
+      if (fitsEvidence([candidate], brief, maxChars, maxTokens, lang)) {
         accepted = middle
         low = middle + 1
       } else {
@@ -143,8 +145,8 @@ function splitEvidence(
   return fragments
 }
 
-function fitsEvidence(evidence: DetailedEvidence[], brief: MeetingBrief, maxChars: number, maxTokens: number): boolean {
-  const prompt = renderEvidencePrompt(evidence, brief, maxChars)
+function fitsEvidence(evidence: DetailedEvidence[], brief: MeetingBrief, maxChars: number, maxTokens: number, lang: Lang): boolean {
+  const prompt = renderEvidencePrompt(evidence, brief, maxChars, lang)
   return prompt.length <= maxChars && estimateTokens(prompt) <= maxTokens
 }
 
@@ -152,14 +154,15 @@ function chunkEvidence(
   evidence: DetailedEvidence[],
   brief: MeetingBrief,
   maxChars: number,
-  maxTokens: number
+  maxTokens: number,
+  lang: Lang
 ): DetailedEvidence[][] {
   const chunks: DetailedEvidence[][] = []
   let current: DetailedEvidence[] = []
-  const fragments = evidence.flatMap((entry) => splitEvidence(entry, brief, maxChars, maxTokens))
+  const fragments = evidence.flatMap((entry) => splitEvidence(entry, brief, maxChars, maxTokens, lang))
   for (const entry of fragments) {
     const candidate = [...current, entry]
-    if (current.length > 0 && !fitsEvidence(candidate, brief, maxChars, maxTokens)) {
+    if (current.length > 0 && !fitsEvidence(candidate, brief, maxChars, maxTokens, lang)) {
       chunks.push(current)
       current = [entry]
     } else {
@@ -210,9 +213,10 @@ function attribution(
   evidence: DetailedEvidence[],
   corpus: string
 ): { value: string; inferred: boolean } {
-  const candidate = boundedText(value, 80)
+  // S5-3c: LLM には表示名で渡しているので、表示名の帰属は根拠の内部 ID へ戻す
+  const candidate = speakerForLabel(boundedText(value, 80), evidence.map(entry => entry.speaker))
   const fallback = defaultSpeaker(evidence)
-  if (/^(?:me|S\?|S\d+)$/u.test(candidate) && !evidence.some(entry => entry.speaker === candidate)) return { value: fallback, inferred: false }
+  if (isSpeakerPlaceholder(candidate) && !evidence.some(entry => entry.speaker === candidate)) return { value: fallback, inferred: false }
   if (!candidate || !knownAttribution(candidate, corpus)) return { value: fallback, inferred: false }
   return { value: candidate, inferred: candidate !== fallback }
 }
@@ -300,7 +304,7 @@ function readActions(
     if (!record || !entry) return []
     const evidence = entry.evidenceIds.flatMap((id) => available.get(id) ?? [])
     if (!supportsKind('action', evidence)) return []
-    const ownerCandidate = boundedText(record.owner, 80)
+    const ownerCandidate = speakerForLabel(boundedText(record.owner, 80), [...available.values()].map(item => item.speaker))
     const owner = ownerCandidate && knownAttribution(ownerCandidate, corpus)
       ? attribution(ownerCandidate, evidence, corpus)
       : { value: '未定', inferred: false }
@@ -329,7 +333,8 @@ function readParticipants(
     if (!record) continue
     const evidence = evidenceFor(record.evidenceIds, available)
     const name = boundedText(record.name, 80)
-    if (evidence.length === 0 || !name || !knownAttribution(name, corpus)) continue
+    // 内部 ID・「相手」は人の名前ではない(S5-3c: 参加者欄に `S?` が載っていた)
+    if (evidence.length === 0 || !name || isSpeakerPlaceholder(name) || !knownAttribution(name, corpus)) continue
     if (participants.some((entry) => entry.name === name)) continue
     participants.push({
       name,
@@ -667,7 +672,7 @@ export class DetailedMinutesGenerator {
       })
     }
     const maxPromptChars = this.limits.sourceChunkMaxChars ?? (llm.local ? 1_000 : Math.max(1_200, config.appleFm.maxPromptChars - 1_800))
-    const chunks = chunkEvidence(evidence, brief, maxPromptChars, this.limits.sourceChunkMaxTokens ?? (llm.local ? 450 : config.liveMinutes.sourceChunkMaxTokens))
+    const chunks = chunkEvidence(evidence, brief, maxPromptChars, this.limits.sourceChunkMaxTokens ?? (llm.local ? 450 : config.liveMinutes.sourceChunkMaxTokens), lang)
     const runtimeEvidence = chunks.flat()
     // M2: 期限が区切りの数で決まる場合は、区切りが確定したここで固定する
     if (options.deadlineMs === undefined && options.budget) {
@@ -682,8 +687,8 @@ export class DetailedMinutesGenerator {
 
     for (const chunk of chunks) {
       const available = new Map(chunk.map((entry) => [entry.evidenceId, entry]))
-      const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars)
-      const key = JSON.stringify(['minutes-v4-topics', revision, minutesModelIdentity(llm, model), !!minutesTranslator, lang, brief, chunk])
+      const prompt = renderEvidencePrompt(chunk, brief, maxPromptChars, lang)
+      const key = JSON.stringify(['minutes-v5-topics', revision, minutesModelIdentity(llm, model), !!minutesTranslator, lang, brief, chunk])
       const corpus = `${briefContext(brief)}\n${chunk.map((entry) => `${entry.speaker}: ${entry.text}`).join('\n')}`
       const sourceCandidates = evidenceSourceCandidates(chunk)
       let parsed: Record<string, unknown> = this.cache.completed.get(key) ?? {}
@@ -739,7 +744,7 @@ export class DetailedMinutesGenerator {
                     ...(llm.local ? { structuredOutput: 'minutes-v1' as const } : { response_format: { type: 'json_object' as const } }),
                     messages: [
                       { role: 'system', content: SYSTEM_PROMPT(lang, llm.local) + correction + (adopted.length ? `\nAdd only missing substantive evidence IDs: ${missing.join(', ')}. Use the full original context below. Evidence IDs E1, E2, etc. (including numbered parts) encode original chronological order; array order only prioritizes missing items and does not change before/after. Previous draft text is not evidence.` : '') },
-                      { role: 'user', content: adopted.length ? renderEvidencePrompt([...chunk.filter(entry => missing.includes(entry.evidenceId)), ...chunk.filter(entry => !missing.includes(entry.evidenceId))], brief, maxPromptChars) : prompt }
+                      { role: 'user', content: adopted.length ? renderEvidencePrompt([...chunk.filter(entry => missing.includes(entry.evidenceId)), ...chunk.filter(entry => !missing.includes(entry.evidenceId))], brief, maxPromptChars, lang) : prompt }
                     ]
                   }, { signal: controller.signal })
                   const draft = parseJsonLoose(response.choices[0]?.message?.content ?? '')
@@ -779,7 +784,7 @@ export class DetailedMinutesGenerator {
       questions.push(...readEntries(parsed.questions, available, corpus, 'question'))
     }
 
-    return { document: {
+    return { document: withoutSpeakerSentinel({
       ...(incompleteEvidenceIds.size ? { incompleteEvidenceIds: [...incompleteEvidenceIds] } : {}),
       sections: mergeSections(sections),
       decisions: uniqueEntries(decisions),
@@ -790,7 +795,32 @@ export class DetailedMinutesGenerator {
       questions: uniqueEntries(questions),
       evidenceCount: evidence.length,
       evidence: runtimeEvidence
-    }, evidence: runtimeEvidence }
+    }, lang), evidence: runtimeEvidence }
+  }
+}
+
+/**
+ * S5-3c: Live・停止時・書き出し・構造化議事録が共有する出口の関門。LLM が書いた文から `S?` を消す。
+ * 話者・担当の欄は内部 ID のまま残し、表示名は描画側(displaySpeakerLabel)が決める。
+ */
+function withoutSpeakerSentinel(document: DetailedMinutesDocument, lang: Lang): DetailedMinutesDocument {
+  const clean = (text: string): string => replaceUnknownSpeakerSentinel(text, lang)
+  const entry = <T extends DetailedEntry>(value: T): T => ({ ...value, text: clean(value.text) })
+  return {
+    ...document,
+    sections: document.sections.map((section) => ({
+      ...section,
+      title: clean(section.title),
+      synopses: section.synopses.map(clean),
+      summaries: section.summaries.map(clean),
+      details: section.details.map(entry)
+    })),
+    decisions: document.decisions.map(entry),
+    actions: document.actions.map(entry),
+    questions: document.questions.map(entry),
+    participants: document.participants.map((participant) => ({
+      ...participant, organization: clean(participant.organization), role: clean(participant.role)
+    }))
   }
 }
 

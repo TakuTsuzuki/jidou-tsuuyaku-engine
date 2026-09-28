@@ -1,5 +1,5 @@
 import { uiText } from '@shared/uiLanguage'
-import type { UiLanguage } from '@shared/types'
+import type { Lang, UiLanguage } from '@shared/types'
 /**
  * Internal speaker IDs are deliberately anonymous and may be uncertain (`S?`).
  * Never expose that implementation sentinel in customer-facing text.
@@ -22,16 +22,36 @@ export function isUnknownSpeaker(speaker: string): boolean {
 }
 
 /**
- * LLM が生成した本文へ内部 ID が混ざっても顧客へ出さないための後処理。
- * 行頭の `S?:` / `S1:` / `me:` は落とし、文中の ID は表示名へ置き換える。
+ * S5-3c: 議事録の LLM へ渡す話者名。内部 ID を渡すと LLM は `S?` を人名として本文に書く
+ * (owner 2026-09-28「S? が永久に出てくる」)。日本語の議事録は日本語、それ以外は英語の表示名にする。
  */
-export function humanizeSpeakerTokens(text: string, language: UiLanguage = 'ja'): string {
-  return text
-    .replace(/(^|\n)\s*S\?\s*[:：]\s*/gu, '$1')
-    .replace(/(^|[\s(（「])me\s*[:：]\s*/giu, (_match, lead: string) => `${lead}${displaySpeakerLabel('me', language)}: `)
-    .replace(/(^|[\s(（「])S(\d+)\s*[:：]\s*/gu, (_match, lead: string, index: string) => `${lead}${displaySpeakerLabel(`S${index}`, language)}: `)
-    .replace(/(^|[\s(（「])S\?(?=[\s)）」。、,.]|$)/gu, '$1')
-    .replace(/[ \t]{2,}/gu, ' ')
-    .trimEnd()
+export function minutesSpeakerLabel(speaker: string, lang: Lang): string {
+  return displaySpeakerLabel(speaker, lang === 'ja' ? 'ja' : 'en')
+}
+
+const compactLabel = (text: string): string => text.normalize('NFKC').replace(/\s+/gu, '').toLocaleLowerCase()
+
+/** LLM が表示名(「相手 1」「自分」)で返した帰属を内部 ID へ戻す。該当が無ければそのまま返す */
+export function speakerForLabel(candidate: string, speakers: Iterable<string>): string {
+  const wanted = compactLabel(candidate)
+  for (const speaker of speakers) {
+    if ([displaySpeakerLabel(speaker, 'ja'), displaySpeakerLabel(speaker, 'en')].some((label) => compactLabel(label) === wanted)) return speaker
+  }
+  return candidate
+}
+
+/** 内部 ID か表示名そのもの(人の名前ではない)。参加者名や推定帰属として採らない */
+export function isSpeakerPlaceholder(candidate: string): boolean {
+  return /^(?:me|S[?？]|S\d+|自分|相手\s*\d*|other\s*\d*)$/iu.test(candidate.normalize('NFKC').trim())
+}
+
+/**
+ * S5-3c: 議事録の出口の関門。LLM が本文に書いた `S?` / `S？` を表示名(「相手」)へ置き換える。
+ * `S?` は発話の本文には現れない内部値なので、置き換えても原文の語を壊さない。
+ */
+export function replaceUnknownSpeakerSentinel(text: string, lang: Lang): string {
+  // 「S? は」の空白は ID を語として区切るためのもの。日本語の文字が続くなら詰める(「相手は」)
+  return text.replace(/(^|[^A-Za-z0-9])S[?？](?:[ \t　]+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。]))?/gu,
+    (_match, lead: string) => `${lead}${minutesSpeakerLabel('S?', lang)}`)
 }
 
