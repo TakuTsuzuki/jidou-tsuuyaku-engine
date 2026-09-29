@@ -2,6 +2,7 @@ import { containment, textNgrams } from '@shared/logArbiter'
 import { config } from '../config'
 import type { SpeechTerminalOutcome } from '@shared/speechOutcome'
 import type { TranslationFailure } from '@shared/translationRetry'
+import { TRAILING_SENTENCE_END_PATTERN as SENTENCE_END } from '@shared/sentenceEnd'
 
 export type TranscriptStream = 'source' | 'spoken'
 
@@ -54,7 +55,6 @@ export interface TranscriptTransition {
 export const TRANSCRIPT_IDLE_FINALIZE_MS = 3_000
 export const TRANSCRIPT_PAIRING_WINDOW_MS = 3_000
 
-const SENTENCE_END = /[。.!?！？]\s*$/u
 
 export function createTranscriptState(prefix = 'st-me'): TranscriptAgentState {
   return { sequence: 0, prefix, active: null, recentFinal: null, lastFinal: null }

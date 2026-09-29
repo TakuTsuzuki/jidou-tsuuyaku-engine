@@ -1,5 +1,6 @@
 import type { AppleHelperEvent, AppleHelperToken } from './appleSpeech'
 import type { SttEvent } from './SttProvider'
+import { SENTENCE_END_PATTERN as SENTENCE_END } from '@shared/sentenceEnd'
 
 /**
  * S62-5: 1つのレーンで2つの言語を並走させ、話された言語で書き起こす。
@@ -52,7 +53,6 @@ export interface Draft { text: string; startMs: number; endMs: number }
 type Script = 'cjk' | 'latin'
 interface Span { startMs: number; endMs: number }
 
-const SENTENCE_END = /[.!?。！？]/
 const NATIVE_CJK = /[぀-ゟ㐀-鿿가-힯]/
 const ANY_CJK = /[぀-ヿ㐀-鿿가-힯]/
 const LATIN = /[A-Za-zÀ-ɏ]/

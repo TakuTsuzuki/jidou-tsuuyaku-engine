@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   SENTENCE_END_CHARACTERS,
+  SENTENCE_END_PATTERN,
+  TRAILING_SENTENCE_END_PATTERN,
   isSentenceEnd,
   lastSentenceEndIndex
 } from '../src/shared/sentenceEnd'
@@ -29,7 +31,11 @@ describe('S16-3 sentenceEnd: 文末記号の単一定義', () => {
     const consumers = [
       'src/shared/simul/sentenceChunk.ts',
       'src/main/pipeline/simul/IncrementalTranslator.ts',
-      'src/main/pipeline/context/contextDigest.ts'
+      'src/main/pipeline/context/contextDigest.ts',
+      // D-7(監査 2026-09-29): 全角の「．」を含まない独自の文字集合を持っていた
+      'src/main/pipeline/translate/provisional.ts',
+      'src/main/speak/transcriptAgent.ts',
+      'src/main/pipeline/stt/dualLocale.ts'
     ]
 
     for (const path of consumers) {
@@ -41,3 +47,15 @@ describe('S16-3 sentenceEnd: 文末記号の単一定義', () => {
     }
   })
 })
+
+describe('D-7(監査 2026-09-29): 文末の正規表現も単一定義から作る', () => {
+  it('含む・末尾の2形とも全文末記号(全角の「．」を含む)を拾う', () => {
+    for (const char of SENTENCE_END_CHARACTERS) {
+      expect(SENTENCE_END_PATTERN.test(`文${char}続き`), char).toBe(true)
+      expect(TRAILING_SENTENCE_END_PATTERN.test(`文${char}  `), char).toBe(true)
+    }
+    expect(SENTENCE_END_PATTERN.test('文末なし、読点だけ')).toBe(false)
+    expect(TRAILING_SENTENCE_END_PATTERN.test('第一文．続き')).toBe(false)
+  })
+})
+

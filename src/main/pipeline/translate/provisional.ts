@@ -1,4 +1,5 @@
 import type { Lang } from '@shared/types'
+import { SENTENCE_END_PATTERN as SENTENCE_END } from '@shared/sentenceEnd'
 
 /**
  * S44-1: 字幕の速報(暫定)訳レーン。
@@ -15,7 +16,6 @@ import type { Lang } from '@shared/types'
  * - settle(確定)後・reset(セッション境界)後は一切emitしない(清書レーンとの競合防止)
  */
 
-const SENTENCE_END = /[。.!?！？]/
 
 export interface ProvisionalConfig {
   /** partial到着からこの時間まとめてから訳す(細かい揺れの合流) */
