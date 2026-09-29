@@ -234,6 +234,23 @@ describe('S4-7 独立レビューの指摘(2026-09-27): 理由を落とさず、
     pending.resolve({ ready: true })
   })
 
+  it('N2(監査 2026-09-29): 開始ゲートが返らないまま15秒の期限が切れても、押し直せば準備中へ入り、ゲートを測り直す', async () => {
+    vi.useFakeTimers()
+    const gate = vi.fn(() => new Promise<ConsecutiveReadiness>(() => undefined))
+    const { controller } = makeSpeakController()
+    controller.beforeConsecutiveStart = gate
+    controller.onHotkeyTap()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.getState()).toEqual({ phase: 'idle', preparing: true })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(controller.getState()).toEqual({ phase: 'idle', terminal: { kind: 'not_started' } })
+
+    controller.onHotkeyTap()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.getState()).toEqual({ phase: 'idle', preparing: true })
+    expect(gate).toHaveBeenCalledTimes(2)
+  })
+
   it('ゲートを通った後の準備が終わらなくても、期限で理由つきの開始失敗に閉じ、入力を実マイクへ戻す', async () => {
     vi.useFakeTimers()
     getLlm.mockImplementation(() => new Promise(() => undefined))

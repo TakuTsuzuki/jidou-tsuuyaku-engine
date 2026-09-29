@@ -82,6 +82,26 @@ describe('S6-14(v3) 同時通訳中の実読取デバイス観測', () => {
     expect(isVirtualMicInUse).not.toHaveBeenCalled()
   })
 
+  it('N3(監査 2026-09-29): 検証の途中で OFF→ON しても、前の区間の観測(生声の漏れ)を次の区間へ載せない', async () => {
+    let resolveFirst!: (view: unknown) => void
+    interpreterPathVerdict.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+    interpreterPathVerdict.mockImplementation(() => new Promise(() => undefined))
+    const { controller, onMessage } = makeSpeakController()
+    await controller.startLive()
+    await vi.advanceTimersByTimeAsync(config.speak.routeHealth.firstCheckMs)
+    expect(interpreterPathVerdict).toHaveBeenCalledTimes(1)
+
+    controller.cancel()
+    await vi.advanceTimersByTimeAsync(0)
+    await controller.startLive()
+    expect(controller.phaseNow()).toBe('live')
+    resolveFirst({ state: 'raw_mic', apps: ['Zoom'] })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(pathOf(controller.getState())).toBeUndefined()
+    expect(count(onMessage.mock.calls, RAW)).toBe(0)
+  })
+
   it('設定を直すと ok へ戻り、再び実マイクへ戻されたら新しい事象として再通知する', async () => {
     interpreterPathVerdict.mockResolvedValue({ state: 'raw_mic', apps: ['Zoom'] })
     const { controller, onMessage } = makeSpeakController()
