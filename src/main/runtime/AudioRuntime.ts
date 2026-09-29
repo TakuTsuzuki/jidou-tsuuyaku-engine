@@ -73,6 +73,7 @@ import {
 } from '@shared/languageProfile'
 import { toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
+import { listenLanguagePair } from '@shared/languagePreferences'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from '../runtimeAudioGate'
 import { createListeningRecoverySubscription } from '../billing/listeningRecovery'
 
@@ -355,17 +356,8 @@ const toListenOptions = (selection: {
   }
 }
 
-const preferencesToListenOptions = (): ListenOptions => {
-  const snapshot = languagePreferences.snapshot
-  if (snapshot.hydration !== 'ready') return { myLang: 'en', meetingLang: 'en' }
-  const self = snapshot.preferences.selfLanguage
-  const other = snapshot.preferences.otherLanguage
-  if (!isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'en' }
-  return {
-    myLang: toWireV1(self),
-    meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : toWireV1(self)
-  }
-}
+// D-3: 言語の組の導き方は main・画面・字幕で1つ(listenLanguagePair)
+const preferencesToListenOptions = (): ListenOptions => listenLanguagePair(languagePreferences.snapshot)
 
 /** S3: 同時通訳 OFF の再開許可の取り消し先(bootLanguageRuntime で結線) */
 let languageSwitchBoundary: SpeakLanguageSwitchBoundary | null = null

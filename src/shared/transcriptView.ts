@@ -69,7 +69,8 @@ const resolveMeetingLang = (
   meetingLang: ListenLang
 ): Lang | undefined => {
   if (meetingLang !== 'auto') return meetingLang
-  if (segment.speaker === 'me') return 'en'
+  // CORE-5(監査 2026-09-29 D-3): 相手の言語が分からない自分の発話に、訳先を英語などへ決め打ちしない
+  if (segment.speaker === 'me') return undefined
   return knownLang(segment.lang)
 }
 

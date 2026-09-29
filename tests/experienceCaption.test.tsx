@@ -35,7 +35,11 @@ function install(read: Promise<TranscriptSegment[]>) {
     getLiveMinutes: vi.fn().mockResolvedValue(null),
     getSettings: vi.fn().mockResolvedValue({ ...settings, hasOpenaiKey: false }),
     historyList: vi.fn().mockResolvedValue({ entries: [], folders: [] }),
-    languagePreferencesSnapshot: vi.fn().mockResolvedValue({ ok: false, reason: 'deadline_exceeded' }),
+    // D-3: 字幕の自分の言語は main・発言ログと同じ規則(listenLanguagePair)。読込前の既定には頼らない
+    languagePreferencesSnapshot: vi.fn().mockResolvedValue({ ok: true, snapshot: {
+      hydration: 'ready', preferences: { schemaVersion: 2, revision: 1, selfLanguage: 'ja', otherLanguage: 'zh-Hans', selfLanguageSource: 'user', v1MtimeAtMigration: null },
+      selectableLanguages: ['ja', 'zh-Hans'], pending: false, issue: 'none'
+    } }),
     listenStart: vi.fn(), listenStop: vi.fn(),
     captionClose: vi.fn(), captionOpenMain: vi.fn()
   }
