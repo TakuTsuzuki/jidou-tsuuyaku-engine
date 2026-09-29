@@ -1,4 +1,4 @@
-import { SELECTABLE_LANGUAGE_IDS } from './coreLanguages'
+import { CORE_LANGUAGE_METADATA, SELECTABLE_LANGUAGE_IDS } from './coreLanguages'
 import type { UiLanguage, UiLanguagePreference } from './types'
 import zh from './locales/zh-Hans.json'
 import ko from './locales/ko.json'
@@ -44,3 +44,9 @@ export function uiText(language: UiLanguage, japanese: string, english: string, 
   const message = language === 'ja' ? japanese : language === 'en' ? english : UI_MESSAGES[language]?.[english] ?? english
   return message.replace(/\{(\w+)\}/g, (token, key: string) => Object.hasOwn(values, key) ? String(values[key]) : token)
 }
+
+/** D-8(監査 2026-09-29): 画面言語の書字方向。言語表(CORE_LANGUAGE_METADATA)が唯一の正本 */
+export function uiLanguageDirection(language: UiLanguage): 'ltr' | 'rtl' {
+  return CORE_LANGUAGE_METADATA[language].direction
+}
+

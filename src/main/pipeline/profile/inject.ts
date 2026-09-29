@@ -1,6 +1,7 @@
 import { capProfile, estimateTokens, formatProfilePrompt } from './tokens'
 import type { SpeakerProfile } from './types'
 import type { Lang } from '@shared/types'
+import { containsForeignScript } from '@shared/languageScripts'
 
 /**
  * S2-11: 簡体字専用字(日本語の新字体と字形が異なるもののみ)。
@@ -21,12 +22,12 @@ const simplifiedRe = new RegExp(`[${SIMPLIFIED_ONLY_CHARS}]`, 'u')
  * 用語集エントリは言語メタデータを持たないため、文字体系で保守的に判定する
  */
 export function glossaryEntryMatchesTarget(translation: string, target: Lang): boolean {
-  const hasKana = KANA_RE.test(translation)
-  const hasHan = HAN_RE.test(translation)
-  if (target === 'en') return !hasKana && !hasHan
-  if (target === 'zh') return !hasKana
-  // ja: 明確にzhと分かるもの(かな無し+簡体字専用字あり)だけ除外
-  return !(hasHan && !hasKana && simplifiedRe.test(translation))
+  // D-8/CORE-5(監査 2026-09-29): 訳先の本文に無い文字体系を含む訳語は除外する(全言語。旧実装は ja/zh/en だけで、
+  // ko・es 等へは日本語・中国語の訳語を「必ず使う用語」として混ぜていた)
+  if (containsForeignScript(translation, target)) return false
+  // ja: 漢字は共有なので、明確にzhと分かるもの(かな無し+簡体字専用字あり)を追加で除外する
+  if (target === 'ja') return !(HAN_RE.test(translation) && !KANA_RE.test(translation) && simplifiedRe.test(translation))
+  return true
 }
 
 /**

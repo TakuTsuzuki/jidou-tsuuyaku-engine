@@ -1,5 +1,6 @@
 import type { Lang } from '@shared/types'
 import { SENTENCE_END_PATTERN as SENTENCE_END } from '@shared/sentenceEnd'
+import { textJoiner } from '@shared/segmentMerge'
 
 /**
  * S44-1: 字幕の速報(暫定)訳レーン。
@@ -68,8 +69,8 @@ export function splitSentences(text: string): { complete: string[]; tail: string
   return { complete: complete.filter(Boolean), tail: rest.trim() }
 }
 
-const joinFor = (target: Lang, parts: string[]): string =>
-  parts.filter(Boolean).join(target === 'ja' || target === 'zh' ? '' : ' ')
+// D-8: 連結の区切りは発言ログの段落連結と同じ規則(textJoiner)
+const joinFor = (target: Lang, parts: string[]): string => parts.filter(Boolean).join(textJoiner(target))
 
 export class ProvisionalTranslator {
   private segments = new Map<string, SegmentState>()
