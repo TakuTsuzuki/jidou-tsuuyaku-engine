@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { IPC } from '@shared/ipc'
 import { sendToWindow } from '../ipcSend'
-import type { Lang, ListenOptions, SpeakState } from '@shared/types'
+import type { Lang, ListenOptions, RefusedTranslationGuard, SpeakState } from '@shared/types'
 import type { SpeakPhase } from '@shared/speakMachine'
 import { acceptInterpreterUtterance, holdRealtimeAudio } from '@shared/micRouting'
 import { toArrayBuffer } from '@shared/pcm'
@@ -32,6 +32,11 @@ import { contentFreeDebugErrorClass } from '../debugPrivacy'
 import type { UtteranceScope, UtteranceStage } from '../runtime/UtteranceScope'
 
 /** コーディネータ(src/main/speak.ts)から注入する横断機能。 */
+/** 通訳経路の入口の結果。superseded(新しい開始に追い越された)は guard=null */
+export type InterpreterRouteEntry =
+  | { readonly ready: true }
+  | { readonly ready: false; readonly guard: RefusedTranslationGuard | null }
+
 export interface ConsecutiveInterpreterDeps {
   win(): BrowserWindow | null
   getLangs(): ListenOptions
@@ -64,7 +69,8 @@ export interface ConsecutiveInterpreterDeps {
   /** The controller admits the start before readiness or any provider await. */
   startToken(): AbortSignal
   startSuperseded(token: AbortSignal): boolean
-  enterRoute(): Promise<boolean>
+  /** S-A1: 経路を準備できなければ理由(guard)を返す。逐次通訳はそれで断る(続行しない) */
+  enterRoute(): Promise<InterpreterRouteEntry>
   exitRoute(): void
   armVirtualMicHealthCheck(): void
   /** speakingフェーズのウォッチドッグを既知TTS尺で張り直す(R10) */
@@ -162,6 +168,17 @@ export class ConsecutiveInterpreter {
     if (this.scope === scope) this.scope = null
   }
 
+  /**
+   * S-A1/S4-7(2026-09-29 決定): 通訳経路を準備できなかった開始は、収録・送話をせず理由つきで断る。
+   * 続行すると生声が相手へ届き、訳音声は誰も読まない仮想マイクへ流れるのに「通訳中」に見える。
+   * 同時通訳(S8-10)と同じく経路を確認できない状態で始めない。要求した経路は必ず戻す(S6-8)
+   */
+  private refuseForRoute(scope: UtteranceScope, guard: RefusedTranslationGuard | null): void {
+    this.deps.exitRoute()
+    this.deps.setState({ phase: 'idle', terminal: guard ? { kind: 'not_started', guard } : { kind: 'not_started' } })
+    this.finish(scope)
+  }
+
   private startWasSuperseded(scope: UtteranceScope, token: AbortSignal): boolean {
     if (!this.owns(scope)) return true
     if (!this.deps.startSuperseded(token)) return false
@@ -179,8 +196,9 @@ export class ConsecutiveInterpreter {
     try {
       await this.deps.prepareMode()
       if (this.startWasSuperseded(scope, token)) return
-      const interpreterRouteReady = await this.deps.enterRoute()
+      const route = await this.deps.enterRoute()
       if (this.startWasSuperseded(scope, token)) return
+      if (!route.ready) return this.refuseForRoute(scope, route.guard)
       // S8-1: 検証済みOpenAI(S2-6)なら音声→音声のリアルタイム通訳、
       // それ以外(キー無し・無効・クレジット切れ)はローカル段階パイプライン
       const useRelay = this.deps.relayAvailable()
@@ -188,7 +206,7 @@ export class ConsecutiveInterpreter {
       if (this.startWasSuperseded(scope, token)) return
       if (useRelay || chooseSpeakLane(!!llm && !llm.local) === 'realtime') {
         this.startRealtimeInterpreting(useRelay, scope)
-        if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
+        this.deps.armVirtualMicHealthCheck()
         return
       }
       // S62-1/CORE-1: 段階pipelineの逐次通訳STTも保存自分言語のApple(Listenと同じfactory)。通知はSpeakBarの経路へ
@@ -237,7 +255,7 @@ export class ConsecutiveInterpreter {
       }
       this.stt = stt
       this.deps.setState({ phase: 'recording', partial: '' })
-      if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
+      this.deps.armVirtualMicHealthCheck()
     } catch (err) {
       if (!this.owns(scope)) return
       // enterInterpreterRoute済みのため、開始失敗時も既定入力を実マイクへ必ず復元する(S6-8)
@@ -626,9 +644,10 @@ export class ConsecutiveInterpreter {
     // 退出は既存のidle遷移(コーディネータのsetState)に任せる=新しい退出経路を作らない
     const token = this.deps.startToken()
     try {
-      const interpreterRouteReady = await this.deps.enterRoute()
+      const route = await this.deps.enterRoute()
       if (this.startWasSuperseded(scope, token)) return
-      if (interpreterRouteReady) this.deps.armVirtualMicHealthCheck()
+      if (!route.ready) return this.refuseForRoute(scope, route.guard)
+      this.deps.armVirtualMicHealthCheck()
     } catch (err) {
       if (!this.owns(scope)) return
       // 録音経路のcatch(S6-8)と同じ後始末。呼び元(IPC invoke)へは投げ直さず通知で閉じる

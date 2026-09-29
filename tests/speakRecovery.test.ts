@@ -44,6 +44,7 @@ import {
 } from '../src/main/speak/consecutive'
 
 import type { ConsecutiveReadiness } from '../src/main/speak'
+import { startFailureGuard } from '@shared/translationGuard'
 
 /** S4-7: 開始準備の結果(拒否は理由つき)。READY/NOT_READY は旧 true/false と同じ意味 */
 const READY: ConsecutiveReadiness = { ready: true }
@@ -253,7 +254,7 @@ function makeConsecutiveHarness(overrides: Partial<ConsecutiveInterpreterDeps> =
     targetLang: () => 'en',
     startToken: () => new AbortController().signal,
     startSuperseded: () => false,
-    enterRoute: vi.fn(async () => true),
+    enterRoute: vi.fn(async () => ({ ready: true as const })),
     exitRoute: vi.fn(),
     armVirtualMicHealthCheck: vi.fn(),
     armSpeakingWatchdog: vi.fn(),
@@ -299,15 +300,46 @@ describe('S52-12: Speakバー直接発話(commitText)も仮想マイク経路に
     expect(deps.setState).toHaveBeenCalledWith({ phase: 'idle', terminal: { kind: 'failed' } })
   })
 
-  it('ルート進入がok:falseでも録音経路と同じく発話は続行し、健全性チェックだけ張らない', async () => {
-    // 通知(「AI音声は相手に届きません」)はenterRoute実装側(speak.ts)が発行済み(CORE-6: 続行)
+  // S-A1/S4-7(2026-09-29 決定): 経路を準備できなければ、逐次通訳は始めずに理由つきで断る。
+  // 旧挙動(続行)は生声が相手へ届き、訳音声は誰も読まない仮想マイクへ流れるのに「通訳中」に見えた
+  it('ルートを準備できなければ直接発話も送話せず、経路を戻して理由つきの not_started で終える', async () => {
     resetTtsMock(wav())
-    const { deps, interpreter } = makeConsecutiveHarness({ enterRoute: vi.fn(async () => false) })
+    const guard = startFailureGuard('audio_route_lease_busy')
+    const { deps, interpreter } = makeConsecutiveHarness({ enterRoute: vi.fn(async () => ({ ready: false as const, guard })) })
 
     await interpreter.commitText('こんにちは')
 
+    expect(synthesize).not.toHaveBeenCalled()
+    expect(deps.sendTtsAudio).not.toHaveBeenCalled()
     expect(deps.armVirtualMicHealthCheck).not.toHaveBeenCalled()
-    expect(deps.sendTtsAudio).toHaveBeenCalledTimes(1)
+    expect(deps.exitRoute).toHaveBeenCalled()
+    expect(deps.setState).toHaveBeenLastCalledWith({ phase: 'idle', terminal: { kind: 'not_started', guard } })
+  })
+
+  it('ルートを準備できなければ収録も始めず、経路を戻して理由つきの not_started で終える', async () => {
+    const guard = startFailureGuard('audio_route_driver_outdated')
+    const { deps, interpreter } = makeConsecutiveHarness({ enterRoute: vi.fn(async () => ({ ready: false as const, guard })) })
+
+    await interpreter.startRecording()
+
+    expect(sttSessions).toHaveLength(0)
+    expect(deps.setState).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'recording' }))
+    expect(deps.exitRoute).toHaveBeenCalled()
+    expect(deps.setState).toHaveBeenLastCalledWith({ phase: 'idle', terminal: { kind: 'not_started', guard } })
+  })
+
+  it('本体: 経路の切替に失敗した逐次通訳は Realtime を開かず、理由(route_unavailable)つきで断って既定入力を戻す', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    resetLlmMock({ local: false })
+    routeOn.mockResolvedValueOnce({ ok: false, realMicName: null, reason: 'route unavailable' })
+    const { controller } = makeSpeakController()
+
+    controller.onHotkeyTap()
+    await vi.waitFor(() => expect(controller.getState()).toMatchObject({ phase: 'idle', terminal: { kind: 'not_started' } }))
+
+    expect(sessions).toHaveLength(0)
+    expect(controller.getState()).toMatchObject({ terminal: { kind: 'not_started', guard: { reason: 'route_unavailable' } } })
+    await vi.waitFor(() => expect(routeOff).toHaveBeenCalled())
   })
 
   it('統合: commitTextで既定入力を仮想マイクへ切替え、排水完了のidle復帰で復元する', async () => {

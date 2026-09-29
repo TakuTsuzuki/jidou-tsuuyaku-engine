@@ -119,20 +119,20 @@ const TEXT = {
     en: 'The on-device translation status could not be verified. Check again from Settings.'
   },
   route_lease_busy: {
-    ja: '別の通訳プロセスが仮想マイクを使用中のため、同時通訳を開始できませんでした。もう一度お試しください。',
-    en: 'Another interpreter process is using the virtual microphone, so simultaneous interpretation could not start. Try again.'
+    ja: '別の通訳プロセスが仮想マイクを使用中のため、通訳を開始できませんでした。もう一度お試しください。',
+    en: 'Another interpreter process is using the virtual microphone, so interpretation could not start. Try again.'
   },
   route_driver_outdated: {
-    ja: '仮想マイクのドライバが古いため、同時通訳を開始できませんでした。ドライバを更新してください。',
-    en: 'The virtual microphone driver is outdated, so simultaneous interpretation could not start. Update the driver.'
+    ja: '仮想マイクのドライバが古いため、通訳を開始できませんでした。ドライバを更新してください。',
+    en: 'The virtual microphone driver is outdated, so interpretation could not start. Update the driver.'
   },
   route_unavailable: {
-    ja: '仮想マイクへ切り替えられなかったため、同時通訳を開始できませんでした。もう一度お試しください。',
-    en: 'Could not switch to the virtual microphone, so simultaneous interpretation could not start. Try again.'
+    ja: '仮想マイクへ切り替えられなかったため、通訳を開始できませんでした。もう一度お試しください。',
+    en: 'Could not switch to the virtual microphone, so interpretation could not start. Try again.'
   },
   start_failed: {
-    ja: '同時通訳を開始できませんでした。もう一度お試しください。',
-    en: 'Simultaneous interpretation could not start. Try again.'
+    ja: '通訳を開始できませんでした。もう一度お試しください。',
+    en: 'Interpretation could not start. Try again.'
   }
 } as const satisfies Record<TranslationGuardReason, GuardCopy>
 

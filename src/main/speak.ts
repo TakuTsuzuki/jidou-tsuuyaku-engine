@@ -10,7 +10,8 @@ import {
 } from './helperProcesses'
 import { audioRoute, audioRouteOperationWindowMs } from './audioRoute/runtime'
 import type { RouteBoundary, RouteResult } from './audioRoute'
-import { ConsecutiveInterpreter } from './speak/consecutive'
+import { ConsecutiveInterpreter, type InterpreterRouteEntry } from './speak/consecutive'
+import { startFailureGuard } from '@shared/translationGuard'
 import { LiveInterpreter } from './speak/live'
 import { SpeakPlayback } from './speak/playback'
 import { profilePromptSection } from './pipeline/profile/inject'
@@ -621,7 +622,7 @@ export class SpeakController {
    * S6-8: 通訳モード区間の既定入力切替(→仮想マイク)。会議アプリへは無音になり生声が漏れない。
    * `ready` は「最新観測にもとづいて開始を許可した」であって、相手の受信保証ではない。
    */
-  private async enterInterpreterRoute(token: AbortSignal): Promise<boolean> {
+  private async enterInterpreterRoute(token: AbortSignal): Promise<InterpreterRouteEntry> {
     const requestId = `speak-on-${++this.routeSequence}`
     const deadline = Date.now() + audioRouteOperationWindowMs
     this.pendingRouteOff = null // 新しい ON は保留中の OFF を追い越す。以後の OFF は新しい要求になる
@@ -630,18 +631,19 @@ export class SpeakController {
     if (!this.ownsStart(token)) {
       // 失効させた側(cancel / stop / 新しい開始)が経路を要求済み。ここで OFF を出すと、
       // 追い越した新しい開始の ON を取り消してしまう(S-A5, S8-13)
-      return false
+      return { ready: false, guard: null }
     }
     if (result.kind === 'ready') {
       this.onInterpreterMic?.(result.captureName)
-      return true
+      return { ready: true }
     }
     this.onInterpreterMic?.(null)
     if (result.kind === 'failed') {
       this.onMessage?.(`通訳モード: ${routeFaultMessage(result.reason)}(AI音声は相手に届きません)`)
       this.onRouteFailure?.(result.reason)
+      return { ready: false, guard: startFailureGuard(result.reason) }
     }
-    return false
+    return { ready: false, guard: null }
   }
 
   private onRouteFailure: ((reason: string) => void) | null = null
@@ -830,7 +832,7 @@ export class SpeakController {
       }
       if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
 
-      const interpreterRouteReady = await this.enterInterpreterRoute(token)
+      const interpreterRouteReady = (await this.enterInterpreterRoute(token)).ready
       if (!this.ownsStart(token) || this.phaseNow() !== 'idle') return false
       // 同時通訳では仮想マイクが安全境界そのもの。経路を確認できない状態で
       // liveを公開すると、生声を相手へ漏らしながら「AI訳を送出中」と表示してしまう。
