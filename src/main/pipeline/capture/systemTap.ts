@@ -173,6 +173,9 @@ export function startSystemTap(
     }
 
     proc.stdout!.on('data', (chunk: Buffer) => {
+      // L-A7(監査 2026-09-29): stop 後にパイプへ残った出力は前の区間の音声。止めた直後に次の区間を始めると
+      // そちらへ入っていた。区間の外なので CORE-2 の取りこぼしには当たらない
+      if (stopping) return
       if (!formatReady) {
         pendingStdout.push(Buffer.from(chunk))
         return

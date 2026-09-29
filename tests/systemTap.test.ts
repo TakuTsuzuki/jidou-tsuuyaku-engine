@@ -74,6 +74,24 @@ describe('S6-9 タップ準備境界', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('L-A7(監査 2026-09-29): stop 後にパイプへ残った出力は受け取らない(止めた直後の再開へ前の区間の音声を入れない)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'system-tap-residue-'))
+    const helper = join(dir, 'audio-tap-fixture')
+    writeFileSync(
+      helper,
+      `#!/usr/bin/env node\nprocess.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n')\nprocess.stdout.write(Buffer.alloc(${PCM_FRAME_BYTES}))\nprocess.on('SIGTERM', () => { process.stdout.write(Buffer.alloc(${PCM_FRAME_BYTES * 4})); setTimeout(() => process.exit(0), 50) })\nsetInterval(() => {}, 1000)\n`
+    )
+    chmodSync(helper, 0o755)
+    let frames = 0
+    const tap = startSystemTap(helper, () => { frames += 1 }, () => {})
+    await expect(tap.ready).resolves.toBe(true)
+    const beforeStop = frames
+    tap.stop()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(frames).toBe(beforeStop)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('audio-tapの形式確定と最初の完全PCMフレームまでreadyを解決しない', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'system-tap-ready-'))
     const helper = join(dir, 'audio-tap-fixture')
