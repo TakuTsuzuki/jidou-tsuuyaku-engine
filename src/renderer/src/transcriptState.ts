@@ -1,4 +1,4 @@
-import { applyTranslationUpdate, upsertTranscriptSegment } from '@shared/transcriptTimeline'
+import { applyTranslationUpdate, compareTranscriptSegments, upsertTranscriptSegment } from '@shared/transcriptTimeline'
 import type { TranscriptSegment, TranslationUpdate } from '@shared/types'
 
 type Change =
@@ -32,7 +32,8 @@ export class TranscriptState {
       commit: (snapshot) => {
         if (this.pending !== pending) return false
         this.pending = null
-        const initial = snapshot.reduce(upsertTranscriptSegment, [])
+        // 再読込の初期表示は時系列(保存・議事録と同じ順)。会議中の確定の順は main が持たないので再現しない
+        const initial = [...snapshot].sort(compareTranscriptSegments).reduce(upsertTranscriptSegment, [])
         this.replace(pending.changes.reduce(apply, initial))
         return true
       },

@@ -16,8 +16,14 @@ export function upsertTranscriptSegment(
   const updated = previous ? { ...previous, ...incoming } : incoming
   if (previous && sameTranscriptValue(previous, updated)) return segments
   const next = [...segments]
-  if (index < 0) {
-    // Most events append at the tail. Binary insertion also handles late finals.
+  // S1-13(v2)①: 確定した行は確定した順に並び、確定済みの行の上へ後から割り込まない(読んだ行が跳ねない)。
+  // 時系列(終了時刻)で並べるのは保存・議事録(compareTranscriptSegments)。会議中の表示は確定の順を守る
+  if (previous?.isFinal && updated.isFinal) {
+    next[index] = updated
+  } else if (updated.isFinal) {
+    if (previous) next.splice(index, 1)
+    appendFinal(next, updated)
+  } else if (!previous) {
     insertTranscript(next, updated)
   } else if (compareTranscriptSegments(previous, updated) === 0) {
     next[index] = updated
@@ -26,6 +32,12 @@ export function upsertTranscriptSegment(
     insertTranscript(next, updated)
   }
   return next
+}
+
+/** 確定列(先頭から続く確定行)の末尾へ置く。未確定の行は常にその後ろ */
+function appendFinal(segments: TranscriptSegment[], segment: TranscriptSegment): void {
+  const firstPartial = segments.findIndex((row) => !row.isFinal)
+  segments.splice(firstPartial < 0 ? segments.length : firstPartial, 0, segment)
 }
 
 /**
