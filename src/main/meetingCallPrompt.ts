@@ -25,12 +25,25 @@ export interface CallCandidate {
   app: MeetingApp | null
 }
 
+/** 通話の形: 入力と出力を両方 IO 中 */
+function isCallShaped(reader: CaptureReader): boolean {
+  return reader.output && reader.inputs.length > 0
+}
+
+/**
+ * 自分のプロセス木(`ps`)が判定に要るか。除外は通話の形の読み手にしか効かないので、それが居なければ要らない
+ * (監査 2026-09-29 N5: 待機中も 5 秒ごとに ps を起動していた)
+ */
+export function needsOwnProcessTree(readers: readonly CaptureReader[]): boolean {
+  return readers.some(isCallShaped)
+}
+
 /** 通話中の候補: 自分のプロセス木と音声入力アプリを除き、入力と出力を両方 IO 中のプロセス。表のアプリを先に */
 export function callCandidates(readers: readonly CaptureReader[], selfPids: readonly number[]): CallCandidate[] {
   const self = new Set(selfPids)
   const byKey = new Map<string, CallCandidate>()
   for (const reader of readers) {
-    if (self.has(reader.pid) || !reader.output || reader.inputs.length === 0 || isNotACallApp(reader.bundleId)) continue
+    if (self.has(reader.pid) || !isCallShaped(reader) || isNotACallApp(reader.bundleId)) continue
     const app = meetingAppFor(reader.bundleId)
     const key = app?.id ?? (reader.bundleId || `pid:${reader.pid}`)
     if (!byKey.has(key)) byKey.set(key, { key, app })

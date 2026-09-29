@@ -23,6 +23,7 @@ import type { NinjaMicWriterDiagnosticsV1 } from './audio/NinjaMicWriterDiagnost
 import type { SetupSummary, UiLanguage } from '@shared/types'
 import { resolveAudioDeviceUid } from '@shared/virtualMic'
 import type { BrowserWindow } from 'electron'
+import { needsOwnProcessTree } from './meetingCallPrompt'
 
 /**
  * S33-2: 外部プロセス生成の単一マネージャ(T71段階2)。
@@ -471,7 +472,9 @@ export function interpreterPathVerdict(): Promise<InterpreterPathView | null> {
 export function callObservation(): Promise<{ readers: CaptureReader[]; selfPids: number[] } | null> {
   return loadAudioSetup().then(async (mod) => {
     const readers = await mod.captureReaders()
-    return readers ? { readers, selfPids: await mod.ownProcessTree() } : null
+    if (!readers) return null
+    // N5: 通話の形の読み手が居ないときは自分のプロセス木を引かない(候補の判定は変わらない)
+    return { readers, selfPids: needsOwnProcessTree(readers) ? await mod.ownProcessTree() : [] }
   }).catch(() => null)
 }
 

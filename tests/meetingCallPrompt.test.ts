@@ -8,8 +8,7 @@ import {
   calendarPromptText,
   createMinutesQuestionSlot,
   MeetingCallPrompt,
-  type MeetingCallPromptPorts
-} from '../src/main/meetingCallPrompt'
+  type MeetingCallPromptPorts, needsOwnProcessTree } from '../src/main/meetingCallPrompt'
 import type { CaptureReader } from '../src/shared/interpreterPath'
 import { isNotACallApp, meetingAppFor, meetingAppName } from '../src/shared/meetingApps'
 
@@ -204,3 +203,13 @@ describe('S75-5 会議の問いの通知は 1 枠', () => {
     expect(first.close).not.toHaveBeenCalled()
   })
 })
+
+describe('N5(監査 2026-09-29): 待機中は自分のプロセス木を引かない', () => {
+  it('入力と出力を同時に使う読み手が居なければ ps は要らず、居れば要る', () => {
+    expect(needsOwnProcessTree([])).toBe(false)
+    expect(needsOwnProcessTree([{ pid: 10, bundleId: 'com.apple.Music', output: true, inputs: [] }] as never)).toBe(false)
+    expect(needsOwnProcessTree([{ pid: 11, bundleId: 'com.aqua.voice', output: false, inputs: ['BuiltInMic'] }] as never)).toBe(false)
+    expect(needsOwnProcessTree([{ pid: 12, bundleId: 'us.zoom.xos', output: true, inputs: ['BuiltInMic'] }] as never)).toBe(true)
+  })
+})
+
