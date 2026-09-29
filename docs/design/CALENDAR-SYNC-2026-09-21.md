@@ -50,7 +50,7 @@ Listen 停止(S72-3)
 | D3 | 一致した既存予定からは**題名だけ**借りる(重なりが短い方の 1/2 以上、終日予定は除外、最大重なりを採用) | 検索で元の予定と並ぶ・題名で探せる。時間帯は実際の録音区間(t0WallMs〜停止)を正とし、予定の時刻へは寄せない |
 | D4 | メモ本文に議事録を入れる(上限 8,000 文字、超過は省略注記+ファイル参照) | Calendar.app の検索はメモ本文にも一致する(§7 で実機確認)。上限は同期先(iCloud/Google)の制限より十分小さく、表示が壊れない大きさ |
 | D5 | 予定 ID は `history-meta.json` の session エントリに持つ(表示名・フォルダと同じ場所) | 予定 ID は会話の事実(segments.jsonl)ではなく表示・連携のメタ。meeting.json は 1 回書き(S35-1)なので触らない |
-| D6 | **設定は既定 OFF**。ON の操作に OS の許可要求を紐づけ、拒否なら OFF のまま案内だけ出す | 端末外(iCloud/Google)へ議事録が同期される選択は明示 opt-in。停止時に初めて許可ダイアログが出る驚きを避ける。カレンダーの選択 UI は置かない(概念を増やさない。要望が出たら足す) |
+| D6 | ~~設定は既定 OFF~~ **2026-09-23 owner 裁定で既定 ON へ変更**(現行は [SPECS S73-6](../SPECS.md) v3、[R28-3](../REQUIREMENTS.md))。当初案: ON の操作に OS の許可要求を紐づけ、拒否なら OFF のまま案内だけ出す | 端末外(iCloud/Google)へ議事録が同期される選択は明示 opt-in。停止時に初めて許可ダイアログが出る驚きを避ける。カレンダーの選択 UI は置かない(概念を増やさない。要望が出たら足す) |
 | D7 | 失敗は停止処理を待たせず、既存の「議事録の自動保存に失敗」と同じ 1 行通知に有界化する | カレンダーは派生物。会議・保存・履歴の経路を巻き込まない(CORE-1 の精神。ただし音声レーンではないのでモード×レーン表の対象外) |
 | D8 | 過去会議の一括同期(移行バッチ)は作らない | S31-4 の自動命名移行と同じ教訓: 起動のたびに全履歴へ外部効果を出す常設バッチは求められていない。必要なら履歴のコンテキストメニューに「カレンダーへ送る」を足す([OPEN]) |
 
@@ -80,7 +80,7 @@ Listen 停止(S72-3)
 | 実行 | `src/main/calendarSync.ts` | helper 呼び出し(swiftc リビルド含む)、upsert、削除、許可要求 |
 | 停止フック | `src/main/listen.ts` `saveAutomaticMinutes` → `syncNoteToCalendar` | minutes.md 書き込み後に非同期で実行。ノートの時間帯は停止時点で固定 |
 | 履歴メタ | `src/shared/history.ts` / `src/main/history.ts` | `calendarEventId`、`historyDisplayTitle`、削除時の予定片付け |
-| 設定 | `src/shared/types.ts` / `src/main/settings.ts` / `SettingsModal.tsx` | `calendarSync`(既定 OFF)。「保存とプライバシー」節のトグル+拒否時の案内 |
+| 設定 | `src/shared/types.ts` / `src/main/settings.ts` / `SettingsModal.tsx` | `calendarSync`(当初は既定 OFF、現行は既定 ON=S73-6 v3)。「保存とプライバシー」節のトグル+拒否時の案内 |
 | IPC | `src/shared/ipc.ts` / `src/preload/index.ts` / `UiIpcRegistry.ts` | `calendar:request-access`、`settings:open-privacy` に `calendars` pane |
 | native | `scripts/calendar-apple.swift` / `scripts/build-native-calendar-apple.mjs` / `build-native-lib.mjs` | helper と系譜 |
 | 配布 | `package.json` extendInfo | `NSCalendarsFullAccessUsageDescription` |
