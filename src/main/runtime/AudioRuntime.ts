@@ -592,7 +592,8 @@ let lastAppleSpeechReady = true
 let lastSimultaneousStartFailure: ReturnType<typeof startFailureGuard> | null = null
 let lastRouteFailureReason: string | null = null
 export function rememberSimultaneousStartFailure(failure: unknown): void {
-  void failure
+  // 押下後の失敗の中身は注釈(閉じた理由)へ写すと消えるので、診断のため main のログに残す(本文・鍵は含まない)
+  console.warn(`[simul] start failed: ${failure instanceof Error ? failure.message : String(failure)}`)
   rememberSimultaneousFailure(startFailureGuard(lastRouteFailureReason))
 }
 function rememberSimultaneousFailure(guard: ReturnType<typeof startFailureGuard>): void {

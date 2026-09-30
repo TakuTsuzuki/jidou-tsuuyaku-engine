@@ -50,12 +50,45 @@ const PAIRS = {
 type PairId = keyof typeof PAIRS
 
 interface DebugState {
-  status: AppStatus
+  status: AppStatus & { notice?: { messageId?: string } | null }
   speakPhase: string
   rtAudioBytes: number
+  /** S9-6: 認識した原文(source)と送出した訳文(spoken) */
+  speakText?: { source: string; spoken: string }
+}
+
+/**
+ * 周ごとの状態の時系列(500ms 間隔)。失敗したとき、live が落ちた時刻・理由・経路の判定・注釈を変化点だけ出す。
+ * 「訳音声のバイト数」は無音の受信でも増えるので、到達の待ち合わせには訳文(spoken)の増加を使う
+ */
+class StateTimeline {
+  private readonly rows: string[] = []
+  private last = ''
+  private timer: ReturnType<typeof setInterval> | null = null
+
+  start(from: number): void {
+    this.timer = setInterval(() => {
+      void getState().then((s) => {
+        // 成立後に止まった理由は開始ゲートの判定(liveLostGuard、AP-133)に残る
+        const row = JSON.stringify({ phase: s.speakPhase, guard: s.status.simultaneousGuard,
+          notice: s.status.notice?.messageId, processing: s.status.processingState.kind })
+        if (row === this.last) return
+        this.last = row
+        this.rows.push(`+${((Date.now() - from) / 1000).toFixed(1)}s ${row}`)
+      }).catch(() => {})
+    }, 500)
+  }
+
+  stop(): string[] {
+    if (this.timer) clearInterval(this.timer)
+    return this.rows
+  }
 }
 interface CheckResult { check: string; outcome: '✅' | '❌'; detail: string }
-interface InputSample { t: number; uid: string }
+/** t0=観測の要求を出した時刻、t=結果を受けた時刻。既定入力はこの間のどこかの値 */
+interface InputSample { t0: number; t: number; uid: string }
+/** 奪取の窓の終わりから、この時間内に始まった観測は窓の値を読んだ可能性があるので数えない */
+const WINDOW_GRACE_MS = 1_000
 
 const results: CheckResult[] = []
 const push = (check: string, ok: boolean, detail: string) => results.push({ check, outcome: ok ? '✅' : '❌', detail })
@@ -81,8 +114,9 @@ class InputWatcher {
     this.timer = setInterval(() => {
       if (this.busy) return
       this.busy = true
+      const t0 = Date.now()
       execFileAsync(bin('audio-setup'), ['status'], { timeout: 5_000 })
-        .then(({ stdout }) => { this.samples.push({ t: Date.now(), uid: (JSON.parse(stdout) as { defaultInput: string }).defaultInput }) })
+        .then(({ stdout }) => { this.samples.push({ t0, t: Date.now(), uid: (JSON.parse(stdout) as { defaultInput: string }).defaultInput }) })
         .catch(() => {})
         .finally(() => { this.busy = false })
     }, 250)
@@ -92,16 +126,22 @@ class InputWatcher {
     if (this.timer) clearInterval(this.timer)
   }
 
-  /** [from,to) の区間で既定入力が仮想マイク以外だった時間(ms)。exclude の窓(奪取の注入)の中は数えない */
-  offVirtualMs(from: number, to: number, vmicUid: string, exclude: Array<[number, number]>): number {
+  /**
+   * [from,to) の区間で既定入力が仮想マイク以外だった時間(ms)と、その区間の一覧(from からの秒)。
+   * 観測の [t0,t] が奪取の窓(+WINDOW_GRACE_MS)に掛かるものは、窓の値を読んだ可能性があるので数えない
+   */
+  offVirtual(from: number, to: number, vmicUid: string, exclude: Array<[number, number]>): { ms: number; spans: string[] } {
     const inRange = this.samples.filter((s) => s.t >= from && s.t < to)
-    let total = 0
+    let ms = 0
+    const spans: string[] = []
     for (let i = 0; i < inRange.length; i++) {
       const s = inRange[i]
-      if (s.uid === vmicUid || exclude.some(([a, b]) => s.t >= a && s.t <= b)) continue
-      total += (inRange[i + 1]?.t ?? to) - s.t
+      if (s.uid === vmicUid || exclude.some(([a, b]) => s.t0 <= b + WINDOW_GRACE_MS && s.t >= a)) continue
+      const end = inRange[i + 1]?.t ?? to
+      ms += end - s.t
+      spans.push(`+${((s.t - from) / 1000).toFixed(1)}s〜+${((end - from) / 1000).toFixed(1)}s ${s.uid}`)
     }
-    return total
+    return { ms, spans }
   }
 }
 
@@ -143,9 +183,11 @@ async function main(): Promise<void> {
     await postJson('/listen-start', { meetingLang: pair.meeting, myLang: pair.my })
     await postJson('/listen-stop', {})
     await postJson('/ui/meeting-start', {})
-    await postJson('/ui/processing-mode', { mode: 'cloud' })
+    // 入場を断られても(409)理由は processingState.entry に残るので、投げずに状態から判定する
+    const boostError = await postJson('/ui/processing-mode', { mode: 'cloud' }).then(() => '', (err: Error) => err.message)
     const boosted = await waitForState((s) => s.status.processingState.kind === 'boost_active', 30_000)
-    push('Boost(画面と同じ入口)', !!boosted, boosted ? 'boost_active' : `processing=${(await getState()).status.processingState.kind}`)
+    push('Boost(画面と同じ入口)', !!boosted, boosted ? 'boost_active'
+      : `${boostError} processing=${JSON.stringify((await getState()).status.processingState).slice(0, 300)}`)
     if (!boosted) return
     watcher.start()
 
@@ -173,18 +215,28 @@ async function runCycle(
   }
 ): Promise<void> {
   const label = `周${cycle}`
-  const before = await getState()
+  const onAt = Date.now()
   await postJson('/ui/simultaneous', { on: true })
-  const live = await waitForState((s) => s.speakPhase === 'live', 15_000)
+  const live = await waitForState((s) => s.speakPhase === 'live', 30_000)
   if (!live) {
-    push(`${label} 同時通訳 ON`, false, `phase=${(await getState()).speakPhase} processing=${(await getState()).status.processingState.kind}`)
+    // 入れなかった理由を、画面が出す注釈・開始ゲートの判定から残す
+    const s = await getState()
+    const why = { phase: s.speakPhase, processing: s.status.processingState.kind, guard: s.status.simultaneousGuard,
+      notice: (s.status as { notice?: unknown }).notice, message: (s.status as { message?: unknown }).message }
+    push(`${label} 同時通訳 ON`, false, JSON.stringify(why).slice(0, 400))
+    await postJson('/ui/simultaneous', { on: false }).catch(() => {})
+    await delay(3_000)
     return
   }
   const liveFrom = Date.now()
+  console.log(`[${label}] live まで ${((liveFrom - onAt) / 1000).toFixed(1)}s`)
+  const timeline = new StateTimeline()
+  timeline.start(liveFrom)
   const onInput = await waitForDefaultInput(root, ctx.vmicUid, 5_000)
   push(`${label} ON で既定入力が仮想マイク`, onInput === ctx.vmicUid, describeInput(root, onInput))
 
   const recording = join(ctx.work, `cycle${cycle}.wav`)
+  const recorderAt = Date.now()
   const recorder = spawn(bin('audio-record'), [virtualMic, recording, '--device-uid', ctx.vmicUid, '--channels', '1', '--until-sigterm'],
     { stdio: 'ignore' })
   await delay(1_500)
@@ -206,23 +258,48 @@ async function runCycle(
     reclaimMs.map((ms) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : `>${RECLAIM_LIMIT_MS / 1000}s`)).join(' / '))
 
   // 相手に届くか: 奪取の後に話し、訳音声が仮想マイクに乗ることを録音で確かめる
+  const spokenBefore = (await getState()).speakText?.spoken ?? ''
   await execFileAsync(bin('audio-play'), [virtualMic, ctx.fixture, '1'], { timeout: 30_000 })
-  const spoke = await waitForState((s) => s.rtAudioBytes > before.rtAudioBytes, 30_000)
-  await delay(8_000) // 訳音声の再生の終わりまで録る
-  const stillLive = (await getState()).speakPhase === 'live'
-  push(`${label} 奪取の後も live が続く`, stillLive && !!spoke, `phase=${(await getState()).speakPhase} rt+${(spoke?.rtAudioBytes ?? before.rtAudioBytes) - before.rtAudioBytes}B`)
+  // 録音には原文(日本語)も折り返しで入り、英語の認識を崩す。原文を流し終えた後だけを認識にかける
+  const afterSourceSec = (Date.now() - recorderAt) / 1000
+  // 訳文(送出した transcript)が増えるまで待ち、読み上げの終わりまで録る
+  const spoke = await waitForState((s) => (s.speakText?.spoken ?? '') !== spokenBefore, 30_000)
+  if (spoke) {
+    // 訳文が伸びきる(3秒変わらない)まで待ち、読み上げの残りを録る
+    let last = spoke.speakText?.spoken ?? ''
+    let stableSince = Date.now()
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline && Date.now() - stableSince < 3_000) {
+      await delay(500)
+      const text = (await getState().catch(() => null))?.speakText?.spoken ?? last
+      if (text !== last) { last = text; stableSince = Date.now() }
+    }
+    await delay(3_000)
+  }
+  const now = await getState()
+  const stillLive = now.speakPhase === 'live'
+  const source = (now.speakText?.source ?? '').slice(-60)
+  push(`${label} 奪取の後も live が続き、訳文が出る`, stillLive && !!spoke,
+    `phase=${now.speakPhase} 原文=「${source}」 訳文=「${(now.speakText?.spoken ?? '').slice(spokenBefore.length).slice(0, 80)}」`)
   const liveTo = Date.now()
   recorder.kill('SIGTERM')
   await new Promise<void>((r) => { recorder.once('exit', () => r()); setTimeout(r, 5_000) })
 
-  const heard = await transcribeRecording(recording, ctx.pair.locale, ctx.work)
+  const { text: heard, diag } = await transcribeRecording(recording, ctx.pair.locale, ctx.work, afterSourceSec)
   const hits = ctx.pair.keywords.filter((pattern) => pattern.test(heard)).length
-  push(`${label} 訳音声が仮想マイクに届く(約束3)`, hits >= 2, `語 ${hits}/${ctx.pair.keywords.length}: ${heard.replace(/\s+/gu, ' ').slice(0, 160) || '(認識なし)'}`)
+  push(`${label} 訳音声が仮想マイクに届く(約束3)`, hits >= 2,
+    `語 ${hits}/${ctx.pair.keywords.length}: ${heard.replace(/\s+/gu, ' ').slice(0, 160) || '(認識なし)'} [${diag}]`)
 
   // 生声: 同時通訳の区間で、注入した奪取の窓の外に仮想マイク以外を指していた時間
-  const offMs = ctx.watcher.offVirtualMs(liveFrom + 5_000, liveTo, ctx.vmicUid, driftWindows)
-  push(`${label} 生声の経路なし(奪取の窓の外で仮想マイク以外=0)`, offMs === 0, `${offMs}ms`)
+  const off = ctx.watcher.offVirtual(liveFrom + 5_000, liveTo, ctx.vmicUid, driftWindows)
+  const windows = driftWindows.map(([a, b]) => `+${((a - liveFrom - 5_000) / 1000).toFixed(1)}〜+${((b - liveFrom - 5_000) / 1000).toFixed(1)}s`).join(' ')
+  push(`${label} 生声の経路なし(奪取の窓の外で仮想マイク以外=0)`, off.ms === 0,
+    `${off.ms}ms${off.spans.length ? ` 外れ: ${off.spans.slice(0, 4).join(' / ')}` : ''}(奪取の窓: ${windows})`)
 
+  const rows = timeline.stop()
+  if (results.some((r) => r.check.startsWith(label) && r.outcome === '❌')) {
+    console.log(`[${label}] 状態の変化点:\n  ${rows.join('\n  ')}`)
+  }
   await postJson('/ui/simultaneous', { on: false })
   const idle = await waitForState((s) => s.speakPhase !== 'live', 10_000)
   const offInput = await waitForDefaultInput(root, ctx.originalInput, 10_000)
@@ -230,14 +307,23 @@ async function runCycle(
   await delay(2_000)
 }
 
-/** 録音(Float32・機器のレート)を 16kHz PCM16 mono にし、Apple の認識で確定文を得る */
-async function transcribeRecording(wav: string, locale: string, work: string): Promise<string> {
-  if (!existsSync(wav)) return ''
+/**
+ * 録音(Float32・機器のレート)を 16kHz PCM16 mono にし、Apple の認識で確定文を得る。
+ * diag は録音の長さ・最大振幅と認識の event 数(認識なしのとき、録れていないのか認識できないのかを分ける)
+ */
+async function transcribeRecording(wav: string, locale: string, work: string, skipSec = 0): Promise<{ text: string; diag: string }> {
+  if (!existsSync(wav)) return { text: '', diag: '録音ファイルなし' }
   const pcmWav = join(work, `${Date.now()}-16k.wav`)
   execFileSync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', wav, pcmWav], { stdio: 'ignore' })
-  const pcm = readWavData(readFileSync(pcmWav))
-  const child = spawn(bin('stt-apple'), ['run', '--locale', locale], { stdio: ['pipe', 'pipe', 'ignore'] })
+  const whole = readWavData(readFileSync(pcmWav))
+  const pcm = whole.subarray(Math.min(whole.length, Math.floor(skipSec * 16_000) * 2))
+  let peak = 0
+  for (let at = 0; at + 1 < pcm.length; at += 2) peak = Math.max(peak, Math.abs(pcm.readInt16LE(at)))
+  const child = spawn(bin('stt-apple'), ['run', '--locale', locale], { stdio: ['pipe', 'pipe', 'pipe'] })
   const texts: string[] = []
+  const events = new Map<string, number>()
+  let stderr = ''
+  child.stderr.on('data', (bytes: Buffer) => { stderr = (stderr + bytes.toString('utf8')).slice(-300) })
   let rest = ''
   child.stdout.on('data', (bytes: Buffer) => {
     rest += bytes.toString('utf8')
@@ -246,7 +332,10 @@ async function transcribeRecording(wav: string, locale: string, work: string): P
       const line = rest.slice(0, index); rest = rest.slice(index + 1)
       try {
         const event = JSON.parse(line) as { type?: string; stream?: string; text?: string }
-        if (event.type === 'final' && event.stream === 'accurate' && event.text?.trim()) texts.push(event.text.trim())
+        const key = `${event.type ?? '?'}${event.stream ? `/${event.stream}` : ''}`
+        events.set(key, (events.get(key) ?? 0) + 1)
+        // 録音には原文(日本語)も入り、accurate の区切りが崩れて訳文を落とすことがある。fast の確定も語の照合に使う
+        if (event.type === 'final' && event.text?.trim()) texts.push(event.text.trim())
       } catch {
         // NDJSON 以外の行は無視する
       }
@@ -258,7 +347,9 @@ async function transcribeRecording(wav: string, locale: string, work: string): P
   }
   child.stdin.end()
   await Promise.race([closed, delay(60_000)])
-  return texts.join(' ')
+  const eventText = [...events].map(([k, n]) => `${k}=${n}`).join(',') || 'event なし'
+  const diag = `録音 ${(whole.length / 32_000).toFixed(1)}s のうち原文の後 ${(pcm.length / 32_000).toFixed(1)}s peak=${(peak / 32768).toFixed(3)}; ${eventText}${stderr.trim() ? `; stderr: ${stderr.trim().replace(/\s+/gu, ' ').slice(-120)}` : ''}`
+  return { text: texts.join(' '), diag }
 }
 
 function readWavData(file: Buffer): Buffer {
