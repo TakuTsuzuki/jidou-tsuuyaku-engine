@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -89,6 +89,28 @@ describe('S6-9 タップ準備境界', () => {
     tap.stop()
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(frames).toBe(beforeStop)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('L-A7(Astra 2026-09-30): 形式の通知より前に届いて保留した出力は、stop 後に通知が来ても受け取らない', async () => {
+    // 旧 tap の stdout が形式確定前に届き保留 → stop → 旧 tap の stderr から正常な形式通知。
+    // 通知処理が保留分を取込口へ直接流し、stdout 側の停止判定を迂回していた(合成で 旧4フレーム混入)
+    const dir = mkdtempSync(join(tmpdir(), 'system-tap-pending-residue-'))
+    const helper = join(dir, 'audio-tap-fixture')
+    writeFileSync(
+      helper,
+      `#!/usr/bin/env node\nprocess.on('SIGTERM', () => { process.stderr.write('${JSON.stringify({ ok: true, format: PCM16_16K_MONO_FORMAT })}\\n'); setTimeout(() => process.exit(0), 50) })\nprocess.stdout.write(Buffer.alloc(${PCM_FRAME_BYTES * 4}), () => require('fs').writeFileSync(${JSON.stringify(join(dir, 'written'))}, ''))\nsetInterval(() => {}, 1000)\n`
+    )
+    chmodSync(helper, 0o755)
+    let frames = 0
+    const tap = startSystemTap(helper, () => { frames += 1 }, () => {})
+    // helper の起動は負荷で数百 ms かかる。保留分を書き終えてから止める(先に止めると SIGTERM で即終了し再現しない)
+    const deadline = Date.now() + 5_000
+    while (!existsSync(join(dir, 'written')) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    tap.stop()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(frames).toBe(0)
     rmSync(dir, { recursive: true, force: true })
   })
 

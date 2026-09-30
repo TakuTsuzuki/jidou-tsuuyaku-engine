@@ -115,6 +115,12 @@ export function startSystemTap(
     }
 
     const ingest = (chunk: Buffer): void => {
+      // L-A7: 停止の判定は取込口の共通入口で行う。形式通知より前に保留した出力も、stop 後に通知が来れば
+      // 前の区間の音声なので流さない(Astra 2026-09-30: stdout 側だけの判定を通知処理が迂回していた)
+      if (stopping) {
+        pendingStdout = []
+        return
+      }
       const result = reframe(chunk, carry)
       carry = result.carry
       const timings = timeline.stampBurst(result.frames.length)
