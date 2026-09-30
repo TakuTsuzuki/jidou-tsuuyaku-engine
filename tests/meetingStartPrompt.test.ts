@@ -12,17 +12,15 @@ const ev = (id: string, startOffsetMin: number, extra: Partial<OverlappingCalend
 })
 
 describe('S75 予定の開始時に「議事録を取りますか?」', () => {
+  // その日の枠・辞退・アプリが書いた予定は予定を読む関門(listMyMeetingEvents、S78-2)が先に除く(calendarSync.test.ts)
   it('開始の 1 分前〜10 分後の、自分以外の出席者がいる予定だけを選ぶ', () => {
-    const due = (events: OverlappingCalendarEvent[]) => dueMeetingEvent(events, NOW, new Set(), ['自動通訳くん'])?.eventId
+    const due = (events: OverlappingCalendarEvent[]) => dueMeetingEvent(events, NOW, new Set())?.eventId
     expect(due([ev('soon', 1)])).toBe('soon')
     expect(due([ev('late', -10)])).toBe('late')
     expect(due([ev('too-early', 2)])).toBeUndefined()
     expect(due([ev('too-late', -11)])).toBeUndefined()
-    expect(due([ev('allday', 0, { allDay: true })])).toBeUndefined()
-    expect(due([ev('mine', 0, { calendar: '自動通訳くん' })])).toBeUndefined()
     expect(due([ev('solo', 0, { attendees: [] })])).toBeUndefined()
     expect(due([ev('zoom', 0, { attendees: [], notes: 'https://zoom.us/j/123' })])).toBe('zoom')
-    expect(due([ev('declined', 0, { attendees: [{ email: 'me@x', isCurrentUser: true, declined: true }, { email: 'a@y', isCurrentUser: false }] })])).toBeUndefined()
     expect(due([ev('far', -8), ev('near', 0)])).toBe('near')
   })
 
@@ -35,7 +33,6 @@ describe('S75 予定の開始時に「議事録を取りますか?」', () => {
       enabled: () => enabled,
       listening: () => listening,
       listEvents: async () => [ev('mtg', 0)],
-      ownCalendarTitles: () => [],
       ask,
       startMinutes,
       now: () => NOW
@@ -49,33 +46,29 @@ describe('S75 予定の開始時に「議事録を取りますか?」', () => {
     ask.mock.calls[0][1]()
     expect(startMinutes).toHaveBeenCalledOnce()
 
-    const other = new MeetingStartPrompt({ enabled: () => enabled, listening: () => true, listEvents: async () => [ev('b', 0)], ownCalendarTitles: () => [], ask, startMinutes, now: () => NOW })
+    const other = new MeetingStartPrompt({ enabled: () => enabled, listening: () => true, listEvents: async () => [ev('b', 0)], ask, startMinutes, now: () => NOW })
     await other.tick()
     enabled = false
     listening = false
-    const off = new MeetingStartPrompt({ enabled: () => enabled, listening: () => listening, listEvents: async () => [ev('c', 0)], ownCalendarTitles: () => [], ask, startMinutes, now: () => NOW })
+    const off = new MeetingStartPrompt({ enabled: () => enabled, listening: () => listening, listEvents: async () => [ev('c', 0)], ask, startMinutes, now: () => NOW })
     await off.tick()
     expect(ask).toHaveBeenCalledOnce()
     expect(promptKey(ev('mtg', 0))).toBe(`mtg@${NOW}`)
   })
 
   it('予定の取得に失敗しても例外を外へ出さない(会議を妨げない)', async () => {
-    const prompt = new MeetingStartPrompt({ enabled: () => true, listening: () => false, listEvents: async () => { throw new Error('access_denied') }, ownCalendarTitles: () => [], ask: vi.fn(), startMinutes: vi.fn(), now: () => NOW })
+    const prompt = new MeetingStartPrompt({ enabled: () => true, listening: () => false, listEvents: async () => { throw new Error('access_denied') }, ask: vi.fn(), startMinutes: vi.fn(), now: () => NOW })
     await expect(prompt.tick()).resolves.toBeUndefined()
   })
 })
 
 describe('S75-3 通話の問いに添える「今の予定」', () => {
   it('会議らしい予定のうち、開始 1 分前〜終了までの時間帯にあるものを返す(開始が今に最も近いもの)', () => {
-    const now = (events: OverlappingCalendarEvent[]) => currentMeetingEvent(events, NOW, ['自動通訳くん'])?.eventId
+    const now = (events: OverlappingCalendarEvent[]) => currentMeetingEvent(events, NOW)?.eventId
     expect(now([ev('running', -25)])).toBe('running')
     expect(now([ev('soon', 1)])).toBe('soon')
     expect(now([ev('later', 2)])).toBeUndefined()
     expect(now([ev('ended', -30)])).toBeUndefined()
-    expect(now([ev('allday', -60, { allDay: true })])).toBeUndefined()
-    // S74-9: 0:00〜24:00 の時間指定の予定は終日予定と同じ扱い
-    expect(now([ev('dayblock', -60, { endMs: NOW + 23 * 60 * MIN })])).toBeUndefined()
-    expect(now([ev('mine', -5, { calendar: '自動通訳くん' })])).toBeUndefined()
     expect(now([ev('solo', -5, { attendees: [] })])).toBeUndefined()
     expect(now([ev('long', -25), ev('next', 0)])).toBe('next')
   })

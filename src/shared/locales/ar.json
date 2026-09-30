@@ -1043,5 +1043,22 @@
   "A call started during “{title}”. Take minutes?": "بدأت مكالمة خلال «{title}». هل تريد تدوين المحضر؟",
   "{app} is using the microphone and speaker. Take minutes?": "يستخدم {app} الميكروفون ومكبر الصوت. هل تريد تدوين المحضر؟",
   "An app is using the microphone and speaker at the same time. Take minutes?": "هناك تطبيق يستخدم الميكروفون ومكبر الصوت في الوقت نفسه. هل تريد تدوين المحضر؟",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "عندما يستخدم تطبيق الميكروفون ومكبر الصوت معًا لمدة 10 ثوانٍ (Zoom وTeams وMeet في المتصفح وغيرها)، يسألك إشعار. لا يستمع التطبيق إلى الصوت. لا يُحتسب الإملاء الصوتي مثل Aqua Voice. عند تشغيل مزامنة التقويم، يسأل أيضًا عند بدء حدث."
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "عندما يستخدم تطبيق الميكروفون ومكبر الصوت معًا لمدة 10 ثوانٍ (Zoom وTeams وMeet في المتصفح وغيرها)، يسألك إشعار. لا يستمع التطبيق إلى الصوت. لا يُحتسب الإملاء الصوتي مثل Aqua Voice. عند تشغيل مزامنة التقويم، يسأل أيضًا عند بدء حدث.",
+  "No calendars are chosen as yours, so no events are suggested.": "لم تُختر أي تقويمات على أنها تقويماتك، لذلك لا تُقترح أي أحداث.",
+  "Choose your calendars": "اختر تقويماتك",
+  "No calendars were found on this Mac.": "لم يُعثر على أي تقويم على جهاز Mac هذا.",
+  "Calendars cannot be shown because calendar access is not allowed.": "لا يمكن عرض التقويمات لأن الوصول إلى التقويم غير مسموح به.",
+  "Unnamed account": "حساب بلا اسم",
+  "(delegated by another person)": "(مفوَّض من شخص آخر)",
+  "Could not save.": "تعذّر الحفظ.",
+  "Which calendars are yours?": "ما التقويمات التي تخصّك؟",
+  "The calendars you chose before are no longer found. Please choose again.": "لم يعد يُعثر على التقويمات التي اخترتها سابقًا. يُرجى الاختيار مرة أخرى.",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "تُقرأ أحداث الاجتماعات من التقويمات التي تختارها هنا فقط. لا تختر تقويمات أشخاص آخرين، مثل الزملاء.",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "إلى أن تقرر، لا تُستخدم أحداث التقويم لعناوين الاجتماعات أو للربط. يمكنك تغيير ذلك في أي وقت من الإعدادات > التخزين والخصوصية.",
+  "Use this selection": "استخدام هذا الاختيار",
+  "Your calendars": "تقويماتك",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "تُقرأ أحداث الاجتماعات من التقويمات المختارة هنا فقط (ولا تُقرأ أبدًا من تقويمات أشخاص آخرين، مثل الزملاء).",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "لم يعد يُعثر على التقويمات التي اخترتها سابقًا. اختر مرة أخرى واضغط «استخدام هذا الاختيار».",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "لم تُحدَّد تقويماتك بعد. لن تُقرأ الأحداث حتى تختار وتضغط «استخدام هذا الاختيار».",
+  "Could not load your calendars. Please reopen Settings.": "تعذّر تحميل تقويماتك. يُرجى إعادة فتح الإعدادات."
 }

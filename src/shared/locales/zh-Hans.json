@@ -1043,5 +1043,22 @@
   "A call started during “{title}”. Take minutes?": "在“{title}”期间开始了通话。要记录会议纪要吗?",
   "{app} is using the microphone and speaker. Take minutes?": "{app} 正在使用麦克风和扬声器。要记录会议纪要吗?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "有应用正在同时使用麦克风和扬声器。要记录会议纪要吗?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "当某个应用同时使用麦克风和扬声器达 10 秒(Zoom、Teams、浏览器中的 Meet 等)时,会通过通知询问你。本应用不会收听音频内容。Aqua Voice 等语音输入不计入。开启日历同步后,日程开始时也会询问。"
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "当某个应用同时使用麦克风和扬声器达 10 秒(Zoom、Teams、浏览器中的 Meet 等)时,会通过通知询问你。本应用不会收听音频内容。Aqua Voice 等语音输入不计入。开启日历同步后,日程开始时也会询问。",
+  "No calendars are chosen as yours, so no events are suggested.": "没有选择你的日历，因此不会推荐日程。",
+  "Choose your calendars": "选择你的日历",
+  "No calendars were found on this Mac.": "在这台 Mac 上找不到日历。",
+  "Calendars cannot be shown because calendar access is not allowed.": "未允许访问日历，因此无法显示日历。",
+  "Unnamed account": "未命名账户",
+  "(delegated by another person)": "（由他人委托）",
+  "Could not save.": "无法保存。",
+  "Which calendars are yours?": "哪些是你的日历？",
+  "The calendars you chose before are no longer found. Please choose again.": "找不到之前选择的日历。请重新选择。",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "只从你在这里选择的日历读取会议日程。请不要选择同事等其他人的日历。",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "在你做出选择之前，日历日程不会用于会议标题或关联。你可以随时在“设置 > 存储和隐私”中更改。",
+  "Use this selection": "使用此选择",
+  "Your calendars": "你的日历",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "只从这里选择的日历读取会议日程（绝不读取同事等其他人的日历）。",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "找不到之前选择的日历。请重新选择并点按“使用此选择”。",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "尚未确定你的日历。在你选择并点按“使用此选择”之前，不会读取日程。",
+  "Could not load your calendars. Please reopen Settings.": "无法载入你的日历。请重新打开“设置”。"
 }

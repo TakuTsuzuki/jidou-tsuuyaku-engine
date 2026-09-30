@@ -344,9 +344,13 @@ export function setCandidateEventId(stamp: string, candidateEventId: string): vo
   saveMeta(metaSetCandidateEventId(loadMeta(), stamp, candidateEventId))
 }
 
-/** S74-3: 確定シートで選んだ紐付け先(無しなら null)。 */
-export function setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | null): void {
+/** S74-3: 確定シートで選んだ紐付け先(新しい予定なら null、S78-3「紐付けない」なら 'none')。 */
+export function setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | 'none' | null): void {
   saveMeta(metaSetLinkedEvent(loadMeta(), stamp, linkedEvent))
+}
+
+export function linkedNoneOf(stamp: string): boolean {
+  return loadMeta().sessions[stamp]?.linkedNone === true
 }
 
 export function candidateEventIdOf(stamp: string): string | null {

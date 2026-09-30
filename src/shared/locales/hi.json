@@ -1043,5 +1043,22 @@
   "A call started during “{title}”. Take minutes?": "“{title}” के दौरान कॉल शुरू हुई। मिनट्स लें?",
   "{app} is using the microphone and speaker. Take minutes?": "{app} माइक्रोफ़ोन और स्पीकर का उपयोग कर रहा है। मिनट्स लें?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "कोई ऐप एक साथ माइक्रोफ़ोन और स्पीकर का उपयोग कर रहा है। मिनट्स लें?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "जब कोई ऐप 10 सेकंड तक एक साथ माइक्रोफ़ोन और स्पीकर का उपयोग करता है (Zoom, Teams, ब्राउज़र में Meet आदि), तो एक सूचना आपसे पूछती है। यह ऐप ऑडियो नहीं सुनता। Aqua Voice जैसे वॉइस इनपुट नहीं गिने जाते। कैलेंडर सिंक चालू होने पर इवेंट शुरू होने पर भी पूछता है।"
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "जब कोई ऐप 10 सेकंड तक एक साथ माइक्रोफ़ोन और स्पीकर का उपयोग करता है (Zoom, Teams, ब्राउज़र में Meet आदि), तो एक सूचना आपसे पूछती है। यह ऐप ऑडियो नहीं सुनता। Aqua Voice जैसे वॉइस इनपुट नहीं गिने जाते। कैलेंडर सिंक चालू होने पर इवेंट शुरू होने पर भी पूछता है।",
+  "No calendars are chosen as yours, so no events are suggested.": "कोई भी कैलेंडर आपके कैलेंडर के रूप में चुना नहीं गया है, इसलिए कोई इवेंट सुझाया नहीं जा रहा है।",
+  "Choose your calendars": "अपने कैलेंडर चुनें",
+  "No calendars were found on this Mac.": "इस Mac पर कोई कैलेंडर नहीं मिला।",
+  "Calendars cannot be shown because calendar access is not allowed.": "कैलेंडर एक्सेस की अनुमति नहीं है, इसलिए कैलेंडर नहीं दिखाए जा सकते।",
+  "Unnamed account": "बिना नाम का खाता",
+  "(delegated by another person)": "(किसी दूसरे व्यक्ति द्वारा सौंपा गया)",
+  "Could not save.": "सहेजा नहीं जा सका।",
+  "Which calendars are yours?": "आपके कैलेंडर कौन-से हैं?",
+  "The calendars you chose before are no longer found. Please choose again.": "पहले चुने गए कैलेंडर अब नहीं मिल रहे हैं। कृपया फिर से चुनें।",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "मीटिंग इवेंट केवल उन्हीं कैलेंडर से पढ़े जाते हैं जिन्हें आप यहाँ चुनते हैं। सहकर्मियों जैसे दूसरे लोगों के कैलेंडर न चुनें।",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "जब तक आप तय नहीं करते, कैलेंडर इवेंट मीटिंग के शीर्षक या लिंक करने में उपयोग नहीं होते। आप इसे कभी भी सेटिंग्स > स्टोरेज और निजता में बदल सकते हैं।",
+  "Use this selection": "यह चयन इस्तेमाल करें",
+  "Your calendars": "आपके कैलेंडर",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "मीटिंग इवेंट केवल यहाँ चुने गए कैलेंडर से पढ़े जाते हैं (सहकर्मियों जैसे दूसरे लोगों के कैलेंडर से कभी नहीं)।",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "पहले चुने गए कैलेंडर अब नहीं मिल रहे हैं। फिर से चुनें और “यह चयन इस्तेमाल करें” दबाएँ।",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "आपके कैलेंडर अभी तय नहीं हुए हैं। जब तक आप चुनकर “यह चयन इस्तेमाल करें” नहीं दबाते, इवेंट नहीं पढ़े जाएँगे।",
+  "Could not load your calendars. Please reopen Settings.": "आपके कैलेंडर लोड नहीं हो सके। कृपया सेटिंग्स फिर से खोलें।"
 }

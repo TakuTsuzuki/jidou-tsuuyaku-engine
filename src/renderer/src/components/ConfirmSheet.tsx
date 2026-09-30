@@ -21,6 +21,11 @@ export function ConfirmSheet({
   const dialogRef = useRef<HTMLDivElement>(null)
   const [title, setTitle] = useState(defaultTitle)
   const [candidates, setCandidates] = useState<CalendarCandidateEvent[]>([])
+  /** S78-3: 前に紐付けた予定(今の候補に無くても選択肢として残す) */
+  const [storedLink, setStoredLink] = useState<{ eventId: string; title: string; calendar: string } | null>(null)
+  /** S78-4: 自分のカレンダーが未設定なら候補を出さず、選ぶ導線を出す */
+  const [myCalendarsSet, setMyCalendarsSet] = useState(true)
+  const [myCalendarsStale, setMyCalendarsStale] = useState(false)
   const [choice, setChoice] = useState<MinutesConfirmChoice>({ kind: 'new' })
   const [calendarSettings, setCalendarSettings] = useState<{ calendarSync: boolean | null; calendarTargetId: string | null }>({
     calendarSync: null,
@@ -32,6 +37,12 @@ export function ConfirmSheet({
 
   useEffect(() => {
     let active = true
+    // S78-3: 前に選んだ紐付け・「紐付けない」を初期選択にする(確定し直しで利用者の選択を消さない)。自動の候補は選ばない
+    void window.cockpit?.minutesRecordGet?.(stamp).then(record => {
+      if (!active || !record) return
+      if (record.linkedEvent) { setStoredLink(record.linkedEvent); setChoice({ kind: 'link', ...record.linkedEvent }) }
+      else if (record.linkedNone) setChoice({ kind: 'none' })
+    }).catch(() => {})
     void window.cockpit?.listCalendars().then(value => {
       if (active) setCalendars(value ?? [])
     }).catch(() => { if (active) setCalendars([]) })
@@ -41,7 +52,10 @@ export function ConfirmSheet({
       setCalendarSettings(next)
       if (!next.calendarSync) return
       void window.cockpit?.calendarCandidates(stamp).then(result => {
-        if (active) setCandidates(result?.candidates ?? [])
+        if (!active) return
+        setCandidates(result?.candidates ?? [])
+        setMyCalendarsSet(result?.myCalendarsSet !== false)
+        setMyCalendarsStale(result?.myCalendarsStale === true)
       }).catch(() => { if (active) setCandidates([]) })
     }).catch(() => {
       if (active) setCalendarSettings({ calendarSync: false, calendarTargetId: null })
@@ -52,6 +66,8 @@ export function ConfirmSheet({
   useEffect(() => {
     dialogRef.current?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
     const keydown = (event: KeyboardEvent): void => {
+      // 別のシートが上に重なっているときは、そのシートの Escape でこのシートまで閉じない
+      if (!dialogRef.current?.contains(document.activeElement)) return
       if (event.key === 'Escape' && !working) onClose()
       if (event.key !== 'Tab' || !dialogRef.current) return
       const controls = [...dialogRef.current.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])')]
@@ -92,6 +108,11 @@ export function ConfirmSheet({
 
       <fieldset disabled={working}>
         <legend>{t('予定への紐付け', 'Calendar link')}</legend>
+        {storedLink && !candidates.some(candidate => candidate.eventId === storedLink.eventId) && <label className="confirm-sheet-choice">
+          <input type="radio" name="calendar-choice" checked={choice.kind === 'link' && choice.eventId === storedLink.eventId}
+            onChange={() => setChoice({ kind: 'link', ...storedLink })} />
+          <span><strong>{storedLink.title}</strong><small>{storedLink.calendar}</small></span>
+        </label>}
         {candidates.filter(candidate => candidate.eventId).map(candidate => {
           const attendeeNames = (candidate.attendees ?? []).filter(attendee => !attendee.isCurrentUser)
             .map(attendee => attendee.name || attendee.email).filter(Boolean).join('、')
@@ -104,6 +125,14 @@ export function ConfirmSheet({
             <span><strong>{candidate.title}</strong><small>{candidate.calendar}{attendeeNames ? ` · ${attendeeNames}` : ''}</small></span>
           </label>
         })}
+        {calendarSettings.calendarSync === true && !myCalendarsSet && <p className="confirm-sheet-note" data-my-calendars="unset">
+          {myCalendarsStale
+            ? t('前に選んだカレンダーが見つかりません。もう一度選んでください。', 'The calendars you chose before are no longer found. Please choose again.')
+            : t('自分のカレンダーが選ばれていないため、予定の候補を出していません。', 'No calendars are chosen as yours, so no events are suggested.')}{' '}
+          {onOpenCalendarSettings && <button type="button" className="link" onClick={() => { onClose(); onOpenCalendarSettings() }}>
+            {t('自分のカレンダーを選ぶ', 'Choose your calendars')}
+          </button>}
+        </p>}
         <label className="confirm-sheet-choice">
           <input type="radio" name="calendar-choice" checked={choice.kind === 'new'} onChange={() => setChoice({ kind: 'new' })} />
           <span>{t('新しい予定を作成', 'Create a new event')}</span>

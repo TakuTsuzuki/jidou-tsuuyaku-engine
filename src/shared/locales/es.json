@@ -1043,5 +1043,22 @@
   "A call started during “{title}”. Take minutes?": "Empezó una llamada durante «{title}». ¿Tomar actas?",
   "{app} is using the microphone and speaker. Take minutes?": "{app} está usando el micrófono y el altavoz. ¿Tomar actas?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "Una app está usando el micrófono y el altavoz a la vez. ¿Tomar actas?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Cuando una app usa el micrófono y el altavoz a la vez durante 10 segundos (Zoom, Teams, Meet en el navegador, etc.), una notificación te lo pregunta. La app no escucha el audio. No cuenta el dictado de apps como Aqua Voice. Con la sincronización de calendario activada, también pregunta al empezar un evento."
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Cuando una app usa el micrófono y el altavoz a la vez durante 10 segundos (Zoom, Teams, Meet en el navegador, etc.), una notificación te lo pregunta. La app no escucha el audio. No cuenta el dictado de apps como Aqua Voice. Con la sincronización de calendario activada, también pregunta al empezar un evento.",
+  "No calendars are chosen as yours, so no events are suggested.": "No hay calendarios elegidos como tuyos, así que no se sugieren eventos.",
+  "Choose your calendars": "Elegir tus calendarios",
+  "No calendars were found on this Mac.": "No se encontraron calendarios en este Mac.",
+  "Calendars cannot be shown because calendar access is not allowed.": "No se pueden mostrar los calendarios porque el acceso al calendario no está permitido.",
+  "Unnamed account": "Cuenta sin nombre",
+  "(delegated by another person)": "(delegada por otra persona)",
+  "Could not save.": "No se pudo guardar.",
+  "Which calendars are yours?": "¿Qué calendarios son tuyos?",
+  "The calendars you chose before are no longer found. Please choose again.": "Ya no se encuentran los calendarios que elegiste antes. Vuelve a elegirlos.",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "Los eventos de reunión solo se leen de los calendarios que elijas aquí. No elijas calendarios de otras personas, como compañeros.",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "Hasta que decidas, los eventos del calendario no se usan para los títulos de las reuniones ni para vincularlas. Puedes cambiarlo en cualquier momento en Ajustes > Almacenamiento y privacidad.",
+  "Use this selection": "Usar esta selección",
+  "Your calendars": "Tus calendarios",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "Los eventos de reunión solo se leen de los calendarios elegidos aquí (nunca de calendarios de otras personas, como compañeros).",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "Ya no se encuentran los calendarios que elegiste antes. Vuelve a elegirlos y pulsa «Usar esta selección».",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "Tus calendarios aún no están decididos. No se leen eventos hasta que elijas y pulses «Usar esta selección».",
+  "Could not load your calendars. Please reopen Settings.": "No se pudieron cargar tus calendarios. Vuelve a abrir Ajustes."
 }

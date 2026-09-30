@@ -62,6 +62,8 @@ export const IPC = {
     CALENDAR_REQUEST_ACCESS: 'calendar:request-access',
     /** S74-2: 書き込み可能な EventKit カレンダー一覧。 */
     CALENDAR_LIST: 'calendar:list',
+    /** S78-4: 「自分のカレンダー」の選択肢と状態。戻り: MyCalendarsView(保存は SETTINGS_SET の myCalendarIds) */
+    CALENDAR_MY_CALENDARS: 'calendar:my-calendars',
     /** S73-7: カレンダーに予定が無い直近の会議。戻り: CalendarBackfillCandidate[] */
     CALENDAR_BACKFILL_CANDIDATES: 'calendar:backfill-candidates',
     /** S73-7: 選んだ過去の会議を遡ってカレンダーへ残す。payload: stamp[]、戻り: {written, failed, message?} */

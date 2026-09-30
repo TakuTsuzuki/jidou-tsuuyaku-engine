@@ -163,6 +163,8 @@ export function loadSettings(options: LoadSettingsOptions = {}): UserSettings {
         ? migrated.showMeetingIndicator : DEFAULT_SETTINGS.showMeetingIndicator,
       meetingCallPrompt: typeof migrated.meetingCallPrompt === 'boolean' ? migrated.meetingCallPrompt : DEFAULT_SETTINGS.meetingCallPrompt,
       transcriptDisplay: normalizeTranscriptDisplay(migrated.transcriptDisplay),
+      // S78-1: 壊れた値は「未設定」に戻す(黙って全カレンダーを読む方へは倒さない)
+      myCalendarIds: migrated.myCalendarIds === null || validCalendarIds(migrated.myCalendarIds) ? migrated.myCalendarIds ?? null : null,
       // S73-6(v3): 旧既定(OFF)がそのまま保存されていただけの設定は、利用者が選ぶまで新しい既定(ON)に従う
       ...(migrated.calendarSyncDecided === true ? {} : { calendarSync: DEFAULT_SETTINGS.calendarSync, calendarSyncDecided: false }),
       openaiApiKey: openaiApiKey ?? ''
@@ -259,13 +261,18 @@ export function mergeSettingsPatch(previous: UserSettings, patch: SettingsPatch)
 const boundedString = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max
 
+/** S78-1: EventKit calendarIdentifier の集合(空文字・重複・過大は受けない) */
+const validCalendarIds = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length <= 256 && new Set(value).size === value.length &&
+  value.every((id) => boundedString(id, 4_096) && id.trim().length > 0)
+
 /** Runtime IPC decoder. Unknown keys and over-budget nested values have effect count zero. */
 export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value) ||
     Object.getPrototypeOf(value) !== Object.prototype) return null
   const input = value as Record<string, unknown>
   const allowed = new Set(['openaiApiKey', 'processingMode', 'pttKey', 'hotkeySetup', 'minutesFolder', 'meetingBrief',
-    'screenShareProtection', 'calendarSync', 'calendarSyncDecided', 'calendarTargetId', 'appCalendarId', 'showMeetingIndicator', 'meetingCallPrompt', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
+    'screenShareProtection', 'calendarSync', 'calendarSyncDecided', 'calendarTargetId', 'appCalendarId', 'myCalendarIds', 'showMeetingIndicator', 'meetingCallPrompt', 'confirmBeforeBoost', 'uiLanguage', 'transcriptDisplay',
     'uiLayout'])
   if (Object.keys(input).some((key) => !allowed.has(key))) return null
   if ('openaiApiKey' in input && !boundedString(input.openaiApiKey, 16_384)) return null
@@ -278,6 +285,7 @@ export function parseSettingsPatch(value: unknown): SettingsPatch | null {
   if ('calendarSyncDecided' in input && typeof input.calendarSyncDecided !== 'boolean') return null
   if ('calendarTargetId' in input && input.calendarTargetId !== null && !boundedString(input.calendarTargetId, 4_096)) return null
   if ('appCalendarId' in input && input.appCalendarId !== null && !boundedString(input.appCalendarId, 4_096)) return null
+  if ('myCalendarIds' in input && input.myCalendarIds !== null && !validCalendarIds(input.myCalendarIds)) return null
   if ('showMeetingIndicator' in input && typeof input.showMeetingIndicator !== 'boolean') return null
   if ('meetingCallPrompt' in input && typeof input.meetingCallPrompt !== 'boolean') return null
   if ('confirmBeforeBoost' in input && typeof input.confirmBeforeBoost !== 'boolean') return null

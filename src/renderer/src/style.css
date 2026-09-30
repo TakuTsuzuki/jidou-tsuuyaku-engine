@@ -3016,3 +3016,11 @@ section[data-billing-section='tip']:focus { outline: none; }
 .minutes-draft-speaker input, .minutes-draft-replace input { min-height: 34px; padding: 6px 9px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .minutes-draft-replace { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 10px; }
 .minutes-draft-editor { width: 100%; min-height: min(56vh, 560px); padding: 12px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface); color: var(--text); font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; box-sizing: border-box; }
+/* S78-4: 自分のカレンダーの選択欄(設定の常設欄とリンク時のシートで共有) */
+.my-calendars { display: grid; gap: 10px; margin: 8px 0; }
+.my-calendars-account { display: grid; gap: 2px; margin: 0; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 9px; }
+.my-calendars-account legend { padding: 0 4px; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.my-calendars-account legend small { color: var(--muted); font-weight: 400; }
+.my-calendars-choice { display: flex; gap: 8px; align-items: center; padding: 4px 2px; font-size: 14px; overflow-wrap: anywhere; }
+.my-calendars-choice input { width: 17px; height: 17px; flex: 0 0 auto; accent-color: var(--accent); }
+.confirm-sheet-note { margin: 4px 0; color: var(--muted); font-size: 13px; }

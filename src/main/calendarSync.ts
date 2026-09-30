@@ -4,14 +4,14 @@ import { dirname } from 'node:path'
 import type { CalendarSourceType, UiLanguage, UserSettings, WritableCalendar } from '@shared/types'
 import {
   CALENDAR_TITLE,
-  buildCalendarEntry,
-  isDayBlockEvent
+  buildCalendarEntry
 } from '@shared/calendarEntry'
 import type { CalendarAttendee } from '@shared/counterparts'
 import type { CalendarCandidateEvent } from '@shared/history'
+import { isMeetingEvent, type EventCalendar } from '@shared/myCalendars'
 import { config } from './config'
 import { swiftHelperNeedsBuild } from './swiftHelper'
-import { saveSettings } from './settings'
+import { loadSettings, saveSettings } from './settings'
 
 /**
  * S73/S74-2: 会議ノートを macOS カレンダー(EventKit)の選択先へ予定として残す。
@@ -172,25 +172,45 @@ const CALENDAR_SOURCE_TYPES = new Set<CalendarSourceType>([
 
 export const APP_CALENDAR_COLOR_HEX = '#2AA7A0'
 
-/** S74-2: EventKit が書き込み可能と判定したカレンダーだけを返す。 */
-export async function listCalendars(run: CalendarHelperRunner): Promise<WritableCalendar[]> {
+/** S78: 読み取り専用・委任も含む全イベントカレンダー(「自分のカレンダー」の選択肢と書き込み先の一覧の材料) */
+export async function listEventCalendars(run: CalendarHelperRunner): Promise<EventCalendar[]> {
   const result = await run('calendars')
   if (!Array.isArray(result.calendars)) return []
-  return result.calendars.flatMap((item): WritableCalendar[] => {
+  return result.calendars.flatMap((item): EventCalendar[] => {
     if (typeof item !== 'object' || item === null) return []
     const calendar = item as Record<string, unknown>
-    if (typeof calendar.id !== 'string' || typeof calendar.title !== 'string' ||
+    if (typeof calendar.id !== 'string' || !calendar.id || typeof calendar.title !== 'string' ||
       typeof calendar.source !== 'string' || typeof calendar.sourceType !== 'string' ||
-      !CALENDAR_SOURCE_TYPES.has(calendar.sourceType as CalendarSourceType) ||
-      calendar.allowsContentModifications !== true) return []
+      !CALENDAR_SOURCE_TYPES.has(calendar.sourceType as CalendarSourceType)) return []
     return [{
       id: calendar.id,
       title: calendar.title,
+      sourceId: typeof calendar.sourceId === 'string' ? calendar.sourceId : '',
       source: calendar.source,
       sourceType: calendar.sourceType as CalendarSourceType,
-      allowsContentModifications: true
+      isDelegate: calendar.isDelegate === true,
+      allowsContentModifications: calendar.allowsContentModifications === true,
+      isSubscribed: calendar.isSubscribed === true,
+      isDefault: calendar.isDefault === true,
+      type: typeof calendar.type === 'string' ? calendar.type : 'other'
     }]
   })
+}
+
+/**
+ * S74-2: 書き込み先の一覧。EventKit が書き込み可能と判定したカレンダーのうち、他の利用者から委任されたアカウントのものを除く
+ * (S78: 議事録がその人のアカウントへ同期するため)。
+ */
+export async function listCalendars(run: CalendarHelperRunner): Promise<WritableCalendar[]> {
+  return (await listEventCalendars(run))
+    .filter((calendar) => calendar.allowsContentModifications && !calendar.isDelegate)
+    .map((calendar) => ({
+      id: calendar.id,
+      title: calendar.title,
+      source: calendar.source,
+      sourceType: calendar.sourceType,
+      allowsContentModifications: true as const
+    }))
 }
 
 export async function ensureAppCalendar(run: CalendarHelperRunner, settings: UserSettings): Promise<string> {
@@ -203,7 +223,8 @@ export async function ensureAppCalendar(run: CalendarHelperRunner, settings: Use
   if (typeof result.calendarId !== 'string' || !result.calendarId) {
     throw new CalendarHelperError('protocol', 'calendar-apple returned no calendarId')
   }
-  saveSettings({ ...settings, appCalendarId: result.calendarId }, { updateOpenAiCredentialCache: false })
+  // 呼び出し側の設定は古い写しでありうる(その間に利用者が保存した「自分のカレンダー」等を巻き戻さない)。今の設定へ 1 項目だけ足す
+  saveSettings({ ...loadSettings({ deferOpenAiCredential: true }), appCalendarId: result.calendarId }, { updateOpenAiCredentialCache: false })
   return result.calendarId
 }
 
@@ -238,24 +259,28 @@ export interface MeetingCalendarSyncResult {
 
 export type OverlappingCalendarEvent = CalendarCandidateEvent
 
-/** S74-0: 開始時刻を含む予定(その日の枠=S74-9 を除く)のうち、開始後窓との重なりが最大の候補。 */
+/** S74-0: 予定の開始を少し待たずに録り始めることがある(S75 の問いは開始 1 分前から出る) */
+export const STARTING_EVENT_LEAD_MS = 60_000
+
+/**
+ * S74-0(v4): 録音の開始時点で進行中か、開始直後(STARTING_EVENT_LEAD_MS 以内)に始まる予定のうち、開始が録音の開始に最も近いもの。
+ * 並べば短いもの(S78-3。開始時には会議の長さが分からないので、重なりで比べると会議を含む長い枠=午後休・作業ブロックが勝つ)。
+ * 予定は関門(listMyMeetingEvents)を通った自分のカレンダーの会議の予定だけ。
+ */
 export function pickStartingEvent(
   events: readonly OverlappingCalendarEvent[],
-  startedWallMs: number,
-  contextWindowMs = config.appleCalendar.contextWindowMs
+  startedWallMs: number
 ): OverlappingCalendarEvent | null {
-  const windowEnd = startedWallMs + contextWindowMs
-  let best: { event: OverlappingCalendarEvent; overlap: number } | null = null
-  for (const event of events) {
-    if (isDayBlockEvent(event) || event.startMs > startedWallMs || event.endMs <= startedWallMs) continue
-    const overlap = Math.min(event.endMs, windowEnd) - startedWallMs
-    if (!best || overlap > best.overlap) best = { event, overlap }
-  }
-  return best?.event ?? null
+  const candidates = events.filter((event) => event.startMs <= startedWallMs + STARTING_EVENT_LEAD_MS && event.endMs > startedWallMs)
+  candidates.sort((a, b) =>
+    Math.abs(a.startMs - startedWallMs) - Math.abs(b.startMs - startedWallMs) || (a.endMs - a.startMs) - (b.endMs - b.startMs))
+  return candidates[0] ?? null
 }
 
 /**
- * S74-7: 出席者の正規化。EventKit の isCurrentUser だけでは自分を取りこぼす(runlog §3 B9: Google の副カレンダーでは
+ * S74-7(v2): 出席者の正規化。読む予定は利用者が選んだ自分のカレンダーのものだけ(S78-2)なので、カレンダーの持ち主を示す
+ * 手掛かりはそのまま利用者を指す(他人のカレンダーでは持ち主=他人になるため、S78 以前はここで同僚が「自分」になった)。
+ * EventKit の isCurrentUser だけでは自分を取りこぼす(runlog §3 B9: Google の副カレンダーでは
  * 主催者=カレンダー自身が名前「雑務」で入り isCurrentUser が立たない)。次を自分側(isCurrentUser)として扱う:
  * アカウントのメール(ownerEmail)と一致 / 名前がその予定のカレンダー名と一致 / Google のカレンダー実体
  * (`@group.calendar.google.com`)。会議室・設備(room/resource)は人ではないので落とし、同じメールは 1 人にまとめる。
@@ -272,12 +297,13 @@ function parseAttendees(value: unknown, context: { calendar: string; ownerEmail:
     const name = typeof record.name === 'string' ? record.name : undefined
     const email = typeof record.email === 'string' ? record.email : undefined
     const key = lower(email)
+    // Google のカレンダー実体(副カレンダーの主催者=runlog §3 B9、招待されたチームのカレンダー)は人ではない
+    if (key.endsWith('@group.calendar.google.com')) return []
     if (key && seen.has(key)) return []
     if (key) seen.add(key)
     const isSelf = record.isCurrentUser === true ||
       (key !== '' && key === lower(context.ownerEmail)) ||
-      (lower(name) !== '' && lower(name) === lower(context.calendar)) ||
-      key.endsWith('@group.calendar.google.com')
+      (lower(name) !== '' && lower(name) === lower(context.calendar))
     return [{
       ...(name !== undefined ? { name } : {}),
       ...(email !== undefined ? { email } : {}),
@@ -297,6 +323,11 @@ function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
     if (typeof record.title !== 'string' || typeof record.startMs !== 'number' || typeof record.endMs !== 'number') continue
     events.push({
       ...(typeof record.eventId === 'string' ? { eventId: record.eventId } : {}),
+      ...(typeof record.calendarId === 'string' && record.calendarId ? { calendarId: record.calendarId } : {}),
+      ...(typeof record.url === 'string' && record.url ? { url: record.url } : {}),
+      ...(record.canceled === true ? { canceled: true } : {}),
+      ...(record.availability === 'free' || record.availability === 'busy' || record.availability === 'tentative' ||
+        record.availability === 'unavailable' || record.availability === 'notSupported' ? { availability: record.availability } : {}),
       title: record.title,
       startMs: record.startMs,
       endMs: record.endMs,
@@ -312,18 +343,34 @@ function parseOverlapping(value: unknown): OverlappingCalendarEvent[] {
   return events
 }
 
-/** 確定シート(MINUTES-STUDIO §2.3)の候補: 会議の時間帯に重なる他カレンダーの予定。停止時の自動書き込みでは呼ばない */
-export async function listOverlappingEvents(
+/**
+ * S78-2: 予定を読む唯一の関門。開始時の候補(S74-0)・議事録生成時(S74-6)・確定シート(S74-3)・会議の問い(S75-1/S75-3)の
+ * すべてがここを通り、読む前提もここだけが判定する: 連携 ON・自分のカレンダーが決まっている・許可が fullAccess。
+ * どれかが欠ければ何も読まない(許可ダイアログも出さない)。読むのは利用者が選んだ自分のカレンダーだけで、
+ * 会議の予定の形(isMeetingEvent)もここで一度だけ判定する。
+ */
+export async function listMyMeetingEvents(
   run: CalendarHelperRunner,
   window: { startMs: number; endMs: number },
-  excludeEventIds: string[] = []
+  scope: Pick<UserSettings, 'calendarSync' | 'myCalendarIds'>,
+  /** このノートがアプリとして書いた予定(URL・メモの印を保たない同期先でも確実に除く) */
+  excludeEventIds: readonly string[] = []
 ): Promise<OverlappingCalendarEvent[]> {
+  const myCalendarIds = scope.myCalendarIds
+  if (!scope.calendarSync || !myCalendarIds || myCalendarIds.length === 0) return []
+  if ((await run('status')).authorization !== 'fullAccess') return []
   const found = await run('overlapping', {
     startMs: window.startMs,
     endMs: Math.max(window.endMs, window.startMs + 1),
-    excludeEventIds
+    calendarIds: [...myCalendarIds],
+    excludeEventIds: [...excludeEventIds]
   })
-  return fillAttendeeNames(run, parseOverlapping(found.events))
+  const mine = new Set(myCalendarIds)
+  const excluded = new Set(excludeEventIds)
+  // helper が絞るが、境界の事実はここでも確かめる(自分のカレンダー以外の予定を 1 件も通さない)
+  const events = parseOverlapping(found.events).filter((event) =>
+    event.calendarId !== undefined && mine.has(event.calendarId) && !(event.eventId && excluded.has(event.eventId)) && isMeetingEvent(event))
+  return fillAttendeeNames(run, events)
 }
 
 /**

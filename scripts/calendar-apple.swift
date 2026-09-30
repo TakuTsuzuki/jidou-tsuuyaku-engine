@@ -17,13 +17,19 @@
 //   calendar-apple request-access
 //     → {"granted":true,"authorization":"fullAccess"}  (notDetermined なら OS の許可ダイアログを出す)
 //   calendar-apple calendars
-//     → {"calendars":[{"id":"..","title":"..","source":"..","sourceType":"calDAV",
-//                           "allowsContentModifications":true}]}
+//     → {"calendars":[{"id":"..","title":"..","sourceId":"..","source":"..","sourceType":"calDAV",
+//                      "isDelegate":false,"allowsContentModifications":true,"isSubscribed":false,
+//                      "isDefault":false,"type":"calDAV"}]}
+//     S78: 読み取り専用・委任も含む全イベントカレンダー。「自分のカレンダー」の選択と書き込み先の一覧の材料
+//     (どれを使うかは TS 側が決める)。isDelegate = 他の利用者から委任されたアカウント(EKSource.isDelegate)
 //   calendar-apple create-calendar stdin {"title":"自動通訳くん","colorHex":"#2AA7A0"} → {"calendarId":".."}
-//   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"excludeEventIds":[".."]}
-//     → {"events":[{"eventId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
-//                    "notes":"..","ownerEmail":"..","attendees":[{"name":"..","email":"..","isCurrentUser":false,
-//                                   "isOrganizer":false,"type":"person"}]}]}
+//   calendar-apple overlapping   stdin {"startMs":..,"endMs":..,"calendarIds":[".."],"excludeEventIds":[".."]}
+//     → {"events":[{"eventId":"..","calendarId":"..","title":"..","startMs":..,"endMs":..,"calendar":"..","allDay":false,
+//                    "canceled":false,"availability":"busy","url":"..","notes":"..","ownerEmail":"..",
+//                    "attendees":[{"name":"..","email":"..","isCurrentUser":false,"isOrganizer":false,
+//                                  "type":"person","status":"accepted"}]}]}
+//     S78: 読むのは calendarIds のカレンダーだけ(利用者が「自分のカレンダー」に選んだもの)。
+//     一致するカレンダーが無ければ何も読まない(EventKit の calendars: nil は全カレンダーの意味なので渡さない)
 //   calendar-apple upsert        stdin {"eventId":".."|null,"calendarId":"..","title":"..","startMs":..,
 //                                       "endMs":..,"notes":"..","url":".."|null}
 //     → {"eventId":"..","calendar":"..","created":true}
@@ -125,8 +131,9 @@ func sourceTypeLabel(_ sourceType: EKSourceType) -> String {
 
 /// calendarId は EventKit の一意 ID。明示された場合は title へ縮退しない。
 func writableCalendar(id: String) -> EKCalendar {
+  // S78-5: 他の利用者から委任されたアカウントのカレンダーには書かない(議事録がその人のアカウントへ同期する)
   guard let calendar = store.calendars(for: .event).first(where: {
-    $0.calendarIdentifier == id && $0.allowsContentModifications
+    $0.calendarIdentifier == id && $0.allowsContentModifications && !($0.source?.isDelegate ?? false)
   }) else {
     fail("calendar_unavailable", "calendar is missing or read-only")
   }
@@ -154,7 +161,8 @@ func createCalendar(title: String, colorHex: String?) -> EKCalendar {
   })
   candidates.append(contentsOf: store.sources.filter { $0.sourceType == .local })
   var seen = Set<String>()
-  for source in candidates where !seen.contains(source.sourceIdentifier) {
+  // S78: 他の利用者から委任されたアカウントには作らない(議事録がその人のアカウントへ同期する)
+  for source in candidates where !seen.contains(source.sourceIdentifier) && !source.isDelegate {
     seen.insert(source.sourceIdentifier)
     let calendar = EKCalendar(for: .event, eventStore: store)
     calendar.title = title
@@ -253,19 +261,35 @@ func runRequestAccess() {
   }
 }
 
+func calendarTypeLabel(_ type: EKCalendarType) -> String {
+  switch type {
+  case .local: return "local"
+  case .calDAV: return "calDAV"
+  case .exchange: return "exchange"
+  case .subscription: return "subscription"
+  case .birthday: return "birthday"
+  @unknown default: return "other"
+  }
+}
+
 func runCalendars() {
   guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
     fail("access_denied", "calendar access is not granted")
   }
+  let defaultId = store.defaultCalendarForNewEvents?.calendarIdentifier
   let calendars = store.calendars(for: .event)
-    .filter(\.allowsContentModifications)
     .map { calendar -> [String: Any] in
       [
         "id": calendar.calendarIdentifier,
         "title": calendar.title,
-        "source": calendar.source.title,
-        "sourceType": sourceTypeLabel(calendar.source.sourceType),
-        "allowsContentModifications": calendar.allowsContentModifications
+        "sourceId": calendar.source?.sourceIdentifier ?? "",
+        "source": calendar.source?.title ?? "",
+        "sourceType": calendar.source.map { sourceTypeLabel($0.sourceType) } ?? "other",
+        "isDelegate": calendar.source?.isDelegate ?? false,
+        "allowsContentModifications": calendar.allowsContentModifications,
+        "isSubscribed": calendar.isSubscribed,
+        "isDefault": calendar.calendarIdentifier == defaultId,
+        "type": calendarTypeLabel(calendar.type)
       ]
     }
   emitLine(["calendars": calendars])
@@ -277,8 +301,18 @@ func runOverlapping() {
     fail("invalid_input", "startMs/endMs required and endMs > startMs")
   }
   let excludeIds = Set(input["excludeEventIds"] as? [String] ?? [])
+  guard let calendarIds = input["calendarIds"] as? [String] else {
+    fail("invalid_input", "calendarIds required")
+  }
   ensureFullAccess()
-  let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+  let wanted = Set(calendarIds)
+  let calendars = store.calendars(for: .event).filter { wanted.contains($0.calendarIdentifier) }
+  // calendars: nil / [] を渡すと EventKit は全カレンダーを読む。自分のカレンダーが無ければ何も読まない
+  guard !calendars.isEmpty else {
+    emitLine(["events": [[String: Any]]()])
+    return
+  }
+  let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
   let events = store.events(matching: predicate)
     .filter { event in
       guard let id = event.eventIdentifier else { return true }
@@ -312,11 +346,15 @@ func runOverlapping() {
       let sourceTitle = event.calendar.source?.title ?? ""
       return [
         "eventId": event.eventIdentifier ?? "",
+        "calendarId": event.calendar.calendarIdentifier,
         "title": event.title ?? "",
         "startMs": ms(event.startDate),
         "endMs": ms(event.endDate),
         "calendar": event.calendar.title,
         "allDay": event.isAllDay,
+        "canceled": event.status == .canceled,
+        "availability": event.availability == .free ? "free" : event.availability == .busy ? "busy" : event.availability == .tentative ? "tentative" : event.availability == .unavailable ? "unavailable" : "notSupported",
+        "url": event.url?.absoluteString ?? "",
         "notes": event.notes ?? "",
         "ownerEmail": sourceTitle.contains("@") ? sourceTitle : "",
         "attendees": attendees

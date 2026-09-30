@@ -85,7 +85,7 @@ describe('S5-3c 議事録の LLM に内部話者 ID を渡さず、書かれた 
       expect(JSON.stringify(live.points.map(({ title, text }) => ({ title, text })))).not.toMatch(/S[?？]/u)
       expect(JSON.stringify([live.currentIssue, live.actionItems, live.openQuestions, live.decisions].map((value) =>
         JSON.stringify(value, (key, item) => key === 'speaker' || key === 'sources' ? undefined : item)))).not.toMatch(/S[?？]/u)
-      expect(renderDocument(document, evidence, brief, 'ja', detail)).not.toMatch(/S[?？]/u)
+      expect(renderDocument(document, evidence, 'ja', detail)).not.toMatch(/S[?？]/u)
     }
     const structured = toStructuredMinutes(document, evidence)
     expect(JSON.stringify(structured, (key, item) => key === 'speaker' || key === 'owner' ? undefined : item)).not.toMatch(/S[?？]/u)

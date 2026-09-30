@@ -16,11 +16,12 @@ function deps(overrides: Partial<MinutesConfirmDeps> = {}): MinutesConfirmDeps &
     }),
     run: async (command) => command === 'status' ? { authorization: 'fullAccess' } : { events: [] },
     sync: async (input) => { synced.push(input as unknown as Record<string, unknown>); return { eventId: 'owned-1', created: false, title: '📝 周会' } },
-    settings: { ...DEFAULT_SETTINGS, calendarSync: true, calendarTargetId: 'cal-work', uiLanguage: 'zh-Hans' },
+    settings: { ...DEFAULT_SETTINGS, calendarSync: true, calendarTargetId: 'cal-work', myCalendarIds: ['cal-mine'], uiLanguage: 'zh-Hans' },
     calendarEventOf: () => ({ eventId: 'owned-1', calendarId: 'cal-work' }),
     setCalendarEvent: vi.fn(),
     candidateEventIdOf: () => null,
     linkedEventOf: () => null,
+    linkedNoneOf: () => false,
     confirmedAtOf: () => null,
     setLinkedEvent: vi.fn(),
     setConfirmedAt: vi.fn(),
@@ -44,9 +45,10 @@ describe('S74-3(v2) 議事録の確定', () => {
     expect(d.synced).toHaveLength(1)
     expect(d.synced[0]).toMatchObject({ confirmed: true, historyTitle: '利用者题名', language: 'zh-Hans' })
     expect(d.rename).toHaveBeenCalledWith(STAMP, '利用者题名')
+    // S78-3: 「紐付けない」は「新しい予定」(null)と区別して残す
     expect(d.setLinkedEvent).toHaveBeenCalledWith(STAMP, choice.kind === 'link'
       ? { eventId: 'source-1', title: '周会', calendar: '工作' }
-      : null)
+      : choice.kind === 'none' ? 'none' : null)
     expect(d.setConfirmedAt).toHaveBeenCalledOnce()
   })
 
@@ -72,36 +74,72 @@ describe('S74-3(v2) 議事録の確定', () => {
     expect(d.setConfirmedAt).toHaveBeenCalledOnce()
   })
 
-  it('OFF と未許可は候補を読まない', async () => {
+  it('OFF・自分のカレンダーが未設定・未許可は候補を読まない', async () => {
     const offRun = vi.fn()
-    await expect(listMinutesCalendarCandidates(STAMP, deps({ settings: { ...DEFAULT_SETTINGS, calendarSync: false, uiLanguage: 'ja' }, run: offRun })))
-      .resolves.toMatchObject({ candidates: [] })
+    await expect(listMinutesCalendarCandidates(STAMP, deps({ settings: { ...DEFAULT_SETTINGS, calendarSync: false, myCalendarIds: ['cal-mine'], uiLanguage: 'ja' }, run: offRun })))
+      .resolves.toMatchObject({ candidates: [], myCalendarsSet: true })
     expect(offRun).not.toHaveBeenCalled()
-    const deniedRun = vi.fn(async () => ({ authorization: 'notDetermined' }))
-    await expect(listMinutesCalendarCandidates(STAMP, deps({ run: deniedRun }))).resolves.toMatchObject({ candidates: [] })
-    expect(deniedRun).toHaveBeenCalledTimes(1)
+    // S78-4: 未設定なら helper を呼ばず、確定シートが「自分のカレンダーを選ぶ」導線を出せるよう未設定を返す
+    const unsetRun = vi.fn()
+    await expect(listMinutesCalendarCandidates(STAMP, deps({ settings: { ...DEFAULT_SETTINGS, calendarSync: true, myCalendarIds: null, uiLanguage: 'ja' }, run: unsetRun })))
+      .resolves.toMatchObject({ candidates: [], myCalendarsSet: false })
+    expect(unsetRun).not.toHaveBeenCalled()
+    const deniedRun = vi.fn(async (_command: string) => ({ authorization: 'notDetermined' }))
+    await expect(listMinutesCalendarCandidates(STAMP, deps({ run: deniedRun }))).resolves.toMatchObject({ candidates: [], myCalendarsStale: false })
+    expect(deniedRun.mock.calls.map(([command]) => command)).not.toContain('overlapping')
   })
 
-  it('自分の公開予定を候補から除外し、開始候補を先頭にする', async () => {
+  it('自分のカレンダーだけを読み、アプリが書いた予定を除き、開始候補を先頭にする', async () => {
     const calls: unknown[] = []
     const d = deps({
       candidateEventIdOf: () => 'start',
       run: async (command, input) => {
         calls.push([command, input])
         return command === 'status' ? { authorization: 'fullAccess' } : { events: [
-          { eventId: 'start', title: '开始候选', calendar: 'Work', startMs: T0, endMs: T0 + 30 * 60_000 },
-          { eventId: 'best', title: '大会', calendar: 'Work', startMs: T0, endMs: T0 + 25 * 60_000 }
+          { eventId: 'owned-1', calendarId: 'cal-mine', title: '📝 周会 (草稿)', calendar: 'Work', startMs: T0, endMs: T0 + 30 * 60_000, url: 'jido://note/0c9f1f5e-1111-4222-8333-944455556666' },
+          { eventId: 'start', calendarId: 'cal-mine', title: '开始候选', calendar: 'Work', startMs: T0, endMs: T0 + 30 * 60_000 },
+          { eventId: 'best', calendarId: 'cal-mine', title: '大会', calendar: 'Work', startMs: T0, endMs: T0 + 25 * 60_000 }
         ] }
       }
     })
     const result = await listMinutesCalendarCandidates(STAMP, d)
     expect(result.candidates.map(event => event.eventId)).toEqual(['start', 'best'])
-    expect(calls[1]).toEqual(['overlapping', expect.objectContaining({ excludeEventIds: ['owned-1'] })])
+    expect(calls[1]).toEqual(['overlapping', expect.objectContaining({ calendarIds: ['cal-mine'] })])
   })
 
-  it('record-get は history-meta の3事実だけを返す', async () => {
+  it('S78-3 利用者が紐付けた予定を開始時の推定より先に出す。自分のカレンダーに無い保存済み ID は使わない', async () => {
+    const run = async (command: string) => command === 'status' ? { authorization: 'fullAccess' } : { events: [
+      { eventId: 'auto', calendarId: 'cal-mine', title: '推定', calendar: 'Work', startMs: T0, endMs: T0 + 30 * 60_000 },
+      { eventId: 'linked', calendarId: 'cal-mine', title: '利用者が選んだ', calendar: 'Work', startMs: T0, endMs: T0 + 30 * 60_000 }
+    ] }
+    const linked = await listMinutesCalendarCandidates(STAMP, deps({
+      run, candidateEventIdOf: () => 'auto', linkedEventOf: () => ({ eventId: 'linked', title: '利用者が選んだ', calendar: 'Work' })
+    }))
+    expect(linked.candidates[0].eventId).toBe('linked')
+    // 以前に拾った同僚の予定 ID(自分のカレンダーに無い)は先頭にならない
+    const legacy = await listMinutesCalendarCandidates(STAMP, deps({ run, candidateEventIdOf: () => 'colleague-day-off' }))
+    expect(legacy.candidates.map(event => event.eventId)).toEqual(['auto', 'linked'])
+  })
+
+  it('record-get は history-meta の事実だけを返す(紐付け・紐付けないの選択を含む)', async () => {
     const linkedEvent = { eventId: 'source', title: '周会', calendar: 'Work' }
     await expect(getMinutesRecord(STAMP, deps({ linkedEventOf: () => linkedEvent, confirmedAtOf: () => 'now' })))
-      .resolves.toEqual({ confirmedAt: 'now', linkedEvent, calendarEvent: { eventId: 'owned-1', calendarId: 'cal-work' } })
+      .resolves.toEqual({ confirmedAt: 'now', linkedEvent, linkedNone: false, calendarEvent: { eventId: 'owned-1', calendarId: 'cal-work' } })
+  })
+
+  it('S78-4 保存した自分のカレンダーが消えていれば(全同期で ID が変わる)、候補が無い理由として失効を返す', async () => {
+    const run = async (command: string) => command === 'status' ? { authorization: 'fullAccess' }
+      : command === 'calendars' ? { calendars: [{ id: 'cal-new-id', title: 'tsuzuki@epistra.jp', source: 'tsuzuki@epistra.jp', sourceType: 'calDAV', allowsContentModifications: true }] }
+        : { events: [] }
+    await expect(listMinutesCalendarCandidates(STAMP, deps({ run }))).resolves.toMatchObject({ candidates: [], myCalendarsSet: false, myCalendarsStale: true })
+  })
+
+  it('S78-3 利用者が「紐付けない」を選んだノートは、候補の先頭に開始時の推定を置かない', async () => {
+    const run = async (command: string) => command === 'status' ? { authorization: 'fullAccess' } : { events: [
+      { eventId: 'best', calendarId: 'cal-mine', title: '一致', calendar: 'Work', startMs: T0, endMs: T0 + 25 * 60_000 },
+      { eventId: 'auto', calendarId: 'cal-mine', title: '推定', calendar: 'Work', startMs: T0 - 60 * 60_000, endMs: T0 + 3 * 60 * 60_000 }
+    ] }
+    const result = await listMinutesCalendarCandidates(STAMP, deps({ run, candidateEventIdOf: () => 'auto', linkedNoneOf: () => true }))
+    expect(result.candidates[0].eventId).toBe('best')
   })
 })

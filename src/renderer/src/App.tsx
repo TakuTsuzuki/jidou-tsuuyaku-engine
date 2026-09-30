@@ -79,6 +79,8 @@ import { localMeetingRetentionDisclosure } from '@shared/retention'
 import { normalizeTranscriptDisplay } from '@shared/transcriptView'
 import { useUiLanguage } from './language/UiLanguageProvider'
 import { useMinutesStudioEntitlement } from './billing/useMinutesStudioEntitlement'
+import { MyCalendarsSheet } from './components/MyCalendarsSheet'
+import type { MyCalendarsView } from '@shared/myCalendars'
 
 function billingParityEvents(name: unknown): readonly BillingEvent[] | null {
   const purchase = (
@@ -156,7 +158,12 @@ function AppContent(): React.JSX.Element {
   const [billingBanner, setBillingBanner] = useState<'warning' | 'exhausted' | null>(null)
   const [billingAnnouncement, setBillingAnnouncement] = useState<{ id: number; message: string } | null>(null)
   // S26-8: クリッカブルステータスから設定を開く時の節指定(LLMバッジ→apiKey等)
-  const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | 'consent' | null>(null)
+  const [settingsFocus, setSettingsFocus] = useState<'apiKey' | 'devices' | 'consent' | 'calendar' | null>(null)
+  // S78-4: 自分のカレンダーが未設定・失効なら、リンクするときに一度だけ聞く(会議中・設定を開いている間は出さない)
+  const [myCalendarsAsk, setMyCalendarsAsk] = useState<MyCalendarsView | null>(null)
+  const myCalendarsSettledRef = useRef(false)
+  /** 起動時の OS の許可ダイアログ(S73-6)を待っている間だけ、前面に戻ったときにも確かめる(許可前は予定を読まないので会議の開始と競合しない) */
+  const awaitingCalendarAccessRef = useRef(false)
   // S31-1: 通訳ボタンのキーバッジ用。refではなくstateで持つ(⚙で変えたら即座に見た目へ出す)
   const [pttKey, setPttKey] = useState<PttKey>('fn')
   const [showGuide, setShowGuide] = useState(false)
@@ -211,7 +218,7 @@ function AppContent(): React.JSX.Element {
   viewingRef.current = viewing !== null
   billingStateRef.current = billingState
 
-  const openSettingsModal = useCallback((focus: 'apiKey' | 'devices' | 'consent' | null = null): void => {
+  const openSettingsModal = useCallback((focus: 'apiKey' | 'devices' | 'consent' | 'calendar' | null = null): void => {
     settingsReturnFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null
@@ -571,7 +578,7 @@ function AppContent(): React.JSX.Element {
   // The app_opened evaluation is scheduled once, before the saved UI language has arrived: read the patterns through a ref.
   const onedariPatternsRef = useRef(onedariPatterns)
   onedariPatternsRef.current = onedariPatterns
-  const onedariSuppressed = listening || billingState.surface !== 'closed' || showSettings
+  const onedariSuppressed = listening || billingState.surface !== 'closed' || showSettings || myCalendarsAsk !== null
   const nudge = useOnedari<CatalogVisual>({
     schedule: onedariProduct.schedule,
     patterns: onedariPatterns,
@@ -580,6 +587,47 @@ function AppContent(): React.JSX.Element {
     suppressed: onedariSuppressed,
     onSettled: (outcome) => { if (outcome === 'accepted') setTipJarOpen(true) }
   })
+  const listeningRef = useRef(listening)
+  listeningRef.current = listening
+  const showSettingsRef = useRef(showSettings)
+  showSettingsRef.current = showSettings
+  /** S78-4: 連携 ON・許可済みで、自分のカレンダーが未設定か失効しているときだけシートを出す。決まったら以後は起動し直すまで確かめない */
+  const checkMyCalendars = useCallback(async (): Promise<void> => {
+    if (myCalendarsSettledRef.current || listeningRef.current || showSettingsRef.current) return
+    try {
+      const settings = await window.cockpit?.getSettings()
+      if (!settings?.calendarSync) return
+      const view = await window.cockpit?.myCalendars?.()
+      awaitingCalendarAccessRef.current = view?.authorization === 'notDetermined'
+      if (!view || view.authorization !== 'fullAccess') return
+      if (view.status === 'ok') { myCalendarsSettledRef.current = true; setMyCalendarsAsk(null); return }
+      if (view.groups.length > 0 && !listeningRef.current && !showSettingsRef.current) setMyCalendarsAsk(view)
+    } catch {
+      // 聞けなければ次の機会に(未設定の間は予定を読まないので損失は無い)
+    }
+  }, [])
+  // 聞くのは区切り(起動時・会議の終わり・設定を閉じたとき・連携を ON にした直後)だけ。前面に戻るたびには聞かない
+  // (会議を始めた直後やほかのシートの上に割り込むため)
+  useEffect(() => {
+    void checkMyCalendars()
+    const onFocus = (): void => { if (awaitingCalendarAccessRef.current) void checkMyCalendars() }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [checkMyCalendars])
+  const wasListeningRef = useRef(false)
+  useEffect(() => {
+    if (wasListeningRef.current && !listening) void checkMyCalendars()
+    wasListeningRef.current = listening
+  }, [listening, checkMyCalendars])
+  // 設定の欄で決めたかもしれない。出しかけのシート(古い推定)は捨て、今の状態で確かめ直す
+  const wasSettingsOpenRef = useRef(false)
+  useEffect(() => {
+    if (wasSettingsOpenRef.current && !showSettings) {
+      setMyCalendarsAsk(null)
+      void checkMyCalendars()
+    }
+    wasSettingsOpenRef.current = showSettings
+  }, [showSettings, checkMyCalendars])
   const evaluateTipNudge = useCallback((moment: 'app_opened' | 'meeting_ended' | 'minutes_opened') => {
     const forced = takeForcedPatternId()
     const pattern = forced === null ? undefined : onedariPatternsRef.current.find((p) => p.id === forced)
@@ -977,10 +1025,13 @@ function AppContent(): React.JSX.Element {
       await window.cockpit?.saveSettings({ calendarSync: true })
       const result = await window.cockpit?.calendarSyncNote?.(exportCalendarStamp)
       setExportCalendar({ kind: 'done', result: result ?? { calendar: 'failed' } })
+      // S78-4: ここで連携を ON にした利用者にも、どれが自分のカレンダーかを聞く
+      myCalendarsSettledRef.current = false
+      void checkMyCalendars()
     } catch (error) {
       setExportCalendar({ kind: 'done', result: { calendar: 'failed', calendarError: (error as Error).message } })
     }
-  }, [exportCalendarStamp])
+  }, [exportCalendarStamp, checkMyCalendars])
 
   // S5-2: 発言ログだけの書き出し(LLM生成なし)。exporting表示は議事録と共有する
   const exportTranscript = useCallback(async () => {
@@ -1210,6 +1261,10 @@ function AppContent(): React.JSX.Element {
   const responsivePanels = resolveResponsivePanels(layout, compactViewport, compactPanel)
   const { sidebarShown, rightShown } = responsivePanels
 
+  // S78-4: 自分のカレンダーのシートは、会議中・ほかのシートや設定が開いている間は出さない
+  const myCalendarsSheetOpen = myCalendarsAsk !== null && !listening && !showSettings && !draftDialog && !powerUpOpen &&
+    !tipJarOpen && !boostConfirmOpen && !showGuide && billingState.surface === 'closed'
+
   return (
     <div
       className={`cockpit ${compactViewport ? 'is-compact' : ''}`}
@@ -1221,7 +1276,7 @@ function AppContent(): React.JSX.Element {
     >
       {sidebarShown && (
         <>
-          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || showSettings || showGuide} style={{ width: layout.sidebarWidth }}>
+          <div className={`sidebar-slot ${compactViewport ? 'compact-drawer compact-drawer-start' : ''}`} inert={billingState.surface !== 'closed' || boostConfirmOpen || showSettings || showGuide || myCalendarsSheetOpen} style={{ width: layout.sidebarWidth }}>
             <HistorySidebar
               onPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
               renderAccountEntry={HAS_ACCOUNT_ENTRY ? (plan) => (
@@ -1271,7 +1326,7 @@ function AppContent(): React.JSX.Element {
           />}
         </>
       )}
-      <div className="main-region" inert={billingState.surface !== 'closed' || boostConfirmOpen || showSettings || showGuide}>
+      <div className="main-region" inert={billingState.surface !== 'closed' || boostConfirmOpen || showSettings || showGuide || myCalendarsSheetOpen}>
         <HeaderBar
           status={status}
           speakPhase={speakState.phase}
@@ -1411,7 +1466,7 @@ function AppContent(): React.JSX.Element {
                   onPaneMenu={() => openPaneMenu('minutes')}
                   minutesStudioEnabled={minutesStudioEnabled}
                   onOpenPowerUp={() => { if (SHOW_TICKET_CHIP) void openBilling('settings'); else setPowerUpOpen(true) }}
-                  onOpenCalendarSettings={() => openSettingsModal()}
+                  onOpenCalendarSettings={() => openSettingsModal('calendar')}
                   exportCalendarNotice={exportCalendar && (viewing ? exportCalendarStamp === viewing.stamp : !exportCalendarStamp) && (
                     <p className="minutes-linkage-status" data-export-calendar={exportCalendar.kind === 'done' ? exportCalendar.result.calendar : exportCalendar.kind}>
                       {exportCalendar.kind === 'ask' && <>
@@ -1514,6 +1569,13 @@ function AppContent(): React.JSX.Element {
           labels={{ accept: uiLanguage.text('300円から応援する', 'Support from ¥300'), decline: uiLanguage.text('また今度', 'Maybe later'), close: uiLanguage.text('閉じる', 'Close'), title: uiLanguage.text('応援のおねだり', 'A little request for support') }}
           visual={(current) => <OnedariVisual current={current} />}
           body={(current, actions) => onedariBody(current, actions, uiLanguage.text)} />
+      )}
+      {myCalendarsSheetOpen && myCalendarsAsk && (
+        <MyCalendarsSheet
+          view={myCalendarsAsk}
+          onDecided={() => { myCalendarsSettledRef.current = true; setMyCalendarsAsk(null) }}
+          onLater={() => { myCalendarsSettledRef.current = true; setMyCalendarsAsk(null) }}
+        />
       )}
       {tipJarOpen && <TipJarSheet locale={uiLanguage.locale} onClose={() => setTipJarOpen(false)} />}
       {draftDialog && <MinutesDraftDialog stamp={draftDialog.stamp} onClose={() => setDraftDialog(null)} onSaved={onDraftSaved} />}

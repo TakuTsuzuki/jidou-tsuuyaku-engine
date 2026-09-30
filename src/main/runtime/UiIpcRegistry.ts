@@ -35,6 +35,7 @@ import {
   calendarEventOf,
   candidateEventIdOf,
   linkedEventOf,
+  linkedNoneOf,
   confirmedAtOf,
   getHistorySession,
   historyDisplayTitle,
@@ -54,11 +55,11 @@ import { loadProfile } from '../pipeline/profile/store'
 import { saveMinutesToFolder } from '../minutesFile'
 import { attachTextContextMenu, showHeaderMenu, showPaneMenu } from '../headerMenu'
 import { migrateMeetingTitles } from '../autoTitleMigration'
-import { createCalendarHelperRunner, listCalendars, listOverlappingEvents, requestCalendarAccess, requestContactsAccess } from '../calendarSync'
+import { createCalendarHelperRunner, listCalendars, listEventCalendars, listMyMeetingEvents, requestCalendarAccess, requestContactsAccess } from '../calendarSync'
 import { currentMeetingEvent, MEETING_PROMPT_LEAD_MS, MeetingStartPrompt } from '../meetingStartPrompt'
 import { calendarPromptText, callPromptText, createMinutesQuestionSlot, MeetingCallPrompt } from '../meetingCallPrompt'
 import type { CaptureReader } from '@shared/interpreterPath'
-import { CALENDAR_TITLE } from '@shared/calendarEntry'
+import { myCalendarsView } from '@shared/myCalendars'
 import {
   confirmMinutes,
   defaultMinutesSync,
@@ -725,6 +726,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       setCalendarEvent,
       candidateEventIdOf,
       linkedEventOf,
+      linkedNoneOf,
       confirmedAtOf,
       setLinkedEvent,
       setConfirmedAt,
@@ -790,8 +792,7 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
   meetingStartPrompt = new MeetingStartPrompt({
     enabled: () => loadSettings({ deferOpenAiCredential: true }).calendarSync,
     listening: meetingInProgress,
-    listEvents: window => listOverlappingEvents(createCalendarHelperRunner(), window),
-    ownCalendarTitles: () => [CALENDAR_TITLE],
+    listEvents: window => listMyMeetingEvents(createCalendarHelperRunner(), window, loadSettings({ deferOpenAiCredential: true })),
     now: () => Date.now(),
     startMinutes: () => startListening(),
     ask: (event, accept) => askToTakeMinutes(calendarPromptText(currentUiLanguage(), event.title), accept)
@@ -802,11 +803,10 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
     listening: meetingInProgress,
     observe: observeCall,
     currentEvent: async () => {
-      if (!loadSettings({ deferOpenAiCredential: true }).calendarSync) return null
       const now = Date.now()
-      // overlapping は時間帯に重なる予定を返すので、進行中の予定も入る
-      const events = await listOverlappingEvents(createCalendarHelperRunner(), { startMs: now, endMs: now + MEETING_PROMPT_LEAD_MS })
-      return currentMeetingEvent(events, now, [CALENDAR_TITLE])?.title ?? null
+      // overlapping は時間帯に重なる予定を返すので、進行中の予定も入る。読む前提は関門(S78-2)が判定する
+      const events = await listMyMeetingEvents(createCalendarHelperRunner(), { startMs: now, endMs: now + MEETING_PROMPT_LEAD_MS }, loadSettings({ deferOpenAiCredential: true }))
+      return currentMeetingEvent(events, now)?.title ?? null
     },
     now: () => Date.now(),
     startMinutes: () => startListening(),
@@ -1150,6 +1150,20 @@ export function registerIpcHandlers(handlers: UiIpcHandlerPorts): void {
       return await listCalendars(createCalendarHelperRunner())
     } catch {
       return []
+    }
+  })
+  // S78-4: 「自分のカレンダー」欄と確認シートの材料。許可が無ければ選択肢は空(ダイアログは出さない)
+  ipcMain.handle(IPC.R2M.CALENDAR_MY_CALENDARS, async () => {
+    const settings = loadSettings({ deferOpenAiCredential: true })
+    try {
+      const run = createCalendarHelperRunner()
+      const authorization = String((await run('status')).authorization ?? 'unknown')
+      const calendars = authorization === 'fullAccess' ? await listEventCalendars(run) : []
+      return myCalendarsView(authorization, settings.myCalendarIds, calendars, settings.appCalendarId)
+    } catch (error) {
+      console.warn(`[calendar] my calendars failed: ${(error as Error).message}`)
+      // helper の失敗は「許可が無い」とは別の状態として返す(画面が権限設定へ誘導しないように)
+      return myCalendarsView('error', settings.myCalendarIds, [], settings.appCalendarId)
     }
   })
   ipcMain.handle(IPC.R2M.SETUP_RUN, runAudioSetup)

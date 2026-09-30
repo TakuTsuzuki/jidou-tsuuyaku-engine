@@ -209,6 +209,11 @@ export interface UserSettings {
   calendarTargetId: string | null
   /** S74-2(v3): アプリが作った専用カレンダーの EventKit calendarIdentifier。 */
   appCalendarId: string | null
+  /**
+   * S78-1: 自分の予定が入っているカレンダー(EventKit calendarIdentifier の集合)。予定を読む範囲はこれだけ。
+   * null = まだ利用者が決めていない。その間は予定を読まず、リンクするときに聞く(S78-4)。
+   */
+  myCalendarIds: string[] | null
   /** S60-6: show a reminder in the screen corner while meeting capture is active. */
   showMeetingIndicator: boolean
   /**
@@ -237,6 +242,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   calendarSyncDecided: false,
   calendarTargetId: null,
   appCalendarId: null,
+  myCalendarIds: null,
   showMeetingIndicator: true,
   meetingCallPrompt: true,
   confirmBeforeBoost: true,
@@ -263,6 +269,7 @@ const USER_SETTINGS_KEY_PRESENCE: Record<keyof UserSettings, true> = {
   calendarSyncDecided: true,
   calendarTargetId: true,
   appCalendarId: true,
+  myCalendarIds: true,
   showMeetingIndicator: true,
   meetingCallPrompt: true,
   confirmBeforeBoost: true,

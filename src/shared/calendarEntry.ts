@@ -81,8 +81,9 @@ export function isDayBlockEvent(event: { allDay?: boolean; startMs: number; endM
 }
 
 /**
- * 会議の時間帯と最も重なる既存予定。その日の枠(isDayBlockEvent)は会議ではないので除外する。
- * 重なりが短い方の長さの半分に満たないものは同じ会議とみなさない。
+ * 会議の時間帯と最も一致する既存予定。その日の枠(isDayBlockEvent)は会議ではないので除外する。
+ * 重なりが短い方の長さの半分に満たないものは同じ会議とみなさない。並べるのは重なり÷和集合(S78-3。
+ * 重なりの長さで比べると、会議を含む長い枠が実際の会議に勝つ)。
  */
 export function pickMatchingEvent(
   meeting: { startMs: number; endMs: number },
@@ -97,13 +98,14 @@ export function pickMatchingEvent(
     if (overlap <= 0) continue
     const shorter = Math.min(meeting.endMs - meeting.startMs, event.endMs - event.startMs)
     if (shorter <= 0 || overlap / shorter < minOverlap) continue
-    if (!best || overlap > best.overlap) best = { event, overlap }
+    const match = overlap / (Math.max(meeting.endMs, event.endMs) - Math.min(meeting.startMs, event.startMs))
+    if (!best || match > best.overlap) best = { event, overlap: match }
   }
   return best?.event ?? null
 }
 
 /**
- * 予定の題名。先頭の印で自分の予定と分かる。
+ * 予定の題名。先頭の印でアプリが書いた予定と分かる。
  * 停止時の暫定版は末尾に暫定の印を付け、確定で同じ予定の題名から消える。
  */
 export function companionTitle(

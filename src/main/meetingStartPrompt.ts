@@ -1,12 +1,12 @@
-import { isDayBlockEvent } from '@shared/calendarEntry'
 import type { OverlappingCalendarEvent } from './calendarSync'
 
 /**
  * S75: 予定の開始時に「議事録を取りますか?」と聞く(owner 2026-09-23。録音の開始が会議開始から 25 分遅れ、
  * 冒頭が残らなかった実地所見から)。問いは「録音しますか」ではなく議事録を取るか(録音の保存=S47 とは別の操作)。
  *
- * 聞くのは会議らしい予定だけ: 終日でない・開始の直前〜直後・自分以外の出席者がいるか会議 URL がある・自分が辞退していない・
- * アプリ自身が書いた予定でない。同じ予定(ID+開始時刻)には一度だけ聞く。会議中(録音中)は聞かない。
+ * 予定は自分のカレンダーの会議の予定だけ(S78-2 の関門が、その日の枠・辞退・取り消し・アプリが書いた予定を除いて渡す)。
+ * そのうえで通知で割り込むのは、開始の直前〜直後で、自分以外の出席者がいるか会議 URL がある予定だけ。
+ * 同じ予定(ID+開始時刻)には一度だけ聞く。会議中(録音中)は聞かない。
  */
 export const MEETING_PROMPT_LEAD_MS = 60_000
 export const MEETING_PROMPT_GRACE_MS = 10 * 60_000
@@ -17,12 +17,9 @@ export function promptKey(event: OverlappingCalendarEvent): string {
   return `${event.eventId ?? event.title}@${event.startMs}`
 }
 
-/** 会議らしい予定: その日の枠(終日・12 時間以上=S74-9)でない・アプリ自身のカレンダーでない・自分が辞退していない・自分以外の出席者か会議 URL がある */
-function isMeetingLike(event: OverlappingCalendarEvent, ownCalendarTitles: readonly string[]): boolean {
-  if (isDayBlockEvent(event) || ownCalendarTitles.includes(event.calendar)) return false
-  const attendees = event.attendees ?? []
-  if (attendees.some((attendee) => attendee.isCurrentUser && attendee.declined)) return false
-  const hasOthers = attendees.some((attendee) => !attendee.isCurrentUser && !attendee.declined)
+/** 通知で割り込む価値のある予定: 自分以外の出席者か会議 URL がある(会議の予定の形は関門で判定済み) */
+function isMeetingLike(event: OverlappingCalendarEvent): boolean {
+  const hasOthers = (event.attendees ?? []).some((attendee) => !attendee.isCurrentUser && !attendee.declined)
   return hasOthers || MEETING_URL.test(`${event.title}\n${event.notes ?? ''}`)
 }
 
@@ -33,30 +30,28 @@ const nearestStart = (events: OverlappingCalendarEvent[], nowMs: number): Overla
 export function dueMeetingEvent(
   events: readonly OverlappingCalendarEvent[],
   nowMs: number,
-  asked: ReadonlySet<string>,
-  ownCalendarTitles: readonly string[]
+  asked: ReadonlySet<string>
 ): OverlappingCalendarEvent | null {
   return nearestStart(events.filter((event) =>
     !asked.has(promptKey(event)) &&
     event.startMs <= nowMs + MEETING_PROMPT_LEAD_MS && event.startMs >= nowMs - MEETING_PROMPT_GRACE_MS && event.endMs > nowMs &&
-    isMeetingLike(event, ownCalendarTitles)), nowMs)
+    isMeetingLike(event)), nowMs)
 }
 
 /** S75-3: 通話の問いに添える今の予定。会議らしい予定のうち開始 1 分前〜終了の時間帯にあるもの */
 export function currentMeetingEvent(
   events: readonly OverlappingCalendarEvent[],
-  nowMs: number,
-  ownCalendarTitles: readonly string[]
+  nowMs: number
 ): OverlappingCalendarEvent | null {
   return nearestStart(events.filter((event) =>
-    event.startMs <= nowMs + MEETING_PROMPT_LEAD_MS && event.endMs > nowMs && isMeetingLike(event, ownCalendarTitles)), nowMs)
+    event.startMs <= nowMs + MEETING_PROMPT_LEAD_MS && event.endMs > nowMs && isMeetingLike(event)), nowMs)
 }
 
 export interface MeetingStartPromptPorts {
   enabled(): boolean
   listening(): boolean
+  /** S78-2: 自分のカレンダーの会議の予定(listMyMeetingEvents) */
   listEvents(window: { startMs: number; endMs: number }): Promise<OverlappingCalendarEvent[]>
-  ownCalendarTitles(): string[]
   ask(event: OverlappingCalendarEvent, accept: () => void): void
   startMinutes(): Promise<unknown>
   now(): number
@@ -87,7 +82,7 @@ export class MeetingStartPrompt {
     try {
       const now = this.ports.now()
       const events = await this.ports.listEvents({ startMs: now - MEETING_PROMPT_GRACE_MS, endMs: now + MEETING_PROMPT_LEAD_MS })
-      const event = dueMeetingEvent(events, now, this.asked, this.ports.ownCalendarTitles())
+      const event = dueMeetingEvent(events, now, this.asked)
       if (!event || this.ports.listening()) return
       this.asked.add(promptKey(event))
       this.ports.ask(event, () => {

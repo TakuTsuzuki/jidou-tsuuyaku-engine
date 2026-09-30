@@ -84,6 +84,8 @@ export interface HistoryMeta {
     candidateEventId?: string
     /** S74-3: 利用者が確定シートで選んだ既存予定。 */
     linkedEvent?: LinkedEvent
+    /** S78-3: 利用者が確定シートで「紐付けない」を選んだ(開始時の推定も使わない) */
+    linkedNone?: true
     confirmedAt?: string
   }>
   /**
@@ -102,6 +104,14 @@ export interface HistoryCandidateEvent {
 
 export interface CalendarCandidateEvent extends OverlappingCalendarEvent {
   eventId?: string
+  /** S78: EventKit calendarIdentifier(予定が載っているカレンダー) */
+  calendarId?: string
+  /** S78: 予定の URL(`jido://note/` はアプリが書いた予定) */
+  url?: string
+  /** S78: 主催者が取り消した予定 */
+  canceled?: boolean
+  /** S78: 予定の空き時間の扱い。free(予定なし扱い=勤務場所・参考の枠)は会議ではない */
+  availability?: 'free' | 'busy' | 'tentative' | 'unavailable' | 'notSupported'
   attendees?: CalendarAttendee[]
   /** 予定のメモ欄(議題)。読むだけで書き換えない */
   notes?: string
@@ -171,14 +181,21 @@ export function metaSetCandidateEventId(
   return { ...meta, sessions: { ...meta.sessions, [stamp]: { ...prev, candidateEventId } } }
 }
 
-/** S74-3: 表示名・フォルダ・カレンダー予定 ID を触らず紐付け先だけを保存する。 */
-export function metaSetLinkedEvent(meta: HistoryMeta, stamp: string, linkedEvent: LinkedEvent | null): HistoryMeta {
+/**
+ * S74-3: 表示名・フォルダ・カレンダー予定 ID を触らず紐付け先だけを保存する。
+ * S78-3: 'none' は利用者が「紐付けない」を選んだ事実(null=まだ選んでいない・新しい予定)と区別して残す。
+ */
+export function metaSetLinkedEvent(meta: HistoryMeta, stamp: string, linkedEvent: LinkedEvent | 'none' | null): HistoryMeta {
   const prev = meta.sessions[stamp] ?? {}
   return {
     ...meta,
     sessions: {
       ...meta.sessions,
-      [stamp]: { ...prev, linkedEvent: linkedEvent ?? undefined }
+      [stamp]: {
+        ...prev,
+        linkedEvent: linkedEvent === 'none' ? undefined : linkedEvent ?? undefined,
+        linkedNone: linkedEvent === 'none' ? true : undefined
+      }
     }
   }
 }
