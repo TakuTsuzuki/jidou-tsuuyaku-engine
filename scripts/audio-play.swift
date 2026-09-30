@@ -944,6 +944,32 @@ func runStreamMode(_ args: [String]) -> Never {
     } catch {
         fail("engine start failed: \(error.localizedDescription)")
     }
+    // AP-134: CoreAudio の構成変更(既定入力の切替=通訳開始・Bluetooth の再割当て・奪取の戻し等)で
+    // AVAudioEngine は黙って停止する。止まったままだと訳文は出るのに音声が仮想マイクへ出ず、
+    // 5 秒後に「render did not consume」で終了していた。出力機器を結び直して再開する。
+    let restartLock = NSLock()
+    let restartEngineIfStopped = { (cause: String) in
+        restartLock.lock(); defer { restartLock.unlock() }
+        if engine.isRunning { return }
+        var rebindId = device.id
+        if let unit = engine.outputNode.audioUnit {
+            _ = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                     &rebindId, UInt32(MemoryLayout<AudioDeviceID>.size))
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+            emitLine(["event": "engine-restarted", "cause": cause])
+        } catch {
+            emitLine(["event": "engine-restart-failed", "cause": cause, "error": error.localizedDescription])
+        }
+    }
+    let configObserver = NotificationCenter.default.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+    ) { _ in
+        DispatchQueue.global(qos: .userInteractive).async { restartEngineIfStopped("configuration-change") }
+    }
+    _ = configObserver
     let descriptorIdentity: NinjaMicDescriptorIdentity?
     var fixedFullToken: UInt64?
     if descriptorProtocol {
@@ -1018,6 +1044,8 @@ func runStreamMode(_ args: [String]) -> Never {
     let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
     timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
     timer.setEventHandler {
+        // 構成変更の通知を取りこぼしても、停止したエンジンは次の周期で再開する(AP-134)
+        if !engine.isRunning { restartEngineIfStopped("watchdog") }
         let s = state.snapshot()
         emitLine([
             "event": "position",
