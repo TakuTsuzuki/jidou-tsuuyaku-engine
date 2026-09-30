@@ -44,8 +44,6 @@ function coreExpectation(overrides: Record<string, unknown> = {}) {
     maxSttFinalLatencyMs: 30_000,
     maxTranslationRequestLatencyMs: 15_000,
     maxAecProcessingLatencyMs: 30_000,
-    maxCadenceDriftMs: 500,
-    maxClockSkewMs: 5,
     maxDroppedFrames: 0,
     maxProcessLeaks: 0,
     maxTranslationFailures: 0,
@@ -209,6 +207,33 @@ describe('S63-6 scenario合否とgate確定', () => {
       evaluateScenario
     )
     expect(failures).toContain(failure)
+  })
+
+  it('試験装置の送出ずれ(clock skew・cadence drift)が大きくてもREDにしない', () => {
+    // 2026-09-30、並行の全件テストの高負荷下で4回連続REDになった実測値を含む。
+    for (const clockSkewMs of [7.3, 9.3, 11.3, 25.4, 29.5, 1_000]) {
+      expect(evaluateAppleScenario(
+        metricsFixture({ clockSkewMs, maxCadenceDriftMs: 600 }),
+        expectation(),
+        evaluateScenario
+      )).toEqual([])
+    }
+  })
+
+  it.each([
+    ['取りこぼし', { droppedFrames: 1 }, 'dropped_frames'],
+    ['自分レーンの漏れ', { meAccepted: 1, meLeakWindows: 1 }, 'me_leak_windows'],
+    ['STT遅延', { maxSttFinalLatencyMs: 60_000 }, 'stt_latency'],
+    ['翻訳失敗', { translationFailures: 1 }, 'translation_failures']
+  ])('送出ずれが大きい回でも%sは引き続きREDにする', (_label, overrides, failure) => {
+    const failures = evaluateAppleScenario(
+      metricsFixture({ clockSkewMs: 29.5, maxCadenceDriftMs: 600, ...overrides } as Partial<AppleScenarioMetrics>),
+      expectation(),
+      evaluateScenario
+    )
+    expect(failures).toContain(failure)
+    expect(failures).not.toContain('clock_skew')
+    expect(failures).not.toContain('cadence_drift')
   })
 
   it('件数の上限超過はfailureになる(重複・ループ確定の検知)', () => {

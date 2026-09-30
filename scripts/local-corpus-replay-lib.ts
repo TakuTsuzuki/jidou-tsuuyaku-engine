@@ -109,8 +109,6 @@ export interface CorpusScenarioExpectation {
   readonly maxSttFinalLatencyMs: number
   readonly maxTranslationRequestLatencyMs: number
   readonly maxAecProcessingLatencyMs: number
-  readonly maxCadenceDriftMs: number
-  readonly maxClockSkewMs: number
   readonly maxDroppedFrames: number
   readonly maxProcessLeaks: number
   readonly maxTranslationFailures: number
@@ -187,6 +185,10 @@ export interface ScenarioMetrics {
   readonly meTranslations: number
   readonly maxSttFinalLatencyMs: number
   readonly maxTranslationRequestLatencyMs: number
+  /**
+   * 試験装置が2laneを実時間で流し込むタイミングの記録(record-only)。高負荷のhostで揺れる
+   * 装置側の値で、アプリの出力品質ではないので合否に使わない(AP-151)。
+   */
   readonly maxCadenceDriftMs: number
   readonly clockSkewMs: number
   readonly droppedFrames: number
@@ -432,8 +434,7 @@ export function parseScenarioExpectation(value: unknown): CorpusScenarioExpectat
   exactKeys(expected, [
     'remoteAccepted', 'meAccepted', 'meEchoDropped', 'remoteTranslations',
     'meTranslations', 'maxSttFinalLatencyMs', 'maxTranslationRequestLatencyMs',
-    'maxAecProcessingLatencyMs', 'maxCadenceDriftMs', 'maxClockSkewMs',
-    'maxDroppedFrames', 'maxProcessLeaks', 'maxTranslationFailures',
+    'maxAecProcessingLatencyMs', 'maxDroppedFrames', 'maxProcessLeaks', 'maxTranslationFailures',
     'maxAecDroppedFrames', 'legacySaturatedSamples', 'digests'
   ], 'manifest_scenario_expected_fields')
   const digests = record(expected.digests, 'manifest_scenario_digests')
@@ -466,11 +467,6 @@ export function parseScenarioExpectation(value: unknown): CorpusScenarioExpectat
       'manifest_expected_aec_latency',
       1
     ),
-    maxCadenceDriftMs: finite(
-      expected.maxCadenceDriftMs,
-      'manifest_expected_cadence_drift'
-    ),
-    maxClockSkewMs: finite(expected.maxClockSkewMs, 'manifest_expected_clock_skew'),
     maxDroppedFrames: integer(expected.maxDroppedFrames, 'manifest_expected_dropped_frames'),
     maxProcessLeaks: integer(expected.maxProcessLeaks, 'manifest_expected_process_leaks'),
     maxTranslationFailures: integer(
@@ -1085,8 +1081,7 @@ export function evaluateScenario(
   if (metrics.aecProcessingLatencyMs > expected.maxAecProcessingLatencyMs) {
     failures.push('aec_latency')
   }
-  if (metrics.maxCadenceDriftMs > expected.maxCadenceDriftMs) failures.push('cadence_drift')
-  if (metrics.clockSkewMs > expected.maxClockSkewMs) failures.push('clock_skew')
+  // maxCadenceDriftMs/clockSkewMsは試験装置の送出タイミングなので記録だけにする(AP-151)。
   if (metrics.droppedFrames > expected.maxDroppedFrames) failures.push('dropped_frames')
   if (metrics.processLeaks > expected.maxProcessLeaks) failures.push('process_leaks')
   if (metrics.translationFailures > expected.maxTranslationFailures) {
