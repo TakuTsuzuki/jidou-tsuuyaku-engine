@@ -6,9 +6,9 @@
  * → rtAudioBytes増加 + **仮想マイクの実信号RMS**(audio-monitor実測)+ idle復帰。
  * 「音が出た」をカウンタでなく信号レベルで証明するのが肝(R7)。
  *
- * 言語マトリクス: ja→en / en→ja / zh→en(全対応言語が話者側として機能すること)。
- * 組は言語catalog(CORE-1の単一データ)が逐次通訳を提供する組から選ぶ。catalog に無い組(例 zh→ja)は
- * S4-7 の開始ゲートが正しく断るので、V3 の失敗に数えない(監査 2026-09-29)。
+ * 言語マトリクス: ja→en / en→ja / zh→en / zh→ja(全対応言語が話者側として機能すること)。
+ * 組は言語catalog(CORE-1の単一データ)が逐次通訳を提供する組から選ぶ。owner 指示 2026-09-30 で
+ * catalog は英語を含まない組も含めて全組を提供する(S11-15)ので、zh→ja を4組目として戻す。
  * usage: tsx scripts/e2e/consecutive.ts [/path/to/自動通訳くん.app]
  *        (省略時は npm run dev を起動)
  */
@@ -32,7 +32,8 @@ const appBundle = process.argv[2]
 const COMBOS = [
   { my: 'ja', meeting: 'en', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
   { my: 'en', meeting: 'ja', voice: 'Samantha', phrase: 'The quarterly budget review is scheduled for next Friday' },
-  { my: 'zh', meeting: 'en', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
+  { my: 'zh', meeting: 'en', voice: 'Tingting', phrase: '我们下周五进行预算审查' },
+  { my: 'zh', meeting: 'ja', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
 ] as const
 
 interface DebugState {

@@ -341,7 +341,7 @@ Apple STTはexact BCP-47を用いるため、変換はこの表以外に重複�
 RT出力言語のライブ追従を追加)/ Apple FM の `unsupportedLanguageOrLocale`(S16-5)
 
 **守っているテスト**: `tests/langs.test.ts` / `tests/appleMt.test.ts`(zh→ja のケースを含む)/
-E2E V3(ja→en / en→ja / zh→ja)
+E2E V3(ja→en / en→ja / zh→en / zh→ja)
 
 **前提**: UI/session producerが扱う言語はstatic catalogの具体IDである。
 `otherLanguage=null`のとき相手chは自分言語で認識し(`auto`は使わない。`AudioRuntime.ts`の`other ?? self`)、翻訳・通訳は開始しない。

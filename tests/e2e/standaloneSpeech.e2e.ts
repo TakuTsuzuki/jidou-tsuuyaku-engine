@@ -8,8 +8,6 @@ import { createInterface } from 'node:readline'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { parseWavPcm16 } from '../../src/shared/wav'
 import { resolveVirtualMicName } from '../../src/shared/virtualMic'
-import { productionLanguageCatalog } from '../../src/shared/languageCatalog'
-import { selectApplicationForProcessingMode } from '../../src/main/language/runtimeCatalog'
 
 interface DebugState {
   status: AppStatus
@@ -48,7 +46,7 @@ test('S60-8 local TTS acceptance uses its terminal instead of streaming counters
 
 // Run separately after compile, with an idle installed app. Never UI_PARITY:
 // this acceptance check exercises the real local STT, translation and TTS lanes.
-test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and closes isolated journals', async () => {
+test('S60-8 standalone zh→en emits audio and closes isolated journals', async () => {
   test.setTimeout(240_000)
   const root = process.cwd()
   const profile = realpathSync(mkdtempSync(join(tmpdir(), 'jido-standalone-')))
@@ -130,30 +128,8 @@ test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and
     const main = await app.firstWindow()
     await expect(main.locator('.cockpit')).toBeVisible()
     await expect.poll(() => state().then(value => value.speakPhase), { timeout: 60_000 }).toBe('idle')
-    const language = await main.evaluate(async () => {
-      const current = await window.cockpit!.languagePreferencesSnapshot()
-      if (!current.ok) throw new Error(current.reason)
-      return window.cockpit!.languagePreferencesCommand({ kind: 'set_pair', selfLanguage: 'zh-Hans', otherLanguage: 'ja',
-        expectedRevision: current.snapshot.preferences.revision })
-    })
-    expect(language.ok).toBe(true)
-    await expect.poll(() => main.evaluate(() => window.cockpit!.languagePreferencesSnapshot())).toMatchObject({
-      ok: true, snapshot: { hydration: 'ready', pending: false, preferences: { selfLanguage: 'zh-Hans', otherLanguage: 'ja' } }
-    })
-    await expect.poll(() => main.evaluate(() => window.cockpit!.localTranslationReadiness({ source: 'zh-Hans', target: 'ja' })),
-      { timeout: 30_000 }).toMatchObject({ ok: true, readiness: 'installed' })
-    // 旧 Whisper モデルの準備待ちは撤去(S62-1: 認識は Apple のみで、逐次通訳の開始時に起動する)
-    // Installed OS assets do not authorize an unqualified product capability.
-    // Retain the existing catalog boundary and check it before the successful lane.
-    expect(() => selectApplicationForProcessingMode({ myLanguage: 'zh-Hans', meetingLanguage: 'ja' },
-      'consecutive', 'local', false, productionLanguageCatalog)).toThrow('local_capability_unavailable')
-    await main.evaluate(() => window.cockpit!.speakPtt('tap'))
-    // S4-7: 収録前の拒否は理由つきの not_started(「もう一度お話しください」の failed ではない)
-    await expect.poll(() => main.evaluate(() => window.cockpit!.getSpeakState())).toMatchObject({
-      phase: 'idle', terminal: { kind: 'not_started', guard: { reason: 'pair_unavailable' } }
-    })
-    expect(journals()).toEqual([])
-    expect((await state()).ttsAudioBytes).toBe(0)
+    // owner 指示 2026-09-30 で端末内翻訳の対応言語は全組が catalog 上 qualified になり、選択可能な言語で
+    // 「OS アセットはあるが catalog 未 qualified」の組は無くなった。その拒否は単体テスト(translationFeatureAvailability)で見る。
     const allowedLanguage = await main.evaluate(async () => {
       const current = await window.cockpit!.languagePreferencesSnapshot()
       if (!current.ok) throw new Error(current.reason)
@@ -222,7 +198,7 @@ test('S60-8 standalone rejects unqualified zh→ja, then zh→en emits audio and
     }
     expect(logs.join('')).not.toMatch(/stt engine=openai|channel=remote|CloudRelay|system audio tap started/)
     writeFileSync(join(evidence, 'result.json'), JSON.stringify({ profile, qualifiedPair: 'zh-Hans→en',
-      rejectedPair: { pair: 'zh-Hans→ja', reason: 'local_capability_unavailable', journalsCreated: 0 }, peak, commitToIdleMs: completedAt - commitAt,
+      peak, commitToIdleMs: completedAt - commitAt,
       journals: journals(), originalDevices, finalDevices: audioStatus(), completed }, null, 2))
   } finally {
     if (!closed) await app.close().catch(error => logs.push(`close: ${String(error)}`))
