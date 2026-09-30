@@ -315,7 +315,17 @@ async function main(): Promise<void> {
   console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
   await postJson('/ui/simultaneous', { on: true })
   const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 15_000)
-  liveEnginePassed = liveStarted?.liveEngine === 'simul'
+  // S16-4: 製品は auto(キーあり)で realtime を選ぶ。JIDO_LIVE_ENGINE の指定があればそれ。
+  // 0bfda60(9/11)で端末内プロファイル専用だった 'simul' の要求が cloud にも掛かり、表に出ない偽として残っていた
+  const expectedEngine = process.env.JIDO_LIVE_ENGINE === 'simul' || process.env.JIDO_LIVE_ENGINE === 'realtime'
+    ? process.env.JIDO_LIVE_ENGINE
+    : 'realtime'
+  liveEnginePassed = liveStarted?.liveEngine === expectedEngine
+  results.push({
+    check: checkName(profile, 'V8 エンジン'),
+    outcome: liveEnginePassed ? '✅' : '❌',
+    detail: `live engine=${liveStarted?.liveEngine ?? '(live に入らず)'}、期待=${expectedEngine}`
+  })
 
   console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
   await execFileAsync(audioPlayPath, [virtualMic, jaWav, '1'], {
