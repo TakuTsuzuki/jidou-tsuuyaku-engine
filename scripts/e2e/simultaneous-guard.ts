@@ -132,6 +132,8 @@ async function main(): Promise<void> {
     await toggle.click()
     await page.waitForTimeout(3_000)
     await page.screenshot({ path: join(artifacts, '4-after-press.png') })
+    // 模擬 provider では接続が切れて止まる(約8秒)。止まった理由の注釈が出るまで待って記録する(AP-133)
+    await note.waitFor({ timeout: 15_000 }).catch(() => undefined)
     results.step4 = {
       informational: true,
       header: (await page.locator('header.headerbar').innerText()).split('\n').slice(0, 6),

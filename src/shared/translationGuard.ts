@@ -31,6 +31,10 @@ export type TranslationGuardReason =
   | 'route_driver_outdated'
   | 'route_unavailable'
   | 'start_failed'
+  /** 成立後の停止(監査 2026-09-29)。開始の失敗と取り違えない: 経路の喪失 / マイク取り込みの喪失 / 接続の喪失 */
+  | 'live_route_lost'
+  | 'live_input_lost'
+  | 'live_connection_lost'
 
 export type TranslationGuardAction =
   | 'select_other_language'
@@ -133,6 +137,18 @@ const TEXT = {
   start_failed: {
     ja: '通訳を開始できませんでした。もう一度お試しください。',
     en: 'Interpretation could not start. Try again.'
+  },
+  live_route_lost: {
+    ja: '仮想マイクの経路を保てなくなったため、同時通訳を停止しました。もう一度お試しください。',
+    en: 'The virtual microphone route was lost, so simultaneous interpretation stopped. Try again.'
+  },
+  live_input_lost: {
+    ja: 'マイクの取り込みを再開できなかったため、同時通訳を停止しました。もう一度お試しください。',
+    en: 'Microphone capture could not resume, so simultaneous interpretation stopped. Try again.'
+  },
+  live_connection_lost: {
+    ja: '同時通訳の接続を再開できなかったため、停止しました。もう一度お試しください。',
+    en: 'The simultaneous interpretation connection could not be restored, so it stopped. Try again.'
   }
 } as const satisfies Record<TranslationGuardReason, GuardCopy>
 
@@ -168,5 +184,18 @@ export function startFailureGuard(routeReason: string | null): Extract<Translati
     routeReason === 'audio_route_lease_busy' ? 'route_lease_busy'
       : routeReason === 'audio_route_driver_outdated' ? 'route_driver_outdated'
         : routeReason ? 'route_unavailable' : 'start_failed'
+  return { available: false, reason, action: 'retry', retryable: true }
+}
+
+/**
+ * 成立後に同時通訳を止めた理由を、スイッチに残す理由へ写す(監査 2026-09-29)。開始の失敗(startFailureGuard)と
+ * 分けるのは、既定入力の切替は成功して live が動いた後の停止を「切り替えられなかった・開始できなかった」と
+ * 書くと、利用者が仮想マイクの設定という誤った原因を調べるため
+ */
+export function liveLostGuard(lostReason: string): Extract<TranslationFeatureAvailability, { available: false }> {
+  const reason: TranslationGuardReason =
+    lostReason.startsWith('audio_route_') ? 'live_route_lost'
+      : lostReason === 'live-input-lost' ? 'live_input_lost'
+        : 'live_connection_lost'
   return { available: false, reason, action: 'retry', retryable: true }
 }
