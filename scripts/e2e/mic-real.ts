@@ -7,7 +7,7 @@
  *   固定フレーズWAV → audio-play → 仮想マイク(出力)
  *     → ループバック → 仮想マイク(入力) → mainのネイティブ取込
  *       (S33-4a: MicSessionController→audio-feed 48k。JIDO_E2E_MICで取込デバイス上書き)
- *     → main listen.pushMyAudio → whisper
+ *     → main listen.pushMyAudio → Apple SpeechAnalyzer(S62)
  *     → me最終セグメントの文言一致を/stateで確認
  *
  * gain(既定0.05≒-26dB)で静かなBluetoothマイク相当の低レベル入力を模擬する。
@@ -18,7 +18,8 @@
  * usage: tsx scripts/e2e/mic-real.ts [gain] [/path/to/自動通訳くん.app]
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, statSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptRealMicLoopback } from '../lib/virtualMic'
@@ -52,22 +53,23 @@ async function main(): Promise<void> {
   const env = {
     ...process.env,
     JIDO_E2E: '1',
-    // 実マイク取込そのものを測るテストなので、親shellのAPI key有無で
-    // OpenAI server VADへ切り替わらないようlocal Whisperへ固定する。
-    JIDO_STT_ENGINE: 'localWhisper',
     JIDO_VIRTUAL_MIC: micDevice,
     JIDO_E2E_MIC: micDevice,
     ELECTRON_ENABLE_LOGGING: '1' // rendererのconsoleをstdoutへ(失敗診断用)
   }
+  // 監査 2026-09-29: 利用者の実データ(言語設定・会議履歴)へ書かない。run.ts(lib/dev-app)と同じく使い捨ての userData で起動する
+  const userDataArg = `--user-data-dir=${mkdtempSync(join(tmpdir(), 'jido-e2e-mic-'))}`
   if (appBundle) {
     const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
     if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)
     console.log(`[startup] packaged app: ${bin} (gain=${gain})`)
-    dev = spawn(bin, [], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    dev = spawn(bin, [userDataArg], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   } else {
     console.log(`[startup] JIDO_E2E=1 JIDO_E2E_MIC="${micDevice}" npm run dev (gain=${gain})`)
-    dev = spawn('npm', ['run', 'dev'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    // electron-vite は ELECTRON_CLI_ARGS を自前の CLI 末尾で置き換えるので、argv で渡す(lib/dev-app と同じ)
+    dev = spawn('npm', ['run', 'dev', '--', '--', userDataArg], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
   }
+  console.log(`[startup] isolated userData: ${userDataArg.slice('--user-data-dir='.length)}`)
   dev.stdout?.on('data', collectDevLog)
   dev.stderr?.on('data', collectDevLog)
   await waitForState(60_000)

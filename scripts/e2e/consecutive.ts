@@ -6,13 +6,16 @@
  * → rtAudioBytes増加 + **仮想マイクの実信号RMS**(audio-monitor実測)+ idle復帰。
  * 「音が出た」をカウンタでなく信号レベルで証明するのが肝(R7)。
  *
- * 言語マトリクス: ja→en / en→ja / zh→ja(全対応言語が話者側として機能すること)。
+ * 言語マトリクス: ja→en / en→ja / zh→en(全対応言語が話者側として機能すること)。
+ * 組は言語catalog(CORE-1の単一データ)が逐次通訳を提供する組から選ぶ。catalog に無い組(例 zh→ja)は
+ * S4-7 の開始ゲートが正しく断るので、V3 の失敗に数えない(監査 2026-09-29)。
  * usage: tsx scripts/e2e/consecutive.ts [/path/to/自動通訳くん.app]
  *        (省略時は npm run dev を起動)
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AppStatus, Lang, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
@@ -29,7 +32,7 @@ const appBundle = process.argv[2]
 const COMBOS = [
   { my: 'ja', meeting: 'en', voice: 'Kyoko', phrase: '来週の金曜日に予算のレビューを行います' },
   { my: 'en', meeting: 'ja', voice: 'Samantha', phrase: 'The quarterly budget review is scheduled for next Friday' },
-  { my: 'zh', meeting: 'ja', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
+  { my: 'zh', meeting: 'en', voice: 'Tingting', phrase: '我们下周五进行预算审查' }
 ] as const
 
 interface DebugState {
@@ -105,15 +108,20 @@ async function main(): Promise<void> {
   // S9-7 v3: 注入E2Eは実マイク取込を完全停止する(部屋の実音声が/inject/micの
   // フィクスチャとR17結合するとフレーズ照合が非決定になる。run.tsと同じクラスの隔離)
   const env = { ...process.env, JIDO_E2E: '1', JIDO_VIRTUAL_MIC: virtualMic, JIDO_E2E_MIC: 'off' }
+  // 監査 2026-09-29: 利用者の実データ(言語設定・会議履歴)へ書かない。run.ts(lib/dev-app)と同じく
+  // 使い捨ての userData で起動する。S9-2a で /listen-start が言語設定を保存するようになったので必須
+  const userDataArg = `--user-data-dir=${mkdtempSync(join(tmpdir(), 'jido-e2e-seq-'))}`
   if (appBundle) {
     const bin = join(appBundle, 'Contents/MacOS/自動通訳くん')
     if (!existsSync(bin)) throw new Error(`app binary not found: ${bin}`)
     console.log(`[startup] packaged app: ${bin}`)
-    dev = spawn(bin, [], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    dev = spawn(bin, [userDataArg], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   } else {
     console.log('[startup] JIDO_E2E=1 npm run dev')
-    dev = spawn('npm', ['run', 'dev'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    // electron-vite は ELECTRON_CLI_ARGS を自前の CLI 末尾で置き換えるので、argv で渡す(lib/dev-app と同じ)
+    dev = spawn('npm', ['run', 'dev', '--', '--', userDataArg], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
   }
+  console.log(`[startup] isolated userData: ${userDataArg.slice('--user-data-dir='.length)}`)
   dev.stdout?.on('data', collectDevLog)
   dev.stderr?.on('data', collectDevLog)
   await waitForState(60_000)
@@ -160,7 +168,11 @@ async function runCombo(
 
   await postJson('/speak/tap', {})
   const recording = await waitFor((s) => s.speakPhase === 'recording', 8_000)
-  if (!recording) throw new Error('did not enter recording phase')
+  if (!recording) {
+    // 開始ゲートの拒否理由は状態の案内文へ出る(S4-7)。理由なしの失敗にしない
+    const s = await getState().catch(() => null)
+    throw new Error(`did not enter recording phase (phase=${s?.speakPhase ?? '?'}, message=${s?.status.message ?? '-'})`)
+  }
 
   console.log(`[${label}] injecting ${combo.voice} phrase`)
   await postPcm('/inject/mic', pcm)
