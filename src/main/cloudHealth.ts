@@ -70,7 +70,12 @@ export class CloudHealthMonitor {
    */
   async resolveEntry(): Promise<BoostEntry> {
     if (getOpenAiApiKey() === null) return this.boostEntry()
-    if (this.state.online === null) await this.probeNow()
+    // 待っていた probe が refresh()(キーの読み直し)で中断されると、未判定のまま戻る。そのときは新しい probe を
+    // 待ち直す(2026-09-30: 中断で checking を返し、調停が押した Boost を捨てていた)。キーの入れ替えが続いても
+    // 止まらないよう回数に上限を付け、使い切ったら従来どおり boostEntry() の値を返す
+    for (let attempt = 0; attempt < 3 && this.state.online === null && getOpenAiApiKey() !== null; attempt++) {
+      await this.probeNow()
+    }
     return this.boostEntry()
   }
 

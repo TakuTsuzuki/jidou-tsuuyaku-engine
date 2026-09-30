@@ -160,6 +160,26 @@ describe('APIキー保存後のクラウド切替', () => {
     monitor.stop()
   })
 
+  // 2026-09-30 実機(simul-delivery): 判定の待ち中に refresh()(キーの読み直し)が probe を中断すると、
+  // 中断された probe を待っていた resolveEntry が未判定の checking を返し、調停は押した Boost を捨てていた
+  // (最終状態は entry=ready なのに端末内のまま、8回中2回)
+  it('判定の待ち中に refresh で probe が中断されても、新しい probe の結果まで待って終端する', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test'
+    const finishes: Array<(value: { ok: boolean; status: number }) => void> = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { finishes.push(resolve) })))
+    const monitor = new CloudHealthMonitor()
+    monitor.start()
+
+    const resolved = monitor.resolveEntry()
+    monitor.refresh()
+    finishes[0]({ ok: true, status: 200 })
+    await vi.waitFor(() => expect(finishes).toHaveLength(2))
+    finishes[1]({ ok: true, status: 200 })
+
+    await expect(resolved).resolves.toMatchObject({ kind: 'ready' })
+    monitor.stop()
+  })
+
   it('監視ループが動いていなくても、入場判定はprobe結果まで到達する', async () => {
     process.env.OPENAI_API_KEY = 'sk-test'
     const fetch = vi.fn().mockResolvedValue({ ok: false, status: 401 })
