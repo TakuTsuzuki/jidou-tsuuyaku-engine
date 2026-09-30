@@ -14,6 +14,9 @@ updated: 2026-09-30
 
 - 次の作業は最新のユーザー依頼から選ぶ。古い履歴の「次」「残」「owner待ち」を自動的に再開しない。
 - **前任 PM からの引き継ぎ(2026-09-30)**: 現在地・検証の状態・発売の約束1〜7と関門・残る項目・並行作業・環境の罠は [PM 引き継ぎ](audits/PM-HANDOVER-2026-09-30.md) を最初に読む。
+- **PM の再開点(2026-09-30 夕)**: 発売の約束1〜7の関門を commit ごとに記録し、記録の無い commit を `install-personal.sh` が断る仕組み(S9-9、`scripts/release-gates.mjs`)を branch `feat/launch-gates` に実装(master 未統合・未 push)。約束と関門の表は製品ルートの [Release Plan](../../docs/operations/RELEASE-PLAN.md#発売に必須の約束と関門)。関門の状態は `node scripts/release-gates.mjs status`。
+  - cloud の V8 を画面と同じ入口(S9-2b)へ移して成立(`e2e-cloud` 合格 @b93dd5d。原因は S61 以降の近道の起動と、9/11 から cloud に掛かっていた表に出ない `liveEngine==='simul'` の要求)。
+  - 同時通訳の到達試験 `npm run test:e2e:simul-delivery`(V19)を作り、3周の実行で全項目合格(訳音声が仮想マイクへ届く・奪取から1〜8秒で復帰・窓の外の生声経路0・OFF/停止/終了で既定入力が戻る)。**ただし製品側の断続的な失敗を実機で観測し、未解決**: (a) Boost を押しても端末内のまま(`boost_unavailable`、entry は ready、8回中2回。意図が消えて D2 の local に落ちている。会議開始との競合を疑う)、(b) Boost 直後の最初の同時通訳 ON が `start_failed`/`cloud-unavailable`(6回中2回。失敗の中身は 65eab4e から `[simul] start failed:` でログに出る)、(c) 奪取の後に live が落ちる(約20周中2周。1回は15秒戻らず、1回は約22秒で idle へ)。次はこの3件の原因を、`JIDO_E2E_DEVLOG` と `--cycles 8` の再現で取る。
 - 仕様は [SPECS](SPECS.md)、処理経路・言語は [CORE-1](PRINCIPLES.md#core-1)、タスクは [TASKS](TASKS.md)。
 - 製品リリースとowner待ちは [Release Plan](../../docs/operations/RELEASE-PLAN.md) と [OWNER-TODO](../../docs/planning/OWNER-TODO.md) を参照する。
 - 9/20の配布証拠は [Personal release](runlogs/RUNLOG-RELEASE-PERSONAL-2026-09-20.md)、議事録停止修正は [minutes finalization](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md)。全環境の完成を意味しない。
