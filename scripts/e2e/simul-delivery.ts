@@ -71,7 +71,8 @@ class StateTimeline {
       void getState().then((s) => {
         // 成立後に止まった理由は開始ゲートの判定(liveLostGuard、AP-133)に残る
         const row = JSON.stringify({ phase: s.speakPhase, guard: s.status.simultaneousGuard,
-          notice: s.status.notice?.messageId, processing: s.status.processingState.kind })
+          notice: s.status.notice?.messageId, message: (s.status as { message?: string }).message,
+          processing: s.status.processingState.kind })
         if (row === this.last) return
         this.last = row
         this.rows.push(`+${((Date.now() - from) / 1000).toFixed(1)}s ${row}`)
@@ -274,7 +275,8 @@ async function runCycle(
       const text = (await getState().catch(() => null))?.speakText?.spoken ?? last
       if (text !== last) { last = text; stableSince = Date.now() }
     }
-    await delay(3_000)
+    // 訳文の文字は音声の再生より先に届く。読み上げの最後まで録る(3秒では後半を取りこぼした: 2026-09-30)
+    await delay(8_000)
   }
   const now = await getState()
   const stillLive = now.speakPhase === 'live'
