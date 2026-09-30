@@ -2,7 +2,7 @@
 id: engine/runlog-typecheck-tests-2026-09-24
 type: review
 status: active
-updated: 2026-09-29
+updated: 2026-09-30
 ---
 
 # テスト・スクリプト型検査の拡大
@@ -196,3 +196,10 @@ renderer の既存 ambient 宣言だけを明示的に取り込み、src の独�
   - `npm run test:e2e:mic`(V9、音量 0.05): ✅。
   - `npm run test:e2e:simul-guard`: 手順1〜3 ✅。手順4の注釈は修正後「同時通訳の接続を再開できなかったため、停止しました。」(修正前は「仮想マイクへ切り替えられなかったため、通訳を開始できませんでした」、AP-133)。
 - 未実施: cloud の `npm run test:e2e`(worktree に API キーを置かない)、`npm run test:e2e:start-real`(スピーカー再生と部屋の実マイク録音を伴う)。
+
+### Astra の独立検証と修正後の再検証(2026-09-30)
+
+- Astra(`codex exec -m gpt-6-astra`、reasoning high、読み取り専用)で14コミットを検証: P1 0 / P2 1(L-A7 の残りの経路、合成で旧4フレーム混入)/ P3 1(監査結論の範囲)。関連32ファイルのテストは Astra 側で 576 passed / 1 skipped。
+- `fbe3a1d` で P2 を修正。回帰テストは修正前に同じ4フレームの混入で落ちることを確認。
+- 修正後の `npx vitest run`: **3749 passed / 9 skipped / 2 failed**(packaging P-09・P23、worktree の環境だけ)。`npm run typecheck` 0件。
+- 修正後の `npm run test:e2e:local`: V1〜V13 すべて ✅(V11 流量 dropped=0、V13 違反0)。
