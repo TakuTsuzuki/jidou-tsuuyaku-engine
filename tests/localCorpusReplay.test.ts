@@ -129,7 +129,7 @@ function manifest(): Record<string, unknown> {
         remoteTranslations: count, meTranslations: count,
         maxSttFinalLatencyMs: 1, maxTranslationRequestLatencyMs: 1,
         maxAecProcessingLatencyMs: 1,
-        maxCadenceDriftMs: 1, maxClockSkewMs: 0, maxDroppedFrames: 0,
+        maxDroppedFrames: 0,
         maxProcessLeaks: 0,
         maxTranslationFailures: 0,
         maxAecDroppedFrames: 0,
@@ -312,6 +312,45 @@ describe('S63 local corpus contract', () => {
     ])
     expect(sha256('stable')).toMatch(/^[a-f0-9]{64}$/u)
   })
+
+  it('試験装置の送出タイミング(cadence/clock skew)は記録だけで、品質の項目は落とす', () => {
+    const expected = parseLocalCorpusManifest(manifest()).scenarios[0].expected
+    const metrics: ScenarioMetrics = {
+      scenarioId: 'case', durationMs: 1, remoteFrames: 1, meFrames: 1,
+      remoteAccepted: 0, meAccepted: 0, meEchoDropped: 0,
+      remoteTranslations: 0, meTranslations: 0,
+      maxSttFinalLatencyMs: 0, maxTranslationRequestLatencyMs: 0,
+      aecInputFrames: 1, aecOutputFrames: 1, aecDroppedFrames: 0,
+      aecProcessingLatencyMs: 0, legacySaturatedSamples: 0,
+      meVadAbsMinRms: 500,
+      // 高負荷の実測(2026-09-30)を超える値でも、試験装置のタイミングだけではREDにしない。
+      maxCadenceDriftMs: 600, clockSkewMs: 29.5, droppedFrames: 0, processLeaks: 0,
+      translationFailures: 0,
+      reframe20Exact: true, reframe50Exact: true,
+      digests: {
+        remoteTranscriptSha256: 'a'.repeat(64), meTranscriptSha256: 'a'.repeat(64),
+        remoteTranslationSha256: 'a'.repeat(64), meTranslationSha256: 'a'.repeat(64),
+        aecInputSha256: 'a'.repeat(64), meSttInputSha256: 'a'.repeat(64)
+      }
+    }
+    expect(evaluateScenario(metrics, expected, false)).toEqual([])
+    expect(evaluateScenario(
+      { ...metrics, droppedFrames: 1, translationFailures: 1, maxSttFinalLatencyMs: 2 },
+      expected,
+      false
+    )).toEqual(['stt_latency', 'dropped_frames', 'translation_failures'])
+  })
+
+  it.each(['maxClockSkewMs', 'maxCadenceDriftMs'])(
+    'manifestに試験装置タイミングの上限(%s)を書けない(閉shape)',
+    (key) => {
+      const withLegacyThreshold = manifest()
+      const scenarios = withLegacyThreshold.scenarios as Array<{ expected: Record<string, unknown> }>
+      scenarios[0].expected[key] = 5
+      expect(() => parseLocalCorpusManifest(withLegacyThreshold))
+        .toThrowError('manifest_scenario_expected_fields')
+    }
+  )
 })
 
 

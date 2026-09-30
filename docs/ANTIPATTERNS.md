@@ -44,6 +44,7 @@
 | 議事録が話していない話題(予定名の「代休」「9月23日の休日」など)で埋まる / 同じ議題名の巨大な一節に全部が入る / 参加者の欄に来ていない人のメールアドレスが載る | [AP-131](#ap-131) |
 | 会議の題名・議事録の予定・確定シートの先頭候補・会議の問いに、同僚など他人のカレンダーの予定(不在・代休・その人の会議)が出る / 自分の短い会議より、それを含む長い枠(午後休・作業ブロック)が選ばれる | [AP-132](#ap-132) |
 | 同時通訳が数秒動いてから止まったのに、注釈が「仮想マイクへ切り替えられなかったため、通訳を開始できませんでした」になる | [AP-133](#ap-133) |
+| Personal の配布ビルドが実音声コーパス検査(S63)で `clock_skew`・`cadence_drift` だけを理由に RED になり止まる(取りこぼし・漏れ・遅延・翻訳失敗は 0。並行テスト中に多い) | [AP-151](#ap-151) |
 | カレンダー連携を既定 ON にしたのに許可ダイアログが出ない / helper の `status` まで返らず固まる(calaccessd が tccd の許可待ちで詰まる) | [AP-112](#ap-112) |
 | 詳細議事録に `S?` が大量に出る / Next Action が「画面共有してますね」だけ / 後半が「未要約の発言」の一塊 / 詳細版の方が停止時版より悪い / 同じ文が複数の議題に並ぶ | [AP-113](#ap-113) |
 | Finder起動の配布appだけ「APIキーを保存」が「設定を保存できませんでした」になる / dev・terminal起動では通る | [AP-87](#ap-87) |
@@ -3419,3 +3420,14 @@ titleとsummaryが消えたsectionは採用条件を満たさず捨てられ、*
 - **対処**: 成立後の停止を閉じた3理由(`live_route_lost` / `live_input_lost` / `live_connection_lost`)へ写す `liveLostGuard()` を分け、live 喪失の購読は開始失敗の欄を通さない(S66-10 追補)。文は「…同時通訳を停止しました」で、10言語の表も足した。回帰: `processingState.test.ts`・`simultaneousGuardWiring.test.ts`(修正前に2件とも落ちることを確認)。実画面の再観測で「同時通訳の接続を再開できなかったため、停止しました」を確認した。
 - **規則**: 理由の写像関数は、呼ぶ文脈(開始前・押下直後・成立後)ごとに分ける。「空でない理由は全部この理由」という既定の枝を持つ写像へ、別の段階の理由を流し込まない。
 - **関連**: AP-103、AP-114、S66-10、S6-8(v9)
+
+## AP-151
+
+### 試験装置が2レーンを流し込むタイミングのずれを、出力品質の関門にしていた(配布ビルドが数ミリ秒で止まった)
+
+- **症状**(2026-09-30 OWNER実地): `npm run build:personal` が S63 の実音声コーパス検査(`owner-local-corpus-gate.mjs` → `apple-corpus-replay.ts`)で4回連続 RED になり止まった。理由は `clock_skew`(11.3 / 29.5 / 25.4 / 9.3 / 7.3ms、上限5ms)と1回の `cadence_drift` だけで、取りこぼし(`droppedFrames`)・自分レーンの漏れ(`meLeakWindows`)・STT 遅延・翻訳失敗は理由に無かった。別セッションが全件テストを並行実行していた。9/28 にも 16.6ms で1回 RED(再実行で GREEN)、9/10・9/11 にも同じ理由の RED が記録にある。OWNER「数ミリ秒ずれても品質に関係ない。ビルドを止める条件から撤廃しろ」。
+- **原因**: `clockSkewMs` は `playPair` が相手ch・自分chの frame を実時間で `sendAudio` した時刻の差(同じ音声 offset の受付差)と、2ファイルの長さの差の大きい方。`maxCadenceDriftMs` は同じ装置の frame 間隔のずれ。どちらも試験装置(Node の timer と event loop)がどれだけ時刻どおりに送れたかで、host の負荷でそのまま揺れる。アプリが出す字幕・訳・音声の品質ではない。それを manifest の上限(5ms / 500ms)で `evaluateScenario` の failures に入れ、1件でも scenario RED → gate RED → build 停止にしていた。旧 Whisper runner の頃に「同期 `sendAudio` の重い処理が他レーンの受付を遅らせる」製品側の遅れを一度拾ったこと(root 監査 9/11 の 7.023ms)で上限が残ったが、その遅れが品質へ及ぶなら遅延・取りこぼしの判定が拾う。
+- **対処**: S63-6(v2) / R27-4。`evaluateScenario` から `cadence_drift` / `clock_skew` の判定を外し、2つの値は証跡の `metrics` に記録するだけにした。`parseScenarioExpectation` の閉 shape から `maxCadenceDriftMs` / `maxClockSkewMs` を外し、manifest がこの上限を書けば `manifest_scenario_expected_fields` で拒否する(上限を黙って復活させない)。root manifest の4箇所を削除した(SHA `c810fc44…` → `ae652ebe645b6d5356933e8c103b26d85e38ebe7ee25a6de388ed393421d0ebf`)。回帰: `appleCorpusGate.test.ts`(実測の 7.3〜29.5ms と 1000ms・cadence 600ms でも failures 0、同じずれの回でも取りこぼし・漏れ・STT 遅延・翻訳失敗は RED)、`localCorpusReplay.test.ts`(同条件と、manifest に上限を書くと拒否)。修正前のコードでは両ファイルの新テストが落ちた(上限の無い manifest を拒否し、ずれを failures に入れる)。
+- **規則**: 関門にする指標は「利用者に見える出力の損失」に限る。試験装置自身の精度(送出タイミング、壁時計のずれ)は記録して傾向を見るが、合否に使わない。装置の値で RED が出たら、再実行で GREEN を待つのではなく、その指標が品質を表しているかを先に問う。
+- **同性質の箇所・前提**: 旧 Whisper runner(`local-corpus-replay.ts`、`future:whisper:corpus` 専用)も同じ `evaluateScenario` を使うので同じく記録だけになる。STT・翻訳・AEC の遅延上限(`maxSttFinalLatencyMs` / `maxTranslationRequestLatencyMs` / `maxAecProcessingLatencyMs`)も壁時計で測るので host 負荷で揺れうるが、利用者に見える遅れなので関門に残す(上限は 15〜30 秒で、今回の負荷では超えていない)。engine の新パーサは旧 manifest(上限あり)を、旧パーサは新 manifest を拒否する。root の manifest と engine の本修正は同時に入れる(片方だけでは S63 が `manifest_scenario_expected_fields` で RED)。本修正後の実コーパス gate の実走は未実施(実音声デバイス・配布ビルドを使わない依頼のため)。
+- **関連**: S63-6(v2)、S63-3、R27-4、CORE-8、AP-67
