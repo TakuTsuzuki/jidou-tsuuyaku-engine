@@ -57,6 +57,15 @@ describe('AP-103 押せない理由は常時表示し、言語ペア由来なら
     expect(code(src('renderer/src/components/HeaderBar.tsx'))).toMatch(/OTHER_LANGUAGE_SELECT_ID = 'header-other-language'/)
   })
 
+  it('監査 2026-09-29: live 喪失は経路の開始失敗の欄を通らず、成立後の停止の理由として注釈へ届く', () => {
+    const audio = code(src('main/runtime/AudioRuntime.ts'))
+    const start = audio.indexOf('speak.setLiveLostListener(')
+    const listener = audio.slice(start, audio.indexOf('})', audio.indexOf('simultaneousFaultStop()', start)))
+    expect(listener).toMatch(/rememberSimultaneousFailure\(liveLostGuard\(reason\)\)/)
+    expect(listener).not.toMatch(/lastRouteFailureReason = reason/)
+    expect(listener).not.toMatch(/rememberSimultaneousStartFailure/)
+  })
+
   it('押下後の失敗は Speak(経路理由)と coordinator(reportStartFailure)から注釈へ届き、押し直しで消える', () => {
     const audio = code(src('main/runtime/AudioRuntime.ts'))
     expect(audio).toMatch(/speak\.setRouteFailureListener\(\(reason\) => \{ lastRouteFailureReason = reason \}\)/)

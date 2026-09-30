@@ -4,6 +4,7 @@ import {
   TURN_BREAK_RULES,
   filterTranscriptSegments,
   groupTranscriptTurns,
+  hasTranslationSlot,
   isNearBottom,
   normalizeTranscriptDisplay,
   transcriptLines,
@@ -181,3 +182,22 @@ describe('最下部付近判定', () => {
     expect(isNearBottom(0, 100, 100)).toBe(true)
   })
 })
+
+describe('D-3/CORE-5(監査 2026-09-29): 相手の言語が未選択でも訳先を決め打ちしない', () => {
+  it('相手の言語が自分と同じ(未選択)なら、自分の発話に訳の行を作らない', () => {
+    const mine = segment({ speaker: 'me', lang: 'ja', text: 'こんにちは' })
+    expect(transcriptLines(mine, 'translated_with_original', { meetingLang: 'ja', myLang: 'ja' }).map((line) => line.isOriginal))
+      .toEqual([true])
+  })
+
+  it('相手の言語が自分と同じ(未選択)なら、自分の発話に訳の枠を作らない', () => {
+    const mine = segment({ speaker: 'me', lang: 'ja', text: 'こんにちは' })
+    expect(hasTranslationSlot(mine, { meetingLang: 'ja', myLang: 'ja' })).toBe(false)
+  })
+
+  it('旧データの相手言語 auto でも、自分の発話の訳先を英語に決め打ちしない(訳の枠を作らない)', () => {
+    const mine = segment({ speaker: 'me', lang: 'ja', text: 'こんにちは' })
+    expect(hasTranslationSlot(mine, { meetingLang: 'auto', myLang: 'ja' })).toBe(false)
+  })
+})
+

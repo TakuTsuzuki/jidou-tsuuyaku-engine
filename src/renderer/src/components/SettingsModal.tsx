@@ -1,5 +1,5 @@
 import { usePricingModel } from '../billing/PricingModelProvider'
-import { UI_LANGUAGES, UI_LANGUAGE_NAMES, resolveUiLanguage } from '@shared/uiLanguage'
+import { UI_LANGUAGES, UI_LANGUAGE_NAMES, resolveUiLanguage, uiLanguageDirection } from '@shared/uiLanguage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { SafeSettings, SettingsPatch, UiLanguagePreference, WritableCalendar } from '@shared/types'
@@ -361,7 +361,7 @@ export function SettingsModal({
                       onChange={(event) => scheduleSave({ uiLanguage: event.target.value as UiLanguagePreference })}
                     >
                       <option value="system">{t('システム設定に合わせる', 'Use system setting')} ({UI_LANGUAGE_NAMES[resolveUiLanguage('system', navigator.language)]})</option>
-                      {UI_LANGUAGES.map(language => <option key={language} value={language} lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>{UI_LANGUAGE_NAMES[language]}</option>)}
+                      {UI_LANGUAGES.map(language => <option key={language} value={language} lang={language} dir={uiLanguageDirection(language)}>{UI_LANGUAGE_NAMES[language]}</option>)}
                     </select>
                   </label>
                   <label className="privacy-toggle">

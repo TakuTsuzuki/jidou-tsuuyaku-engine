@@ -69,6 +69,8 @@ export interface DebugSpeak {
   debugForcePhase(phase: 'speaking' | 'recording' | 'idle'): void
 }
 
+export type DebugLanguagePairSetter = (pair: ListenOptions) => Promise<boolean>
+
 interface DebugServerOptions {
   /** テストでのみ使う差し替え。実アプリは必ず8299。 */
   port?: number
@@ -82,6 +84,11 @@ interface DebugServerOptions {
   packaged?: boolean
   /** S64: 本文を含まないAECの入出力・fail-open件数。 */
   acousticEchoCounters?: () => AcousticEchoCounters | null
+  /**
+   * S4-7: E2E の言語の組を、画面のヘッダーと同じ言語設定コマンド(set_pair)で保存する。逐次通訳の開始ゲートは
+   * 保存された言語設定から判定するので、認識の言語だけを渡すと本番と違う状態で検証してしまう
+   */
+  setLanguagePair?: DebugLanguagePairSetter
 }
 
 export const DEBUG_SERVER_HOST = '127.0.0.1'
@@ -121,7 +128,8 @@ export async function startDebugServer(
       speak,
       frameDelayMs,
       e2eAllowed,
-      options.acousticEchoCounters
+      options.acousticEchoCounters,
+      options.setLanguagePair
     )
   })
   await new Promise<void>((resolve, reject) => {
@@ -142,7 +150,8 @@ async function handleRequest(
   speak: DebugSpeak,
   frameDelayMs: number,
   e2eAllowed: boolean,
-  acousticEchoCounters?: () => AcousticEchoCounters | null
+  acousticEchoCounters?: () => AcousticEchoCounters | null,
+  setLanguagePair?: DebugLanguagePairSetter
 ): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', `http://${DEBUG_SERVER_HOST}`)
@@ -156,7 +165,8 @@ async function handleRequest(
       speak,
       frameDelayMs,
       e2eAllowed,
-      acousticEchoCounters
+      acousticEchoCounters,
+      setLanguagePair
     )
     json(res, result.status, result.body)
   } catch (err) {
@@ -177,7 +187,8 @@ export async function dispatchDebugRequest(
   speak: DebugSpeak,
   frameDelayMs = 5,
   e2eAllowed = process.env.JIDO_E2E === '1',
-  acousticEchoCounters?: () => AcousticEchoCounters | null
+  acousticEchoCounters?: () => AcousticEchoCounters | null,
+  setLanguagePair?: DebugLanguagePairSetter
 ): Promise<{ status: number; body: unknown }> {
   if (!e2eAllowed && !(method === 'GET' && url.pathname === '/state')) {
     return { status: 403, body: { error: 'read-only debug mode (JIDO_DEBUG): only GET /state' } }
@@ -259,6 +270,10 @@ export async function dispatchDebugRequest(
       meetingLang || myLang
         ? { meetingLang: meetingLang ?? current.meetingLang, myLang: myLang ?? current.myLang }
         : undefined
+    // S4-7: 開始ゲートは保存された言語設定から判定するので、画面と同じ経路で先に保存する
+    if (opts && setLanguagePair && !(await setLanguagePair(opts))) {
+      return { status: 409, body: { error: 'language pair was not saved' } }
+    }
     return { status: 200, body: await listen.start(opts) }
   }
 

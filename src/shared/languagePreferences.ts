@@ -1,4 +1,6 @@
-import { isCoreLanguageId, type CoreLanguageId } from './coreLanguages'
+import { isCoreLanguageId, isSelectableLanguageId, type CoreLanguageId } from './coreLanguages'
+import { toWireV1 } from './generated/languageCapabilities'
+import type { ListenOptions } from './types'
 
 export interface LanguagePreferencesV2 {
   readonly schemaVersion: 2
@@ -301,3 +303,19 @@ export function migrateLanguagePreferencesV1(
     issue: 'none'
   }
 }
+
+/**
+ * D-3(監査 2026-09-29)/CORE-5: 言語設定から認識・訳の言語の組(wire)を導く唯一の規則。main の Listen 開始・画面の
+ * 発言ログ・字幕が同じ関数を使う。相手の言語が未選択なら相手chも自分の言語で聞く('auto' にしない)。
+ * 読込前・読込失敗・選べない自分の言語では、開始を止めないための既定の組にする(S11-5: Start は言語で拒否しない)
+ */
+export function listenLanguagePair(snapshot: {
+  readonly hydration: LanguagePreferencesSnapshot['hydration']
+  readonly preferences: Pick<LanguagePreferencesV2, 'selfLanguage' | 'otherLanguage'>
+}): ListenOptions {
+  const self = snapshot.preferences.selfLanguage
+  if (snapshot.hydration !== 'ready' || !isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'en' }
+  const other = snapshot.preferences.otherLanguage
+  return { myLang: toWireV1(self), meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : toWireV1(self) }
+}
+

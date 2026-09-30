@@ -128,6 +128,29 @@ describe('S9 E2Eセルフチェック境界', () => {
     expect(listen.start).toHaveBeenCalledWith({meetingLang:language,myLang:language})
   })
 
+  it('S4-7(監査 2026-09-29): E2E の言語の組は、開始の前に本番と同じ言語設定(set_pair)へ反映する', async () => {
+    // 逐次通訳の開始ゲートは保存された言語設定から判定する。旧 /listen-start は認識の言語だけを設定し、
+    // まっさらな設定の E2E では相手言語が未選択のまま断られていた(V3 が3組とも「録音へ入らない」)
+    const { listen, speak } = fixtures()
+    const order: string[] = []
+    listen.start.mockImplementation(async () => { order.push('start'); return initialStatus })
+    const setLanguagePair = vi.fn(async (pair: { myLang: string; meetingLang: string }) => {
+      order.push(`pair:${pair.myLang}/${pair.meetingLang}`)
+      return true
+    })
+    await dispatchDebugRequest('POST', new URL('/listen-start', 'http://127.0.0.1'),
+      Buffer.from(JSON.stringify({ meetingLang: 'en', myLang: 'ja' })), listen, speak, 0, true, undefined, setLanguagePair)
+    expect(order).toEqual(['pair:ja/en', 'start'])
+  })
+
+  it('S4-7(監査 2026-09-29): 言語の組を保存できなければ、別の組のまま開始しない', async () => {
+    const { listen, speak } = fixtures()
+    const result = await dispatchDebugRequest('POST', new URL('/listen-start', 'http://127.0.0.1'),
+      Buffer.from(JSON.stringify({ meetingLang: 'en', myLang: 'ja' })), listen, speak, 0, true, undefined, async () => false)
+    expect(result.status).toBe(409)
+    expect(listen.start).not.toHaveBeenCalled()
+  })
+
   it('S9-1: JIDO_E2E=1 以外ではサーバを起動しない', async () => {
     delete process.env.JIDO_E2E
     delete process.env.JIDO_DEBUG

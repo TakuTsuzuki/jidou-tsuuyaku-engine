@@ -4,7 +4,7 @@
  * ここでは合法状態を literal に与えて、表示が root 状態モデル §7 の表どおりかだけを見る。
  */
 import { describe, expect, it } from 'vitest'
-import { TRANSLATION_GUARD_REASONS, startFailureGuard, translationGuardText } from '../src/shared/translationGuard'
+import { TRANSLATION_GUARD_REASONS, liveLostGuard, startFailureGuard, translationGuardText } from '../src/shared/translationGuard'
 import { resolveTranslationFeatureAvailability } from '../src/main/language/translationFeatureAvailability'
 import {
   IDLE_LOCAL_LANES,
@@ -111,6 +111,28 @@ describe('AP-103: 同時通訳スイッチの有効表示は開始ゲートと�
       expect(view.simultaneousEnabled).toBe(false)
       expect(view.simultaneousReason).toBe(translationGuardText(reason, language))
       expect(view.simultaneousReason).not.toBe('')
+    }
+  })
+
+  it('監査 2026-09-29: 成立後の停止(live 喪失)は開始の失敗と取り違えず、経路/マイク/接続の理由で残す', () => {
+    // 実画面(simul-guard): 既定入力は仮想マイクへ切り替わり live が約5秒続いた後、接続が切れて止まったのに、
+    // 注釈は「仮想マイクへ切り替えられなかったため、通訳を開始できませんでした」だった
+    const cases = [
+      ['audio_route_external_drift', 'live_route_lost'],
+      ['audio_route_lease_lost', 'live_route_lost'],
+      ['live-input-lost', 'live_input_lost'],
+      ['live-reconnect-exhausted', 'live_connection_lost']
+    ] as const
+    for (const [lostReason, expected] of cases) {
+      const guard = liveLostGuard(lostReason)
+      expect(guard).toEqual({ available: false, reason: expected, action: 'retry', retryable: true })
+      for (const language of ['ja', 'en'] as const) {
+        const view = processingPresentation(active, language, guard)
+        expect(view.simultaneousEnabled).toBe(true) // 押し直しが対処
+        expect(view.simultaneousReason).toBe(translationGuardText(expected, language))
+      }
+      expect(translationGuardText(expected, 'ja')).not.toMatch(/開始できませんでした|切り替えられなかった/)
+      expect(translationGuardText(expected, 'en')).not.toMatch(/could not start|Could not switch/)
     }
   })
 

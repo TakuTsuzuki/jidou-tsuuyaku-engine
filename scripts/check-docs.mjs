@@ -48,13 +48,16 @@ if (!productRoot) {
   process.exit(1)
 }
 
-// ディレクトリは実体、ファイルは symlink。走査除外は正本 walk() と同じ規則
+// ディレクトリは実体、ファイルは symlink。依存・生成物・VCS は組まない(リンク先として参照されない)。
+// `.github` だけは文書から workflow へリンクされるので組む
+// 名前だけで除外するので、文書を含みうる一般名(build 等)は入れない(正本の walk() も除外しない)
+const SKIP = new Set(['node_modules', 'vendor', '.git', '.worktrees', '.claude', 'data', '.local-audio-corpus', '.local-diagnostics'])
 function farm(src, dst) {
   if (!existsSync(src)) return
   if (statSync(src).isDirectory()) {
     mkdirSync(dst, { recursive: true })
     for (const name of readdirSync(src)) {
-      if (name === 'node_modules' || name === 'vendor' || name.startsWith('.')) continue
+      if (SKIP.has(name) || (name.startsWith('.') && name !== '.github')) continue
       farm(join(src, name), join(dst, name))
     }
   } else {
@@ -66,20 +69,14 @@ function farm(src, dst) {
 const synthRoot = mkdtempSync(join(tmpdir(), 'check-docs-'))
 let status = 1
 try {
-  for (const path of ['AGENTS.md', 'CLAUDE.md', 'DOCS.md', 'DOC-STANDARDS.md', 'docs', 'confidential', 'test-results']) {
-    farm(join(productRoot, path), join(synthRoot, path))
+  // 2026-09-29: 検査対象の列挙(scanRoots+contracts)だけを組む旧方式は、正本の scanRoots に billing を
+  // 足したとき・文書が package.json / workflow / server のパッケージ文書へリンクしたときに漏れ、worktree では
+  // 常に「参照先がない」で落ちていた。製品ルート全体(engine はこのツリー)を組む
+  for (const name of readdirSync(productRoot)) {
+    if (name === 'engine' || SKIP.has(name) || (name.startsWith('.') && name !== '.github')) continue
+    farm(join(productRoot, name), join(synthRoot, name))
   }
-  for (const component of ['server', 'drivers']) {
-    const paths = component === 'server'
-      ? ['AGENTS.md', 'CLAUDE.md', 'README.md', 'CONTRIBUTING.md', 'docs', 'examples', 'lanes', 'scripts/design-experiments']
-      : ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs']
-    for (const path of paths) {
-      farm(join(productRoot, component, path), join(synthRoot, component, path))
-    }
-  }
-  for (const path of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'CONTRIBUTING.md', 'docs', 'plan.md', 'test-results']) {
-    farm(join(engineDir, path), join(synthRoot, 'engine', path))
-  }
+  farm(engineDir, join(synthRoot, 'engine'))
   console.log(`check:docs: worktree検出。engine文書=このツリー、他は ${productRoot} を合成ルートで検査`)
   status = run(join(productRoot, 'scripts/check-docs.mjs'), { ...process.env, DOC_CHECK_ROOT: synthRoot })
 } finally {

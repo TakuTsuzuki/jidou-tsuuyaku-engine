@@ -43,8 +43,7 @@ import {
   type SpeakPlaybackPosition
 } from '@shared/playbackPosition'
 import { useLanguagePreferences } from './language/LanguagePreferencesProvider'
-import { isSelectableLanguageId } from '@shared/coreLanguages'
-import { toWireV1 } from '@shared/generated/languageCapabilities'
+import { listenLanguagePair } from '@shared/languagePreferences'
 import { LanguagePreferenceNotices } from './components/language/LanguagePreferenceNotices'
 import { createEditionBillingGateway, SHOW_TICKET_CHIP, AccountBillingSurface, EditionAccountEntry, HAS_ACCOUNT_ENTRY } from '@edition/renderer'
 import { PlanSheet, PowerUpSheet, TipJarSheet } from './billing/SmallSheets'
@@ -484,10 +483,8 @@ function AppContent(): React.JSX.Element {
   // S33-4a/4b: マイク取込(S7系)も再生(barge-in停止・デバッグ録音タップ含む)も
   // mainへ移設済み。rendererに音声資産は残っていない
   const listening = !!status?.listening
-  const selfLanguage = languagePreferences.snapshot.preferences.selfLanguage
-  const otherLanguage = languagePreferences.snapshot.preferences.otherLanguage
-  const myLang = isSelectableLanguageId(selfLanguage) ? toWireV1(selfLanguage) : 'en'
-  const meetingLang = isSelectableLanguageId(otherLanguage) ? toWireV1(otherLanguage) : 'auto'
+  // D-3/CORE-5: main と同じ規則で導く(相手が未選択なら自分の言語。'auto' にしない)
+  const { myLang, meetingLang } = listenLanguagePair(languagePreferences.snapshot)
   const billingMode = billingModeForSpeakPhase(speakState.phase)
   const billingBadge = quotaBadgePresentation(
     billingGatewayRef.current.kind,

@@ -7,6 +7,12 @@
 export const SENTENCE_END_CHARACTERS = '。．.!?！？' as const
 
 const sentenceEndCharacters: ReadonlySet<string> = new Set(SENTENCE_END_CHARACTERS)
+const sentenceEndClass = `[${[...SENTENCE_END_CHARACTERS].map((char) => char.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('')}]`
+
+/** 文末記号をどこかに含む(`search`/`test` 用)。D-7(監査 2026-09-29): 各所で文字集合を書き直さない */
+export const SENTENCE_END_PATTERN = new RegExp(sentenceEndClass, 'u')
+/** 末尾(後続の空白は許す)が文末記号 */
+export const TRAILING_SENTENCE_END_PATTERN = new RegExp(`${sentenceEndClass}\\s*$`, 'u')
 
 export function isSentenceEnd(char: string): boolean {
   return char.length === 1 && sentenceEndCharacters.has(char)

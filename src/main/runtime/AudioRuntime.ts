@@ -51,7 +51,7 @@ import { LanguageRuntimeCoordinator } from '../language/LanguageRuntimeCoordinat
 import { SpeakLanguageSwitchBoundary } from '../speak/languageSwitch'
 import { prepareTranslationFeatureStart } from '../language/translationFeatureStart'
 import { resolveTranslationFeatureAvailability, type QuotaState } from '../language/translationFeatureAvailability'
-import { translationGuardText, startFailureGuard } from '@shared/translationGuard'
+import { liveLostGuard, translationGuardText, startFailureGuard } from '@shared/translationGuard'
 import type {
   TranslationFeature,
   TranslationFeatureAvailability
@@ -71,8 +71,9 @@ import {
   type RelayCloudAttemptEpoch,
   type RunnableCapabilitySelection
 } from '@shared/languageProfile'
-import { toWireV1 } from '@shared/generated/languageCapabilities'
+import { fromWireV1, toWireV1 } from '@shared/generated/languageCapabilities'
 import { isSelectableLanguageId } from '@shared/coreLanguages'
+import { listenLanguagePair } from '@shared/languagePreferences'
 import { CaptureTapLifecycle, shouldStartSystemAudioTap } from '../runtimeAudioGate'
 import { createListeningRecoverySubscription } from '../billing/listeningRecovery'
 
@@ -307,8 +308,8 @@ export function bootCaptureAndSpeak(settings: import('@shared/types').UserSettin
   speak.setLiveLostListener((reason) => {
     // S3(監査 2026-09-24): 障害停止も利用者の OFF と同じ停止経路を通す(意図 OFF・再開許可の取消・
     // 静かな停止・relay の Listen への格下げ)。スイッチの注釈は off の公開より前に残す(AP-103)
-    lastRouteFailureReason = reason
-    rememberSimultaneousStartFailure(new Error(reason))
+    // 監査 2026-09-29: 成立後の停止を開始の失敗(経路を切り替えられなかった)と取り違えない
+    rememberSimultaneousFailure(liveLostGuard(reason))
     void simultaneousFaultStop().catch((error: unknown) => {
       listen.announceMessage(`同時通訳の停止に失敗: ${(error as Error).message}`)
     })
@@ -355,17 +356,8 @@ const toListenOptions = (selection: {
   }
 }
 
-const preferencesToListenOptions = (): ListenOptions => {
-  const snapshot = languagePreferences.snapshot
-  if (snapshot.hydration !== 'ready') return { myLang: 'en', meetingLang: 'en' }
-  const self = snapshot.preferences.selfLanguage
-  const other = snapshot.preferences.otherLanguage
-  if (!isSelectableLanguageId(self)) return { myLang: 'en', meetingLang: 'en' }
-  return {
-    myLang: toWireV1(self),
-    meetingLang: isSelectableLanguageId(other) ? toWireV1(other) : toWireV1(self)
-  }
-}
+// D-3: 言語の組の導き方は main・画面・字幕で1つ(listenLanguagePair)
+const preferencesToListenOptions = (): ListenOptions => listenLanguagePair(languagePreferences.snapshot)
 
 /** S3: 同時通訳 OFF の再開許可の取り消し先(bootLanguageRuntime で結線) */
 let languageSwitchBoundary: SpeakLanguageSwitchBoundary | null = null
@@ -600,9 +592,12 @@ let lastAppleSpeechReady = true
 let lastSimultaneousStartFailure: ReturnType<typeof startFailureGuard> | null = null
 let lastRouteFailureReason: string | null = null
 export function rememberSimultaneousStartFailure(failure: unknown): void {
-  lastSimultaneousStartFailure = startFailureGuard(lastRouteFailureReason)
-  lastRouteFailureReason = null
   void failure
+  rememberSimultaneousFailure(startFailureGuard(lastRouteFailureReason))
+}
+function rememberSimultaneousFailure(guard: ReturnType<typeof startFailureGuard>): void {
+  lastSimultaneousStartFailure = guard
+  lastRouteFailureReason = null
   publishTranslationGuards()
 }
 export function forgetSimultaneousStartFailure(): void {
@@ -714,7 +709,15 @@ export function bootDiagnostics(): void {
   if (!languageUiParityRun) {
     void startDebugServer(listen, speak, {
       packaged: app.isPackaged,
-      acousticEchoCounters: () => acousticEcho?.counters() ?? null
+      acousticEchoCounters: () => acousticEcho?.counters() ?? null,
+      // S4-7: 画面のヘッダーと同じ言語設定コマンドで保存する(開始ゲートは保存された設定から判定する)。
+      // 読込前の revision で書くと競合で断られる(新しい userData の起動直後)ので、読込を待ってから書く
+      setLanguagePair: async ({ myLang, meetingLang }) => (await languagePreferences.execute({
+        kind: 'set_pair',
+        selfLanguage: fromWireV1(myLang),
+        otherLanguage: meetingLang === 'auto' ? null : fromWireV1(meetingLang),
+        expectedRevision: (await languagePreferences.hydrate()).preferences.revision
+      })).ok
     }).catch((err) => {
       console.error(`E2E debug server failed: ${(err as Error).message}`)
     })

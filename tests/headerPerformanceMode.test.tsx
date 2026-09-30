@@ -301,7 +301,7 @@ describe('AP-107: 可変長の理由文は固定操作の並びに入らず、�
       onTogglePerformance={vi.fn()}
     />)
     const slot = container.querySelector('[data-header-notices]')!
-    expect(slot.querySelector('.simultaneous-guard')).toHaveTextContent('同時通訳を開始できませんでした')
+    expect(slot.querySelector('.simultaneous-guard')).toHaveTextContent('通訳を開始できませんでした')
     expect(follows(slot, screen.getByRole('switch', { name: '同時通訳' }))).toBe(true)
     expect(follows(slot, screen.getByRole('button', { name: '■ 停止' }))).toBe(true)
   })

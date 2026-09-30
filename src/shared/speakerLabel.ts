@@ -21,12 +21,19 @@ export function isUnknownSpeaker(speaker: string): boolean {
   return normalized === '' || normalized === 'S?'
 }
 
+/** 議事録の言語 → 表示名を引く UI 言語(カタログの言語) */
+const UI_LANGUAGE_FOR_LANG: Record<Lang, UiLanguage> = {
+  en: 'en', ja: 'ja', zh: 'zh-Hans', ko: 'ko', es: 'es', fr: 'fr', de: 'de', pt: 'pt-BR', hi: 'hi', id: 'id', vi: 'vi', ar: 'ar'
+}
+const UI_LANGUAGES = Object.values(UI_LANGUAGE_FOR_LANG)
+
 /**
  * S5-3c: 議事録の LLM へ渡す話者名。内部 ID を渡すと LLM は `S?` を人名として本文に書く
- * (owner 2026-09-28「S? が永久に出てくる」)。日本語の議事録は日本語、それ以外は英語の表示名にする。
+ * (owner 2026-09-28「S? が永久に出てくる」)。議事録の言語の表示名にする(CORE-5。監査 2026-09-29 N4:
+ * 旧実装は ja 以外を英語に決め打ちし、中国語の議事録に "Other" と書いていた)。
  */
 export function minutesSpeakerLabel(speaker: string, lang: Lang): string {
-  return displaySpeakerLabel(speaker, lang === 'ja' ? 'ja' : 'en')
+  return displaySpeakerLabel(speaker, UI_LANGUAGE_FOR_LANG[lang] ?? 'en')
 }
 
 const compactLabel = (text: string): string => text.normalize('NFKC').replace(/\s+/gu, '').toLocaleLowerCase()
@@ -35,14 +42,21 @@ const compactLabel = (text: string): string => text.normalize('NFKC').replace(/\
 export function speakerForLabel(candidate: string, speakers: Iterable<string>): string {
   const wanted = compactLabel(candidate)
   for (const speaker of speakers) {
-    if ([displaySpeakerLabel(speaker, 'ja'), displaySpeakerLabel(speaker, 'en')].some((label) => compactLabel(label) === wanted)) return speaker
+    if (UI_LANGUAGES.some((language) => compactLabel(displaySpeakerLabel(speaker, language)) === wanted)) return speaker
   }
   return candidate
 }
 
-/** 内部 ID か表示名そのもの(人の名前ではない)。参加者名や推定帰属として採らない */
+/** 内部 ID か表示名そのもの(人の名前ではない)。参加者名や推定帰属として採らない。表示名は全 UI 言語で判定する */
 export function isSpeakerPlaceholder(candidate: string): boolean {
-  return /^(?:me|S[?？]|S\d+|自分|相手\s*\d*|other\s*\d*)$/iu.test(candidate.normalize('NFKC').trim())
+  const normalized = candidate.normalize('NFKC').trim()
+  if (/^(?:me|S[?？]|S\d+)$/iu.test(normalized)) return true
+  const compact = compactLabel(normalized)
+  return UI_LANGUAGES.some((language) => {
+    const other = compactLabel(uiText(language, '相手', 'Other'))
+    return compact === compactLabel(uiText(language, '自分', 'Me')) || compact === other ||
+      (compact.startsWith(other) && /^\d+$/u.test(compact.slice(other.length)))
+  })
 }
 
 /**

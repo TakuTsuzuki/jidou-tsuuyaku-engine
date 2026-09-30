@@ -220,7 +220,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 | R27-2 | 追跡manifestはrawのSHA-256、sample rate、channel数、duration、capture stage、既適用gain、clipping不可逆性、内容非依存のscenario/期待結果/digestだけを閉じたshapeで持つ。音声本文、STT/翻訳本文、URL、元path、秘密値は0とする |
 | R27-3 | legacy micの`post-stt-gain-v1`/6倍は安全に1/6変換し、飽和したsampleは復元不能と記録する。runnerはremote参照とpre-AEC micのexact 50ms pairを実AECに通し、AEC後に製品同等の6倍gainを適用したmeだけをSTTへ送る。新規mic収録は`pre-aec-raw16k`/gain 1に限る |
 | R27-4 | AEC後のremote/me pairを単一monotonic clockから20msまたは50msの実時間cadenceで送る。20ms/50msの再frameは末尾を捨てずbyte-exactに戻り、AEC入出力数、両laneの時間差、欠落、cadence drift、STT final latency、translation latency、子process残留を数値上限で判定する |
-| R27-5 | silent-near-endはremote finalを最低1件残し、accepted me finalを0件とする。double-talkはremoteと真正meをともに最低1件残し、speaker bleedをmeに採用しない。判定は本文を出力せず、productのVAD/STT/lane arbitration/translationを通したcount、latency、content digestで行う |
+| R27-5 | silent-near-endはremote finalを最低1件残し、accepted me finalを0件とする(**最終状態の件数**。remote final より先に届いた bleed を一時的に表示し、remote 到着後に取り消す途中状態は S58-2 のとおり許す。2026-09-29 監査 L12 で明確化: 途中状態まで禁じると自分の発話の表示を毎回 remote の到着まで待たせる)。double-talkはremoteと真正meをともに最低1件残し、speaker bleedをmeに採用しない。判定は本文を出力せず、productのVAD/STT/lane arbitration/translationを通したcount、latency、content digestで行う |
 | R27-6 | 公開CIはrawを必要としないsynthetic fixtureで回帰機構を検査する。OWNER端末release gateは実コーパス、実AEC helper、**現行製品のSTTである実Apple SpeechAnalyzer(実locale asset導入済み)**、実native translation helper、全scenarioの回帰digestを必須とし、不在と不一致を`RED`の非ゼロ終了にする。digestは本文を含まないSHA-256の有限allowlist（1〜4個）とし、ワイルドカードを禁止する。開発profileのtyped `SKIP`をrelease成功としない。Apple経路の具体言語・受理条件・digestはmanifestの`appleBaseline`が正本で、未記録はRED。ただしApple SpeechAnalyzerは同一入力でも出力がrunごとに揺れるため、認識器由来のdigestは`recognizerDigestPolicy=record-only`(証跡のみ)を宣言でき、その場合の回帰判定は件数帯・音声経路digest(AEC入力/me STT入力のexact一致)・自分レーン漏れ0・欠落・遅延で行う。意味品質はOWNERの目視確認を正本とし、digest一致や件数一致を正答の証明にしない。旧Whisper runnerのPASSはrelease証跡にしない |
 | R27-7 | 本要求は一般的な顧客・第三者音声の恒久保存権限に拡張しない。runnerは専用loopback portと自分が起動したPIDだけを所有し、動作中のアプリ、会議、音声再生、production、paymentへ作用しない |
 | R27-8 | (R27-7に加えて)rawとSTT/翻訳本文は標準出力、ログ、証跡に出さない |
@@ -234,7 +234,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 |---|---|
 | R28-1 | 停止のたびに、会議の時間帯・題名・議事録本文・議事録ファイルへのリンクを macOS カレンダーの予定として残す。macOS にアカウント登録済みのカレンダー(iCloud/Google/Exchange)へはそのカレンダーの同期に乗る。同じノートの再停止は同じ予定を更新し、予定を増やさない |
 | R28-2 | 書き込み先はアプリ所有のカレンダーに限り、利用者や他者の既存予定を変更しない。同じ時間帯の既存予定からは題名だけを借り、検索で並ぶようにする |
-| R28-3 | 既定は無効。有効化は利用者の操作で行い、その操作に OS の許可要求を紐づける。許可がない・書き込みに失敗しても、会議・保存・履歴は影響を受けず、通知 1 行に留める |
+| R28-3 | 既定は有効(owner 2026-09-23: 紐付けは確認・保存を経て完了するので既定 ON に不利益が無い。不要なら設定で外す)。利用者が設定で選んだ ON/OFF はその後も守る。OS の許可は起動時に一度だけ求め、許可が無い・書き込みに失敗しても、会議・保存・履歴は影響を受けず、通知 1 行に留める(挙動の正は [SPECS S73-6](SPECS.md)) |
 | R28-4 | 履歴から会議を削除したら、その会議の予定も片付ける |
 
 ## V: セルフチェック機構(受け入れテスト)
@@ -245,7 +245,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 |---|---|---|
 | V1 | R2/R3 | **仮想会議相手**: 既知スクリプトの相手言語音声WAVを会議chへ注入 → 発話ログに相手言語の原文+自分の言語の訳が出ることを文字列で自動判定(既定フィクスチャ: 相手=en/自分=ja) |
 | V2 | R5 | **仮想自分**: 既知スクリプトの自分言語音声WAVをマイク経路へ注入 → me原文+相手言語訳を自動判定(既定フィクスチャ: ja→en) |
-| V3 | R7/R8 | 通訳モードON状態で自分言語WAV(+割り込みの相手言語WAV)を注入 → 仮想マイク出力の信号(RMS)と出力transcriptに**相手の言語のみ**が含まれることを自動判定。**複数の言語組合せで実行**(現行: ja→en / en→ja / zh→ja。R23) |
+| V3 | R7/R8 | 通訳モードON状態で自分言語WAV(+割り込みの相手言語WAV)を注入 → 仮想マイク出力の信号(RMS)と出力transcriptに**相手の言語のみ**が含まれることを自動判定。**複数の言語組合せで実行**(現行: ja→en / en→ja / zh→en。R23。組は言語catalogが逐次通訳を提供する組から選ぶ。catalog に無い組は S4-7 の開始ゲートが断るのが正しい挙動で、V3 の対象外=監査 2026-09-29)。使い捨ての userData で起動し、利用者の言語設定・会議履歴へ書かない |
 | V4 | R1/R4 | **廃止**(2026-09-24)。リレー・パススルー方式はR15で廃止し、対応するE2Eも無い。聞こえ方の不変はR15のタップ方式、AI音声の導通はV3/V8/V9が判定する |
 | V5 | R10 | 各フェーズを強制遷移・強制エラーさせた後に V1 が再び通ることを自動判定 |
 | V6 | R11-2 | **現状はユニット+モック**(`watchdog.test.ts`: 開始後に1回だけ警告 / 読まれていれば警告しない / idle復帰後は発火しない)。**実デバイスの開閉によるE2Eは未実装。前提にしていたT71(S33)は2026-08-15に完了したため、着手可能で未実装** |

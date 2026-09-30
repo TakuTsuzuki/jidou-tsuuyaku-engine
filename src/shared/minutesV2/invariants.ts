@@ -51,7 +51,7 @@ export function containsSystemText(text: string): boolean {
 /** 文へ分ける(日本語の句点・欧文のピリオド・改行)。短い断片も残す */
 export function splitSentences(text: string): string[] {
   return text
-    .split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/u)
+    .split(/(?<=[。．！？!?])|(?<=\.)\s+|\n+/u)
     .map((sentence) => sentence.trim())
     .filter(Boolean)
 }

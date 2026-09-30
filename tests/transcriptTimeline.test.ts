@@ -13,12 +13,24 @@ const seg = (id: string, startMs: number, text = id, isFinal = true): Transcript
 })
 
 describe('発言ログの時系列reducer', () => {
-  it('到着順ではなく音声時刻で並べ、同じidだけを更新する', () => {
+  // S1-13(v2)①(owner 2026-09-17): 確定した行は確定した順に並び、後から確定した行を確定済みの行の上へ差し込まない。
+  // 監査 2026-09-29: 旧版は音声時刻(終了時刻)順で、遅れて届いた確定行を既に読まれた確定行の上へ差し込んでいた
+  it('確定した行は確定した順に並び、後から確定した行を確定済みの行の上へ差し込まない。同じidだけを更新する', () => {
     let timeline: TranscriptSegment[] = []
     timeline = upsertTranscriptSegment(timeline, seg('late', 2_000))
     timeline = upsertTranscriptSegment(timeline, seg('early', 1_000))
     timeline = upsertTranscriptSegment(timeline, seg('late', 2_000, 'updated'))
-    expect(timeline.map((s) => `${s.id}:${s.text}`)).toEqual(['early:early', 'late:updated'])
+    expect(timeline.map((s) => `${s.id}:${s.text}`)).toEqual(['late:updated', 'early:early'])
+  })
+
+  it('未確定の行は確定列の後ろで開始時刻順に並び、確定した瞬間に確定列の末尾へ移る', () => {
+    let timeline: TranscriptSegment[] = []
+    timeline = upsertTranscriptSegment(timeline, seg('p2', 2_000, '後の途中', false))
+    timeline = upsertTranscriptSegment(timeline, seg('p1', 1_000, '先の途中', false))
+    timeline = upsertTranscriptSegment(timeline, seg('f', 500))
+    expect(timeline.map((s) => s.id)).toEqual(['f', 'p1', 'p2'])
+    timeline = upsertTranscriptSegment(timeline, { ...seg('p2', 2_000, '後の確定'), isFinal: true })
+    expect(timeline.map((s) => s.id)).toEqual(['f', 'p2', 'p1'])
   })
 
   it('確定行を遅れて届いたpartialへ戻さない', () => {
@@ -56,7 +68,11 @@ describe('速報更新の不要処理を避ける', () => {
     expect(updated[0]).toBe(early)
     expect(updated[1]).toBe(late)
     const corrected=upsertTranscriptSegment(updated,{...partial,isFinal:true,startMs:1000,endMs:1900})
-    expect(corrected.map(row=>row.id)).toEqual(['a','c','b'])
+    // S1-13(v2)①: 後から確定した c は、時刻が早くても確定済みの b の上へ入らない
+    expect(corrected.map(row=>row.id)).toEqual(['a','b','c'])
+    // 確定済みの行の時刻訂正でも位置を動かさない(読んだ行が跳ねない)
+    const retimed=upsertTranscriptSegment(corrected,{...late,startMs:0,endMs:10})
+    expect(retimed.map(row=>row.id)).toEqual(['a','b','c'])
     expect(rows).toEqual([early,late,partial])
   })
 })

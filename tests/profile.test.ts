@@ -310,6 +310,38 @@ describe('S2-11: 用語集のターゲット言語フィルタ(R23)', () => {
     expect(section).not.toContain('発話記録')
   })
 
+  // D-8/CORE-5(監査 2026-09-29): 旧実装は ja/zh/en しか扱わず、ko・es 等へは日本語・中国語の訳語を
+  // 「必ず使う用語」として混ぜていた(2026-08-08 の zh 汚染と同じ型)
+  it('ko向けにはかなを含む訳語を除外し、ハングルの訳語を保持する', () => {
+    const mixed = profile({
+      glossary: [
+        { term: 'budget', translation: '予算のレビュー' },
+        { term: 'review', translation: '검토' },
+        { term: 'Google Meet', translation: 'Google Meet' }
+      ]
+    })
+    const section = profilePromptSection(mixed, 2_000, 'ko')
+    expect(section).toContain('검토')
+    expect(section).toContain('Google Meet')
+    expect(section).not.toContain('予算のレビュー')
+  })
+
+  it('es向けにはかな・漢字・ハングルを含む訳語を除外し、ラテン文字の訳語だけ残す', () => {
+    const mixed = profile({
+      glossary: [
+        { term: 'budget', translation: '予算のレビュー' },
+        { term: 'review', translation: '검토' },
+        { term: 'meeting', translation: '会议' },
+        { term: 'review', translation: 'revisión' }
+      ]
+    })
+    const section = profilePromptSection(mixed, 2_000, 'es')
+    expect(section).toContain('revisión')
+    expect(section).not.toContain('予算のレビュー')
+    expect(section).not.toContain('검토')
+    expect(section).not.toContain('会议')
+  })
+
   it('ターゲット未指定(従来呼び出し)はフィルタしない', () => {
     const section = profilePromptSection(polluted, 2_000)
     expect(section).toContain('交替传译')

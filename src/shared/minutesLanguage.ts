@@ -1,28 +1,18 @@
 import type { Lang } from './types'
+import { allowedScriptCharacters, allowedScripts, containsForeignScript } from './languageScripts'
 
 /** Detect obvious script drift, not semantic correctness or all Latin-language mismatches. */
 export function minutesProseLanguageMismatch(text: string, lang: Lang, source = ''): boolean {
   // Keep explicitly quoted original terms only when they really occur in the input.
   const prose = text.replace(/[「“"]([^」”"\n]+)[」”"]/gu, (quote, inner: string) =>
     source.includes(inner) ? '' : quote)
-  const scripts = {
-    kana: /[\p{Script=Hiragana}\p{Script=Katakana}]/gu,
-    han: /\p{Script=Han}/gu,
-    hangul: /\p{Script=Hangul}/gu,
-    arabic: /\p{Script=Arabic}/gu,
-    devanagari: /\p{Script=Devanagari}/gu
-  }
-  const allowed = lang === 'ja' ? ['kana', 'han'] : lang === 'zh' ? ['han']
-    : lang === 'ko' ? ['hangul', 'han'] : lang === 'ar' ? ['arabic']
-      : lang === 'hi' ? ['devanagari'] : []
-  for (const [name, script] of Object.entries(scripts)) {
-    if (!allowed.includes(name) && script.test(prose)) return true
-  }
-  if (allowed.length === 0) return false
+  // D-8: 文字体系の表は languageScripts が唯一の正本(用語集の判定と共有)
+  if (containsForeignScript(prose, lang)) return true
+  if (allowedScripts(lang).length === 0) return false
   // Acronyms/names are fine. A whole foreign clause is not target-language prose.
   return prose.split(/[。！？.!?\n]/u).some((sentence) => {
     const words = sentence.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/gu) ?? []
-    const local = allowed.reduce((count, name) => count + (sentence.match(scripts[name as keyof typeof scripts])?.length ?? 0), 0)
+    const local = allowedScriptCharacters(sentence, lang)
     const englishSentence = /\b[a-z]+(?:['’-][a-z]+)?\s+(?:is|are|was|were|will|has|have)\s+[a-z]+\b/u.test(sentence)
     if (englishSentence) return true
     if (local === 0 && words.length >= 2 && words.every(word => /^[a-z]+(?:['’-][a-z]+)*$/u.test(word))) return true

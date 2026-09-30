@@ -5,8 +5,7 @@ import type { AppStatus, Lang } from '@shared/types'
 import type { LanguagePreferencesSnapshot } from '@shared/languagePreferences'
 import { TranscriptState } from '../transcriptState'
 import { connectTranscript } from '../transcriptConnection'
-import { toWireV1 } from '@shared/generated/languageCapabilities'
-import { isSelectableLanguageId } from '@shared/coreLanguages'
+import { listenLanguagePair } from '@shared/languagePreferences'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import type { ShortcutSnapshot } from '@shared/shortcuts'
 import { localizedShortcutLabel } from '../settings/shortcutLabel'
@@ -62,10 +61,11 @@ export function CaptionRail(): React.JSX.Element {
     }
   }, [transcript])
 
-  const myLanguage: Lang = useMemo(() => {
-    const selected = preferences?.preferences.selfLanguage
-    return selected && isSelectableLanguageId(selected) ? toWireV1(selected) : 'ja'
-  }, [preferences])
+  // D-3: main・発言ログと同じ規則(listenLanguagePair)。読込前は既定の組
+  const myLanguage: Lang = useMemo(
+    () => preferences ? listenLanguagePair(preferences).myLang : listenLanguagePair({ hydration: 'loading', preferences: { selfLanguage: 'en', otherLanguage: null } }).myLang,
+    [preferences]
+  )
   const items = useMemo(
     () => captionItems(segments, myLanguage, uiLanguage.language),
     [segments, myLanguage, uiLanguage.language]

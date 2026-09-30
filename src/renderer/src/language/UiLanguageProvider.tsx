@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { UiLanguage, UiLanguagePreference } from '@shared/types'
 import { IPC } from '@shared/ipc'
-import { resolveUiLanguage, isUiLanguagePreference, uiText, type UiTextValues } from '@shared/uiLanguage'
+import { resolveUiLanguage, isUiLanguagePreference, uiText, type UiTextValues, uiLanguageDirection } from '@shared/uiLanguage'
 
 export type { UiLanguage } from '@shared/types'
 export { resolveUiLanguage } from '@shared/uiLanguage'
@@ -57,7 +57,7 @@ export function UiLanguageProvider({ children }: { children: React.ReactNode }):
 
   useEffect(() => {
     document.documentElement.lang = language
-    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
+    document.documentElement.dir = uiLanguageDirection(language)
   }, [language])
 
   const setPreference = useCallback((next: UiLanguagePreference): void => {

@@ -2,7 +2,7 @@
 id: engine/runlog-typecheck-tests-2026-09-24
 type: review
 status: active
-updated: 2026-09-24
+updated: 2026-09-30
 ---
 
 # テスト・スクリプト型検査の拡大
@@ -183,3 +183,23 @@ renderer の既存 ambient 宣言だけを明示的に取り込み、src の独�
 - **実機音声E2Eは利用者の指示で未実施**。実Apple認識・訳音声の相手側送達・CoreAudio復元は未検証。次回は監査④の実機手順で、長尺逐次の送達/欠落注記、新ノートと言語切替の境界帰属、live停滞時の通知/復旧、障害停止時の実マイク復元を確認する。server/は編集せず、root confidential/は開いていない。
 
 生ログ: `/private/tmp/astra-v-fixes/`(各Vのred/green/mutation、全体/typecheck/docs)。最終全体ログ`final-vitest-verified.log`のSHA-256: `5cb63279c8612307d1d152683aca408c34f574d246a14fde6992ce763f9f011a`。
+
+## 仕上げの監査と実機 E2E(2026-09-29、PM=Claude)
+
+対象: `audit/fixes-2026-09-29`(`.worktrees/audit-fixes`)、最終コード revision `b390c94`。macOS 26.4、OWNER端末。記録と処置は[コア機能の全体監査](../audits/CORE-AUDIT-2026-09-24.md) ⑤ を正とする。
+
+- `npx vitest run`: **3747 passed / 9 skipped / 2 failed(376 files)**。2件は packaging の P-09・P23(worktree に配布物の一部が無い環境だけの失敗。master の作業ツリーでは通る)。1回目の全件実行では負荷下で `settingsCloudTransition` も落ち、単独で3回通過。
+- `npm run typecheck`(src+tests/scripts/experimental): **0 件**。`node scripts/check-docs.mjs`(worktree 合成ルート): **OK(518 Markdown)**、2ホップ外 WARN は既存。
+- 実機 E2E(開始前に音声入出力を使うアプリが無いことを `audio-setup capture-readers` で確認。終了後に既定入力が元の機器へ戻ったことを確認):
+  - `npm run test:e2e:local`: V1 / V1 translation / V2 / V2 translation / V5 / V8 live拒否 / V11(同時発話・speaking中・流量 dropped=0・zh)/ V13(違反0)すべて ✅。S9-2a の後に再実行して同じ結果。
+  - `npm run test:e2e:seq`(V3): ja→en ✅(peak 0.122)、en→ja ✅(0.075)、zh→en ✅(0.251)。修正前は master でも3方向とも「録音に入らない」。
+  - `npm run test:e2e:mic`(V9、音量 0.05): ✅。
+  - `npm run test:e2e:simul-guard`: 手順1〜3 ✅。手順4の注釈は修正後「同時通訳の接続を再開できなかったため、停止しました。」(修正前は「仮想マイクへ切り替えられなかったため、通訳を開始できませんでした」、AP-133)。
+- 未実施: cloud の `npm run test:e2e`(worktree に API キーを置かない)、`npm run test:e2e:start-real`(スピーカー再生と部屋の実マイク録音を伴う)。
+
+### Astra の独立検証と修正後の再検証(2026-09-30)
+
+- Astra(`codex exec -m gpt-6-astra`、reasoning high、読み取り専用)で14コミットを検証: P1 0 / P2 1(L-A7 の残りの経路、合成で旧4フレーム混入)/ P3 1(監査結論の範囲)。関連32ファイルのテストは Astra 側で 576 passed / 1 skipped。
+- `fbe3a1d` で P2 を修正。回帰テストは修正前に同じ4フレームの混入で落ちることを確認。
+- 修正後の `npx vitest run`: **3749 passed / 9 skipped / 2 failed**(packaging P-09・P23、worktree の環境だけ)。`npm run typecheck` 0件。
+- 修正後の `npm run test:e2e:local`: V1〜V13 すべて ✅(V11 流量 dropped=0、V13 違反0)。
