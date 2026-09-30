@@ -1,12 +1,14 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isDayBlockEvent, pickMatchingEvent } from '@shared/calendarEntry'
+import { pickMatchingEvent } from '@shared/calendarEntry'
+import { myCalendarsStatus } from '@shared/myCalendars'
 import { foldMeetingSession } from '@shared/meetingLog'
 import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult } from '@shared/minutesRecord'
 import type { UiLanguage, UserSettings } from '@shared/types'
 import {
   ensureAppCalendar,
-  listOverlappingEvents,
+  listEventCalendars,
+  listMyMeetingEvents,
   syncMeetingNoteToCalendar,
   type CalendarHelperRunner,
   type MeetingCalendarSyncInput,
@@ -37,8 +39,10 @@ export interface MinutesConfirmDeps {
   setCalendarEvent(stamp: string, event: SavedCalendarEvent): void
   candidateEventIdOf(stamp: string): string | null
   linkedEventOf(stamp: string): LinkedEvent | null
+  /** S78-3: 利用者が「紐付けない」を選んだか */
+  linkedNoneOf(stamp: string): boolean
   confirmedAtOf(stamp: string): string | null
-  setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | null): void
+  setLinkedEvent(stamp: string, linkedEvent: LinkedEvent | 'none' | null): void
   setConfirmedAt(stamp: string, confirmedAt: string): void
   rename(stamp: string, title: string): void
   historyDisplayTitle(stamp: string, language: UiLanguage): string
@@ -77,31 +81,52 @@ function matchingOrder(window: { startMs: number; endMs: number }, events: Overl
   return ordered
 }
 
+/**
+ * S78-3: このノートの予定として先に扱うもの。利用者が紐付けた予定(linkedEvent)が開始時の推定(candidateEventId)に勝つ。
+ * どちらも関門(listMyMeetingEvents)を通った一覧の中からしか選ばないので、自分のカレンダーに無い保存済み ID は使われない。
+ */
+function preferredEvent(stamp: string, found: OverlappingCalendarEvent[], deps: MinutesConfirmDeps): OverlappingCalendarEvent | null | undefined {
+  // 利用者が「紐付けない」を選んだノートには、開始時の推定も時間の一致も使わない
+  if (deps.linkedNoneOf(stamp)) return null
+  const linkedId = deps.linkedEventOf(stamp)?.eventId
+  // 利用者が紐付けた予定が見つからない(消えた・別カレンダーへ移った)ときは推定で置き換えない
+  if (linkedId) return found.find(candidate => candidate.eventId === linkedId) ?? null
+  const candidateId = deps.candidateEventIdOf(stamp)
+  return candidateId ? found.find(candidate => candidate.eventId === candidateId) : undefined
+}
+
 export async function listMinutesCalendarCandidates(stamp: string, deps: MinutesConfirmDeps): Promise<{
-  window: { startMs: number; endMs: number }; candidates: OverlappingCalendarEvent[]
+  window: { startMs: number; endMs: number }; candidates: OverlappingCalendarEvent[]; myCalendarsSet: boolean; myCalendarsStale: boolean
 }> {
-  if (!validStamp(stamp)) return { window: { startMs: 0, endMs: 0 }, candidates: [] }
+  // 未設定(null)も「どれも選んでいない」([])も、候補を出せない理由として確定シートに示す
+  const ids = deps.settings.myCalendarIds
+  const myCalendarsSet = (ids?.length ?? 0) > 0
+  const none = { candidates: [], myCalendarsSet, myCalendarsStale: false }
+  if (!validStamp(stamp)) return { window: { startMs: 0, endMs: 0 }, ...none }
   const session = meetingWindow(await deps.readSession(stamp))
-  if (!session) return { window: { startMs: 0, endMs: 0 }, candidates: [] }
-  if (!deps.settings.calendarSync) return { window: session.window, candidates: [] }
-  const status = await deps.run('status')
-  if (status.authorization !== 'fullAccess') return { window: session.window, candidates: [] }
+  if (!session) return { window: { startMs: 0, endMs: 0 }, ...none }
   const ownId = deps.calendarEventOf(stamp)?.eventId
-  const found = await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])
-  const preferredId = deps.candidateEventIdOf(stamp)
-  const preferred = preferredId ? found.find(event => event.eventId === preferredId && !isDayBlockEvent(event)) : undefined
+  const found = await listMyMeetingEvents(deps.run, session.window, deps.settings, ownId ? [ownId] : [])
+  // 候補が無いとき、保存したカレンダーが消えていれば(アカウントの全同期で ID が変わる)その理由を示す
+  // (一覧を読めないとき=許可なし・helper の失敗は、消えたとは言わない)
+  const calendars = found.length === 0 && myCalendarsSet && deps.settings.calendarSync
+    ? await listEventCalendars(deps.run).catch(() => [])
+    : []
+  const myCalendarsStale = calendars.length > 0 && myCalendarsStatus(ids, calendars) === 'stale'
+  const preferred = preferredEvent(stamp, found, deps) ?? undefined
   const events = matchingOrder(session.window, preferred ? found.filter(event => event !== preferred) : found)
   if (preferred) events.unshift(preferred)
-  return { window: session.window, candidates: events }
+  return { window: session.window, candidates: events, myCalendarsSet: myCalendarsSet && !myCalendarsStale, myCalendarsStale }
 }
 
 export async function getMinutesRecord(stamp: string, deps: MinutesConfirmDeps): Promise<{
-  confirmedAt: string | null; linkedEvent: LinkedEvent | null; calendarEvent: SavedCalendarEvent | null
+  confirmedAt: string | null; linkedEvent: LinkedEvent | null; linkedNone: boolean; calendarEvent: SavedCalendarEvent | null
 }> {
-  if (!validStamp(stamp)) return { confirmedAt: null, linkedEvent: null, calendarEvent: null }
+  if (!validStamp(stamp)) return { confirmedAt: null, linkedEvent: null, linkedNone: false, calendarEvent: null }
   return {
     confirmedAt: deps.confirmedAtOf(stamp),
     linkedEvent: deps.linkedEventOf(stamp),
+    linkedNone: deps.linkedNoneOf(stamp),
     calendarEvent: deps.calendarEventOf(stamp)
   }
 }
@@ -155,7 +180,7 @@ export async function confirmMinutes(request: MinutesConfirmRequest, deps: Minut
     }
     const confirmedAt = new Date().toISOString()
     deps.rename(request.stamp, title)
-    deps.setLinkedEvent(request.stamp, linkedEvent)
+    deps.setLinkedEvent(request.stamp, request.choice.kind === 'none' ? 'none' : linkedEvent)
     deps.setConfirmedAt(request.stamp, confirmedAt)
     return { ok: true, confirmedAt, linkedEvent }
   })
@@ -164,21 +189,19 @@ export async function confirmMinutes(request: MinutesConfirmRequest, deps: Minut
 export const defaultMinutesSync = syncMeetingNoteToCalendar
 
 /**
- * S74-6: 議事録生成時に、そのノートの時間帯の予定(題名・メモ欄・出席者)を読むだけで取り出す。
- * 開始時の候補(candidateEventId)を優先し、無ければ時間帯の重なりが最大の非終日予定。自分が書いた予定は除く。
- * 連携を ON にする前に録った会議でも、許可(fullAccess)さえあれば読める。許可が無ければ null(ダイアログは出さない)。
+ * S74-6(v2): 議事録生成時に、そのノートの時間帯の予定(題名・メモ欄・出席者)を読むだけで取り出す。
+ * 利用者が紐付けた予定(見つからなければ予定を使わない) → 開始時の候補 → 時間の一致が最大の予定(S78-3)。
+ * 読む前提と範囲は関門(S78-2)が持つ: 連携 ON・自分のカレンダーが決まっている・許可が fullAccess。連携 ON 前に録った会議も、
+ * ON にした後なら読める。前提が欠ければ null(ダイアログは出さない)。
  */
 export async function readNoteCalendarContext(stamp: string, deps: MinutesConfirmDeps): Promise<OverlappingCalendarEvent | null> {
   if (!validStamp(stamp)) return null
   const session = meetingWindow(await deps.readSession(stamp))
   if (!session) return null
-  const status = await deps.run('status')
-  if (status.authorization !== 'fullAccess') return null
   const ownId = deps.calendarEventOf(stamp)?.eventId
-  // S74-9: 開始時に保存した候補がその日の枠(同僚の「不在」など)でも文脈に使わない
-  const found = (await listOverlappingEvents(deps.run, session.window, ownId ? [ownId] : [])).filter(event => !isDayBlockEvent(event))
-  const preferredId = deps.candidateEventIdOf(stamp)
-  return found.find(event => preferredId && event.eventId === preferredId) ?? matchingOrder(session.window, found)[0] ?? null
+  const found = await listMyMeetingEvents(deps.run, session.window, deps.settings, ownId ? [ownId] : [])
+  const preferred = preferredEvent(stamp, found, deps)
+  return preferred !== undefined ? preferred : matchingOrder(session.window, found)[0] ?? null
 }
 
 /**

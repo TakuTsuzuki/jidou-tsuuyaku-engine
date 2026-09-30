@@ -1040,5 +1040,22 @@
   "A call started during “{title}”. Take minutes?": "Un appel a commencé pendant « {title} ». Prendre le compte rendu ?",
   "{app} is using the microphone and speaker. Take minutes?": "{app} utilise le micro et le haut-parleur. Prendre le compte rendu ?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "Une app utilise le micro et le haut-parleur en même temps. Prendre le compte rendu ?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Quand une app utilise le micro et le haut-parleur en même temps pendant 10 secondes (Zoom, Teams, Meet dans un navigateur, etc.), une notification vous le propose. L’app n’écoute pas l’audio. La dictée d’apps comme Aqua Voice n’est pas comptée. Si la synchronisation du calendrier est activée, elle le propose aussi au début d’un événement."
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Quand une app utilise le micro et le haut-parleur en même temps pendant 10 secondes (Zoom, Teams, Meet dans un navigateur, etc.), une notification vous le propose. L’app n’écoute pas l’audio. La dictée d’apps comme Aqua Voice n’est pas comptée. Si la synchronisation du calendrier est activée, elle le propose aussi au début d’un événement.",
+  "No calendars are chosen as yours, so no events are suggested.": "Aucun calendrier n'est choisi comme le vôtre ; aucun événement n'est donc proposé.",
+  "Choose your calendars": "Choisir vos calendriers",
+  "No calendars were found on this Mac.": "Aucun calendrier n'a été trouvé sur ce Mac.",
+  "Calendars cannot be shown because calendar access is not allowed.": "Impossible d'afficher les calendriers, car l'accès au calendrier n'est pas autorisé.",
+  "Unnamed account": "Compte sans nom",
+  "(delegated by another person)": "(délégué par une autre personne)",
+  "Could not save.": "Impossible d'enregistrer.",
+  "Which calendars are yours?": "Quels calendriers sont les vôtres ?",
+  "The calendars you chose before are no longer found. Please choose again.": "Les calendriers choisis précédemment sont introuvables. Veuillez choisir à nouveau.",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "Les événements de réunion ne sont lus que dans les calendriers choisis ici. Ne choisissez pas les calendriers d'autres personnes, comme vos collègues.",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "Tant que vous n'avez pas choisi, les événements du calendrier ne servent ni aux titres des réunions ni aux liens. Vous pouvez modifier ce choix à tout moment dans Réglages > Stockage et confidentialité.",
+  "Use this selection": "Utiliser cette sélection",
+  "Your calendars": "Vos calendriers",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "Les événements de réunion ne sont lus que dans les calendriers choisis ici (jamais dans ceux d'autres personnes, comme vos collègues).",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "Les calendriers choisis précédemment sont introuvables. Choisissez à nouveau, puis cliquez sur « Utiliser cette sélection ».",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "Vos calendriers ne sont pas encore définis. Aucun événement n'est lu tant que vous n'avez pas choisi et cliqué sur « Utiliser cette sélection ».",
+  "Could not load your calendars. Please reopen Settings.": "Impossible de charger vos calendriers. Veuillez rouvrir les Réglages."
 }

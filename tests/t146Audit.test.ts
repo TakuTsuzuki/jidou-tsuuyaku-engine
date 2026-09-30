@@ -28,6 +28,7 @@ function harness() {
     setCalendarEvent: (_stamp, value) => { event = value },
     candidateEventIdOf: () => null,
     linkedEventOf: () => null,
+    linkedNoneOf: () => false,
     confirmedAtOf: () => null,
     setLinkedEvent: vi.fn(),
     setConfirmedAt: vi.fn(),

@@ -89,9 +89,9 @@ function boundedText(value: unknown, maxLength: number): string {
   return Array.from(value.trim()).slice(0, maxLength).join('')
 }
 
+/** S5-4: 議題は渡さない。予定の題名が入り得て(S74-0)、LLM が発言に無い話題を書く(AP-131)。名前の手掛かりだけ渡す */
 function briefContext(brief: MeetingBrief): string {
   return boundedText([
-    brief.agenda && `議題: ${brief.agenda}`,
     brief.participants && `参加者: ${brief.participants}`,
     brief.myRole && `自分の役割: ${brief.myRole}`
   ].filter(Boolean).join('\n'), 1_000)
@@ -509,7 +509,6 @@ function markdownList(lines: string[]): string {
 export function renderDocument(
   document: DetailedMinutesDocument,
   evidence: DetailedEvidence[],
-  brief: MeetingBrief,
   lang: Lang,
   detail: MinutesDetail
 ): string {
@@ -532,15 +531,11 @@ export function renderDocument(
     ),
     ''
   ])
-  const inferredParticipants = document.participants.map((participant) => {
+  // S5-4: 発言から拾えた人だけを参加者とする。ブリーフ・予定の出席者は出席の証拠ではない
+  const participants = document.participants.map((participant) => {
     const suffix = [participant.organization, participant.role].filter(Boolean).join(' / ')
     return `- ${participant.name}${suffix ? `（${suffix}）` : ''}${sourceComment(participant.evidenceIds, all)}`
   })
-  const participants = inferredParticipants.length > 0
-    ? inferredParticipants
-    : brief.participants
-      ? [`- ${brief.participants}`]
-      : []
 
   return [
     '## 🎯 Next Action（最重要）',
@@ -637,7 +632,7 @@ export class DetailedMinutesGenerator {
     const structured = toStructuredMinutes(result.document, result.evidence)
     const markdown = result.document.evidenceCount === 0
       ? '> 確定発言がないため、議事録を生成できません。'
-      : renderDocument(result.document, result.evidence, brief, lang, detail)
+      : renderDocument(result.document, result.evidence, lang, detail)
     return { markdown, structured }
   }
 

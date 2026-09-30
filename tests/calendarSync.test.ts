@@ -15,7 +15,8 @@ import {
   deleteMeetingCalendarEvent,
   ensureAppCalendar,
   listCalendars,
-  listOverlappingEvents,
+  listEventCalendars,
+  listMyMeetingEvents,
   pickStartingEvent,
   requestCalendarAccess,
   syncMeetingNoteToCalendar,
@@ -43,6 +44,10 @@ function fakeRunner(responses: Partial<Record<string, Record<string, unknown> | 
   }
   return { run, calls }
 }
+
+/** S78-2: 関門を開ける前提(連携 ON・自分のカレンダー)。許可は fake の status が返す */
+const mine = (...myCalendarIds: string[]) => ({ calendarSync: true, myCalendarIds })
+const FULL = { status: { authorization: 'fullAccess' } }
 
 function deps(run: CalendarHelperRunner, existing: { eventId: string; calendarId: string | null } | null = null) {
   const setCalendarEvent = vi.fn()
@@ -105,33 +110,91 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     expect((calls[0][1] as Record<string, unknown>).eventId).toBe('ev-1')
   })
 
-  it('確定シートの候補(listOverlappingEvents)は他カレンダーの予定を返し、壊れた要素は捨てる', async () => {
-    const { run, calls } = fakeRunner({
+  it('S78-2 予定を読む関門: 自分のカレンダーだけを helper に渡し、壊れた要素と自分のカレンダー以外の予定を捨てる', async () => {
+    const { run, calls } = fakeRunner({ ...FULL,
       overlapping: { events: [{
-        eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', notes: '議題: 予算',
+        eventId: 'source-1', calendarId: 'cal-mine', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work', notes: '議題: 予算',
         attendees: [
           { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
           { name: 'Me', email: 'me@example.net', isCurrentUser: true },
           { name: 3 }
         ]
-      }, { title: 3 }] }
+      }, { title: 3 }, {
+        // helper が万一返しても、自分のカレンダー以外の予定は通さない
+        eventId: 'other', calendarId: 'cal-colleague', title: '同僚の会議', startMs: T0, endMs: T0 + 30 * MIN, calendar: 'Tozuka (Epistra)'
+      }] }
     })
-    const events = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
+    const events = await listMyMeetingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN }, mine('cal-mine'))
     expect(events).toEqual([{
-      eventId: 'source-1', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN,
+      eventId: 'source-1', calendarId: 'cal-mine', title: '週次同期', startMs: T0, endMs: T0 + 60 * MIN,
       calendar: 'Work', allDay: false, notes: '議題: 予算',
       attendees: [
         { name: 'Alice', email: 'alice@example.com', isCurrentUser: false },
         { name: 'Me', email: 'me@example.net', isCurrentUser: true }
       ]
     }])
-    expect(calls[0]).toEqual(['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, excludeEventIds: [] }])
+    expect(calls).toEqual([['status', undefined], ['overlapping', { startMs: T0, endMs: T0 + 50 * MIN, calendarIds: ['cal-mine'], excludeEventIds: [] }]])
   })
 
-  it('S74-7 自分側の判定: アカウントのメール・カレンダー名の主催者・Google カレンダー実体を自分側にし、会議室と重複を落とす', async () => {
-    const { run } = fakeRunner({
+  it('S78-2 連携 OFF・自分のカレンダーが未設定(null)・空なら helper を呼ばず、許可が無ければ予定を読まない', async () => {
+    for (const scope of [{ calendarSync: false, myCalendarIds: ['x'] }, { calendarSync: true, myCalendarIds: null }, mine()]) {
+      const { run, calls } = fakeRunner({ ...FULL, overlapping: { events: [{ eventId: 'x', calendarId: 'x', title: 'x', startMs: T0, endMs: T0 + MIN, calendar: 'x' }] } })
+      await expect(listMyMeetingEvents(run, { startMs: T0, endMs: T0 + MIN }, scope)).resolves.toEqual([])
+      expect(calls).toEqual([])
+    }
+    const denied = fakeRunner({ status: { authorization: 'notDetermined' } })
+    await expect(listMyMeetingEvents(denied.run, { startMs: T0, endMs: T0 + MIN }, mine('x'))).resolves.toEqual([])
+    expect(denied.calls).toEqual([['status', undefined]])
+  })
+
+  it('S78-2 会議の予定の形は関門で一度だけ判定する: その日の枠・題名なし・取り消し・自分の辞退・アプリが書いた予定を除く', async () => {
+    const own = (eventId: string, extra: Record<string, unknown>) =>
+      ({ eventId, calendarId: 'cal-mine', title: eventId, startMs: T0, endMs: T0 + 30 * MIN, calendar: 'tsuzuki@epistra.jp', ...extra })
+    const { run } = fakeRunner({ ...FULL, overlapping: { events: [
+      own('会議', {}),
+      own('終日', { allDay: true }),
+      own('代休（9/23）', { startMs: T0 - 10 * 60 * MIN, endMs: T0 + 14 * 60 * MIN }),
+      own('', {}),
+      own('取り消し', { canceled: true }),
+      own('辞退', { attendees: [{ name: 'Me', email: 'me@x', isCurrentUser: true, status: 'declined' }, { name: 'A', email: 'a@x', isCurrentUser: false }] }),
+      own('📝 前の会議 (未確定)', { url: 'jido://note/0c9f1f5e-1111-4222-8333-944455556666' }),
+      // Google など URL を保たない同期先: メモ先頭の jido://note/ の行でアプリが書いた予定と分かる
+      own('📝 別の会議 (未確定)', { notes: '自動通訳くんで開く: jido://note/0c9f1f5e-1111-4222-8333-944455556667\nブラウザーで開く: http://127.0.0.1:47831/note/x\n\n自動通訳くんの議事録' }),
+      // Exchange の CRLF、Web で編集した Google の HTML に変わったメモでも分かる
+      own('📝 CRLF', { notes: 'Open in 自動通訳くん: jido://note/0c9f1f5e-1111-4222-8333-944455556668\r\n\r\nMinutes' }),
+      own('📝 HTML', { notes: '<a href="jido://note/0c9f1f5e-1111-4222-8333-944455556669">jido://note/0c9f1f5e-1111-4222-8333-944455556669</a><br>' }),
+      // このノートが書いた予定は ID でも除く(印の無い同期先)
+      own('📝 このノート', { eventId: 'owned-by-this-note' }),
+      own('勤務場所', { availability: 'free' })
+    ] } })
+    const events = await listMyMeetingEvents(run, { startMs: T0, endMs: T0 + MIN }, mine('cal-mine'), ['owned-by-this-note'])
+    expect(events.map(event => event.title)).toEqual(['会議'])
+  })
+
+  it('S78 事故の再現(2026-09-28): 自分のアカウント内に同期された同僚のカレンダーの不在予定は、自分のカレンダーに選んでいなければ読まない', async () => {
+    const helperEvents = [
+      { eventId: 'tozuka', calendarId: 'cal-tozuka', title: '代休（9/23）', startMs: T0 - 60 * MIN, endMs: T0 + 3 * 60 * MIN, calendar: 'Tozuka (Epistra)',
+        attendees: [{ name: '', email: 'tozuka@epistra.jp', isCurrentUser: true }] },
+      { eventId: 'own', calendarId: 'cal-tsuzuki', title: 'MTG w ふなたにさん', startMs: T0, endMs: T0 + 90 * MIN, calendar: 'tsuzuki@epistra.jp', attendees: [] }
+    ]
+    // helper は calendarIds のカレンダーの予定だけを返す(scripts/calendar-apple.swift の overlapping)
+    const run: CalendarHelperRunner = async (command, input) => {
+      if (command === 'status') return { authorization: 'fullAccess' }
+      if (command !== 'overlapping') return {}
+      const ids = new Set((input as { calendarIds: string[] }).calendarIds)
+      return { events: helperEvents.filter(event => ids.has(event.calendarId)) }
+    }
+    const events = await listMyMeetingEvents(run, { startMs: T0, endMs: T0 + 1 }, mine('cal-tsuzuki'))
+    expect(events.map(event => event.title)).toEqual(['MTG w ふなたにさん'])
+    expect(pickStartingEvent(events, T0)?.title).toBe('MTG w ふなたにさん')
+    // 12 時間未満の同僚の予定(S74-9 の規則ではすり抜けた形)でも、同じ関門で読まれない
+    expect(events.some(event => event.calendar === 'Tozuka (Epistra)')).toBe(false)
+  })
+
+  it('S74-7(v2) 自分側の判定: アカウントのメールを自分側にし、Google のカレンダー実体・会議室・重複は人として数えない', async () => {
+    const { run } = fakeRunner({ ...FULL,
       overlapping: { events: [{
-        eventId: 'g-1', title: 'MTG w 都築/川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: '雑務', ownerEmail: 'taku@example.jp',
+        eventId: 'g-1', calendarId: 'cal-zatsumu', title: 'MTG w 都築/川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: '雑務', ownerEmail: 'taku@example.jp',
         attendees: [
           { name: '雑務', email: 'abc@group.calendar.google.com', isCurrentUser: false, isOrganizer: true, type: 'person' },
           { name: '', email: 'Taku@example.jp', isCurrentUser: false, type: 'person' },
@@ -141,9 +204,9 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
         ]
       }] }
     })
-    const [event] = await listOverlappingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN })
+    const [event] = await listMyMeetingEvents(run, { startMs: T0, endMs: T0 + 50 * MIN }, mine('cal-zatsumu'))
+    // 副カレンダー「雑務」の主催者(@group.calendar.google.com)は人ではない(招待されたチームのカレンダーも同じ)
     expect(event.attendees?.map(a => [a.email, a.isCurrentUser])).toEqual([
-      ['abc@group.calendar.google.com', true],
       ['Taku@example.jp', true],
       ['kawakami@partner.co.jp', false]
     ])
@@ -153,16 +216,16 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
   })
 
   it('S74-8 表示名が空の出席者は連絡先のメール一致で補い、許可なし・失敗なら元のまま', async () => {
-    const events = { events: [{ eventId: 'e', title: 'MTG w 川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
+    const events = { events: [{ eventId: 'e', calendarId: 'cal-work', title: 'MTG w 川上さん', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'Work',
       attendees: [{ name: '', email: 'Kawakami@Partner.co.jp', isCurrentUser: false }, { name: 'Alice', email: 'alice@example.com', isCurrentUser: false }] }] }
-    const ok = fakeRunner({ overlapping: events, 'contact-names': { authorization: 'authorized', names: { 'kawakami@partner.co.jp': '川上 太郎' } } })
-    const [event] = await listOverlappingEvents(ok.run, { startMs: T0, endMs: T0 + MIN })
+    const ok = fakeRunner({ ...FULL, overlapping: events, 'contact-names': { authorization: 'authorized', names: { 'kawakami@partner.co.jp': '川上 太郎' } } })
+    const [event] = await listMyMeetingEvents(ok.run, { startMs: T0, endMs: T0 + MIN }, mine('cal-work'))
     expect(event.attendees?.map(a => [a.name, a.nameFrom])).toEqual([['川上 太郎', 'contacts'], ['Alice', undefined]])
-    expect(ok.calls[1]).toEqual(['contact-names', { emails: ['kawakami@partner.co.jp'] }])
-    const denied = fakeRunner({ overlapping: events, 'contact-names': { authorization: 'denied', names: {} } })
-    expect((await listOverlappingEvents(denied.run, { startMs: T0, endMs: T0 + MIN }))[0].attendees?.[0].name).toBe('')
-    const broken = fakeRunner({ overlapping: events, 'contact-names': new Error('helper crashed') })
-    expect((await listOverlappingEvents(broken.run, { startMs: T0, endMs: T0 + MIN }))[0].attendees?.[0].name).toBe('')
+    expect(ok.calls[2]).toEqual(['contact-names', { emails: ['kawakami@partner.co.jp'] }])
+    const denied = fakeRunner({ ...FULL, overlapping: events, 'contact-names': { authorization: 'denied', names: {} } })
+    expect((await listMyMeetingEvents(denied.run, { startMs: T0, endMs: T0 + MIN }, mine('cal-work')))[0].attendees?.[0].name).toBe('')
+    const broken = fakeRunner({ ...FULL, overlapping: events, 'contact-names': new Error('helper crashed') })
+    expect((await listMyMeetingEvents(broken.run, { startMs: T0, endMs: T0 + MIN }, mine('cal-work')))[0].attendees?.[0].name).toBe('')
   })
 
   it('helper が予定 ID を返さなければ保存せず失敗にする', async () => {
@@ -172,20 +235,39 @@ describe('S73-1(v3) 予定の upsert(syncMeetingNoteToCalendar)', () => {
     expect(d.setCalendarEvent).not.toHaveBeenCalled()
   })
 
-  it('S74-0: 開始時刻を含む非終日予定のうち 60 分窓との重なりが最大のものを選ぶ', () => {
+  it('S74-0(v4): 進行中か開始 1 分以内に始まる予定のうち、開始が録音の開始に最も近いものを選ぶ(その日の枠は関門が先に除く)', () => {
     const events = [
-      { title: '終日', startMs: T0 - MIN, endMs: T0 + 120 * MIN, calendar: 'Work', allDay: true },
       { title: '早く終わる', startMs: T0 - 10 * MIN, endMs: T0 + 10 * MIN, calendar: 'Work' },
-      { title: '本会議', startMs: T0 - 5 * MIN, endMs: T0 + 90 * MIN, calendar: 'Work' },
-      { title: '開始後', startMs: T0 + MIN, endMs: T0 + 60 * MIN, calendar: 'Work' }
+      { title: '本会議', startMs: T0 - 5 * MIN, endMs: T0 + 50 * MIN, calendar: 'Work' },
+      { title: '2 分後', startMs: T0 + 2 * MIN, endMs: T0 + 60 * MIN, calendar: 'Work' }
     ]
     expect(pickStartingEvent(events, T0)?.title).toBe('本会議')
   })
 
-  it('S74-9: 0:00〜24:00 の時間指定の予定(Google の「不在」)を開始時の候補にしない', () => {
-    const dayOff = { title: '代休（9/23）', startMs: T0 - 10 * 60 * MIN, endMs: T0 + 14 * 60 * MIN, calendar: 'Tozuka (Epistra)' }
-    expect(pickStartingEvent([dayOff], T0)).toBeNull()
-    expect(pickStartingEvent([dayOff, { title: '本会議', startMs: T0 - 5 * MIN, endMs: T0 + 30 * MIN, calendar: 'Work' }], T0)?.title).toBe('本会議')
+  it('S78-3 同僚から招待された午後休の枠や自分の作業ブロックが、その中の実際の会議に勝たない', () => {
+    const recording = T0 + MIN
+    const events = [
+      { title: '戸塚 午後休', startMs: T0 - 60 * MIN, endMs: T0 + 4 * 60 * MIN, calendar: 'tsuzuki@epistra.jp' },
+      { title: '作業', startMs: T0 - 60 * MIN, endMs: T0 + 3 * 60 * MIN, calendar: 'tsuzuki@epistra.jp' },
+      { title: 'MTG w ふなたにさん', startMs: T0, endMs: T0 + 30 * MIN, calendar: 'tsuzuki@epistra.jp' }
+    ]
+    expect(pickStartingEvent(events, recording)?.title).toBe('MTG w ふなたにさん')
+  })
+
+  it('S78-3 同じ時刻に始まる 1 時間の枠と 30 分の会議なら短い会議を選ぶ(開始時には会議の長さが分からない)', () => {
+    const events = [
+      { title: '作業枠', startMs: T0, endMs: T0 + 60 * MIN, calendar: 'tsuzuki@epistra.jp' },
+      { title: '定例', startMs: T0, endMs: T0 + 30 * MIN, calendar: 'tsuzuki@epistra.jp' }
+    ]
+    expect(pickStartingEvent(events, T0)?.title).toBe('定例')
+  })
+
+  it('S78-3 会議の開始を少し待たずに録り始めても(S75 の問いは開始 1 分前)、直前の移動の予定ではなく会議を選ぶ', () => {
+    const events = [
+      { title: '移動', startMs: T0 - 30 * MIN, endMs: T0 + 2 * MIN, calendar: 'tsuzuki@epistra.jp' },
+      { title: '定例', startMs: T0 + 30_000, endMs: T0 + 30 * MIN, calendar: 'tsuzuki@epistra.jp' }
+    ]
+    expect(pickStartingEvent(events, T0)?.title).toBe('定例')
   })
 
   it('CORE-5: 中国語の会議も同じ経路(題名・本文をそのまま渡す)', async () => {
@@ -249,11 +331,12 @@ describe('S73-6 設定 calendarSync', () => {
 })
 
 describe('S74-2(v3) 書き込み先カレンダー', () => {
-  it('calendars の書き込み可能な完全レコードだけを返す(CORE-5: zh-Hans の題名)', async () => {
+  it('calendars の書き込み可能な完全レコードだけを返し、委任されたアカウントのものは除く(CORE-5: zh-Hans の題名)', async () => {
     const { run, calls } = fakeRunner({
       calendars: { calendars: [
         { id: 'cal-zh', title: '中国区会议', source: 'Google', sourceType: 'calDAV', allowsContentModifications: true },
         { id: 'readonly', title: 'Birthdays', source: 'Other', sourceType: 'birthdays', allowsContentModifications: false },
+        { id: 'delegated', title: 'Tozuka (Epistra)', source: 'tozuka@epistra.jp', sourceType: 'calDAV', isDelegate: true, allowsContentModifications: true },
         { id: 3, title: 'broken', source: 'Other', sourceType: 'other', allowsContentModifications: true }
       ] }
     })
@@ -261,6 +344,22 @@ describe('S74-2(v3) 書き込み先カレンダー', () => {
       { id: 'cal-zh', title: '中国区会议', source: 'Google', sourceType: 'calDAV', allowsContentModifications: true }
     ])
     expect(calls).toEqual([['calendars', undefined]])
+  })
+
+  it('S78 listEventCalendars は読み取り専用・委任も含めて事実をそのまま返す', async () => {
+    const { run } = fakeRunner({
+      calendars: { calendars: [
+        { id: 'own', title: 'tsuzuki@epistra.jp', sourceId: 'src-g', source: 'tsuzuki@epistra.jp', sourceType: 'calDAV', isDelegate: false,
+          allowsContentModifications: true, isSubscribed: false, isDefault: true, type: 'calDAV' },
+        { id: 'ro', title: '日本の祝日', sourceId: 'src-g', source: 'tsuzuki@epistra.jp', sourceType: 'calDAV', allowsContentModifications: false }
+      ] }
+    })
+    await expect(listEventCalendars(run)).resolves.toEqual([
+      { id: 'own', title: 'tsuzuki@epistra.jp', sourceId: 'src-g', source: 'tsuzuki@epistra.jp', sourceType: 'calDAV', isDelegate: false,
+        allowsContentModifications: true, isSubscribed: false, isDefault: true, type: 'calDAV' },
+      { id: 'ro', title: '日本の祝日', sourceId: 'src-g', source: 'tsuzuki@epistra.jp', sourceType: 'calDAV', isDelegate: false,
+        allowsContentModifications: false, isSubscribed: false, isDefault: false, type: 'other' }
+    ])
   })
 
   it('upsert/delete に明示 calendarId を渡し、null は従来契約を保つ', async () => {

@@ -1040,5 +1040,22 @@
   "A call started during “{title}”. Take minutes?": "Panggilan dimulai selama “{title}”. Catat notula?",
   "{app} is using the microphone and speaker. Take minutes?": "{app} sedang memakai mikrofon dan speaker. Catat notula?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "Ada aplikasi yang memakai mikrofon dan speaker bersamaan. Catat notula?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Saat aplikasi memakai mikrofon dan speaker bersamaan selama 10 detik (Zoom, Teams, Meet di browser, dll.), notifikasi akan menanyakan Anda. Aplikasi ini tidak mendengarkan audionya. Dikte seperti Aqua Voice tidak dihitung. Jika sinkronisasi kalender aktif, juga bertanya saat acara dimulai."
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Saat aplikasi memakai mikrofon dan speaker bersamaan selama 10 detik (Zoom, Teams, Meet di browser, dll.), notifikasi akan menanyakan Anda. Aplikasi ini tidak mendengarkan audionya. Dikte seperti Aqua Voice tidak dihitung. Jika sinkronisasi kalender aktif, juga bertanya saat acara dimulai.",
+  "No calendars are chosen as yours, so no events are suggested.": "Tidak ada kalender yang dipilih sebagai milik Anda, jadi tidak ada acara yang disarankan.",
+  "Choose your calendars": "Pilih kalender Anda",
+  "No calendars were found on this Mac.": "Tidak ada kalender yang ditemukan di Mac ini.",
+  "Calendars cannot be shown because calendar access is not allowed.": "Kalender tidak dapat ditampilkan karena akses kalender tidak diizinkan.",
+  "Unnamed account": "Akun tanpa nama",
+  "(delegated by another person)": "(didelegasikan oleh orang lain)",
+  "Could not save.": "Tidak dapat menyimpan.",
+  "Which calendars are yours?": "Kalender mana yang milik Anda?",
+  "The calendars you chose before are no longer found. Please choose again.": "Kalender yang Anda pilih sebelumnya tidak ditemukan lagi. Silakan pilih lagi.",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "Acara rapat hanya dibaca dari kalender yang Anda pilih di sini. Jangan pilih kalender orang lain, seperti rekan kerja.",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "Sampai Anda memutuskan, acara kalender tidak digunakan untuk judul rapat atau penautan. Anda dapat mengubahnya kapan saja di Pengaturan > Penyimpanan & privasi.",
+  "Use this selection": "Gunakan pilihan ini",
+  "Your calendars": "Kalender Anda",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "Acara rapat hanya dibaca dari kalender yang dipilih di sini (tidak pernah dari kalender orang lain, seperti rekan kerja).",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "Kalender yang Anda pilih sebelumnya tidak ditemukan lagi. Pilih lagi lalu tekan \"Gunakan pilihan ini\".",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "Kalender Anda belum ditentukan. Acara tidak dibaca sampai Anda memilih dan menekan \"Gunakan pilihan ini\".",
+  "Could not load your calendars. Please reopen Settings.": "Kalender Anda tidak dapat dimuat. Silakan buka kembali Pengaturan."
 }

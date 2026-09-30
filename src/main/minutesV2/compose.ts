@@ -35,14 +35,15 @@ export interface ComposeDraftResult {
   turns: MinutesTurn[]
 }
 
-/** 用語表: 出席者名・題名の名前・予定メモ中の固有名らしい語・profile の語 */
+/** 用語表: 出席者名・題名の名前・profile の語 */
 export function glossaryFor(calendar: CalendarCandidateEvent | null, roster: SpeakerRoster, extra: readonly string[]): string[] {
   const title = namesFromTitle(calendar?.title ?? '')
   const names = [
     ...roster.entries.map((entry) => entry.name).filter((name) => name !== '自分' && !/^相手\d*$/u.test(name)),
     ...roster.candidates,
     ...title.honorific.map((name) => name.replace(/(?:さん|様|さま|先生|氏|くん|君|ちゃん)$/u, '')),
-    ...title.bare,
+    // S5-4: 敬称なしの語が名前らしいのは、題名が敬称付きで人を名指ししているときだけ(「代休（9/23）」の「代休」は名前ではない)
+    ...(title.honorific.length ? title.bare : []),
     ...(calendar?.attendees ?? []).flatMap((attendee) => attendee.name ? [attendee.name] : [])
   ]
   return [...new Set([...names, ...extra].map((term) => term.trim()).filter((term) => term.length >= 2))].slice(0, 200)
@@ -55,8 +56,6 @@ export async function composeDraft(input: ComposeDraftInput): Promise<ComposeDra
     turns,
     roster,
     lang: input.lang,
-    calendarTitle: input.calendar?.title,
-    calendarNotes: input.calendar?.notes,
     glossary: glossaryFor(input.calendar, roster, input.glossary),
     signal: input.signal,
     onProgress: input.onProgress

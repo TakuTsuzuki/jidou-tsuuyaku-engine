@@ -51,6 +51,7 @@ function deps(overrides: Partial<CalendarBackfillDeps> = {}): CalendarBackfillDe
     setCalendarEvent: (stamp, event) => { events.set(stamp, event) },
     candidateEventIdOf: () => null,
     linkedEventOf: () => null,
+    linkedNoneOf: () => false,
     confirmedAtOf: stamp => stamp === 'meeting-20260922-100000' ? '2026-09-22T02:00:00.000Z' : null,
     setLinkedEvent: vi.fn(),
     setConfirmedAt: vi.fn(),
@@ -142,10 +143,12 @@ describe('S73-8 詳細議事録を開いているノートの予定へ書く', (
 
 describe('S74-6 議事録生成時にノートの予定を読む', () => {
   const event = (eventId: string, startMs: number, endMs: number, extra: Record<string, unknown> = {}) =>
-    ({ eventId, title: eventId, startMs, endMs, calendar: 'Work', allDay: false, attendees: [], ...extra })
+    ({ eventId, calendarId: 'cal-mine', title: eventId, startMs, endMs, calendar: 'Work', allDay: false, attendees: [], ...extra })
   const T = NOW - 4 * 3_600_000
+  const withMine = (d: ReturnType<typeof deps>, myCalendarIds: string[] | null = ['cal-mine']): ReturnType<typeof deps> =>
+    ({ ...d, settings: { ...d.settings, myCalendarIds } })
 
-  it('開始時の候補を優先し、無ければ重なり最大の非終日予定。自分の予定は除く', async () => {
+  it('利用者の紐付け → 開始時の候補 → 重なり最大の予定。読むのは自分のカレンダーだけ', async () => {
     const calls: unknown[] = []
     const run = async (command: string, input?: unknown) => {
       if (command === 'status') return { authorization: 'fullAccess' }
@@ -156,23 +159,48 @@ describe('S74-6 議事録生成時にノートの予定を読む', () => {
         event('long', T, T + 30 * 60_000, { notes: '議題: 予算', attendees: [{ name: 'Alice', email: 'a@example.com', isCurrentUser: false }] })
       ] }
     }
-    const d = deps({ run, calendarEventOf: () => ({ eventId: 'mine', calendarId: 'cal' }) })
+    const d = withMine(deps({ run, calendarEventOf: () => ({ eventId: 'mine', calendarId: 'cal' }) }))
     await expect(readNoteCalendarContext('meeting-20260923-100000', d)).resolves.toMatchObject({ eventId: 'long', notes: '議題: 予算' })
-    expect(calls[0]).toMatchObject({ excludeEventIds: ['mine'] })
+    expect(calls[0]).toMatchObject({ calendarIds: ['cal-mine'] })
     await expect(readNoteCalendarContext('meeting-20260923-100000', { ...d, candidateEventIdOf: () => 'short' }))
       .resolves.toMatchObject({ eventId: 'short' })
+    await expect(readNoteCalendarContext('meeting-20260923-100000', {
+      ...d, candidateEventIdOf: () => 'short', linkedEventOf: () => ({ eventId: 'long', title: 'long', calendar: 'Work' })
+    })).resolves.toMatchObject({ eventId: 'long' })
+  })
+
+  it('S78-3: 利用者が「紐付けない」を選んだノートには予定を使わない(開始時の推定にも戻らない)', async () => {
+    const run = async (command: string) => command === 'status'
+      ? { authorization: 'fullAccess' }
+      : { events: [event('auto', T, T + 30 * 60_000)] }
+    await expect(readNoteCalendarContext('meeting-20260923-100000', withMine(deps({ run, candidateEventIdOf: () => 'auto', linkedNoneOf: () => true })))).resolves.toBeNull()
+  })
+
+  it('S78-3: 紐付けた予定が見つからない(消えた・別のカレンダーへ移った)ときは推定で置き換えない', async () => {
+    const run = async (command: string) => command === 'status'
+      ? { authorization: 'fullAccess' }
+      : { events: [event('auto', T, T + 30 * 60_000)] }
+    await expect(readNoteCalendarContext('meeting-20260923-100000', withMine(deps({
+      run, candidateEventIdOf: () => 'auto', linkedEventOf: () => ({ eventId: 'gone', title: '消えた予定', calendar: 'Work' })
+    })))).resolves.toBeNull()
+  })
+
+  it('S78-2: 自分のカレンダーが未設定なら予定を読まない', async () => {
+    const run = vi.fn(async () => ({ authorization: 'fullAccess' }))
+    await expect(readNoteCalendarContext('meeting-20260923-100000', withMine(deps({ run }), null))).resolves.toBeNull()
+    expect(run).not.toHaveBeenCalled()
   })
 
   it('S74-9: 開始時に保存した候補が 12 時間以上の予定でも、議事録の文脈に使わない', async () => {
     const run = async (command: string) => command === 'status'
       ? { authorization: 'fullAccess' }
       : { events: [event('dayoff', T - 10 * 3_600_000, T + 14 * 3_600_000, { title: '代休（9/23）' })] }
-    await expect(readNoteCalendarContext('meeting-20260923-100000', deps({ run, candidateEventIdOf: () => 'dayoff' }))).resolves.toBeNull()
+    await expect(readNoteCalendarContext('meeting-20260923-100000', withMine(deps({ run, candidateEventIdOf: () => 'dayoff' })))).resolves.toBeNull()
   })
 
   it('許可が無ければダイアログを出さず null', async () => {
     const run = vi.fn(async () => ({ authorization: 'notDetermined' }))
-    await expect(readNoteCalendarContext('meeting-20260923-100000', deps({ run }))).resolves.toBeNull()
+    await expect(readNoteCalendarContext('meeting-20260923-100000', withMine(deps({ run })))).resolves.toBeNull()
     expect(run).toHaveBeenCalledTimes(1)
   })
 })

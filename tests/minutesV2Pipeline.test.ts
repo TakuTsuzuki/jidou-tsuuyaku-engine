@@ -51,7 +51,7 @@ describe('MINUTES-REBUILD §3.2 クラウド経路', () => {
   })
 
   it('プロンプトへ内部 ID を渡さず、名簿の名前と担当の選択肢を渡す', () => {
-    const prompt = cloudSystemPrompt({ roster, lang: 'ja', calendarTitle: 'MTG w 都築/川上さん', glossary: ['都築', '川上'] })
+    const prompt = cloudSystemPrompt({ roster, lang: 'ja', glossary: ['都築', '川上'] })
     expect(prompt).toContain('都築 (the user who recorded this meeting), 川上さん')
     expect(prompt).toContain('owner: exactly one of 都築 / 川上さん / 未定')
     expect(prompt).not.toMatch(/(?:^|\s)(?:S\?|me):/mu)

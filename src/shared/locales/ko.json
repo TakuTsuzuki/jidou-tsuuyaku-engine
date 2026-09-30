@@ -1040,5 +1040,22 @@
   "A call started during “{title}”. Take minutes?": "“{title}” 시간에 통화가 시작되었습니다. 회의록을 작성할까요?",
   "{app} is using the microphone and speaker. Take minutes?": "{app}에서 마이크와 스피커를 사용하고 있습니다. 회의록을 작성할까요?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "마이크와 스피커를 동시에 사용하는 앱이 있습니다. 회의록을 작성할까요?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "앱이 마이크와 스피커를 동시에 10초 동안 사용하면(Zoom, Teams, 브라우저의 Meet 등) 알림으로 묻습니다. 음성 내용은 듣지 않습니다. Aqua Voice 같은 음성 입력은 포함하지 않습니다. 캘린더 연동이 켜져 있으면 일정 시작 시에도 묻습니다."
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "앱이 마이크와 스피커를 동시에 10초 동안 사용하면(Zoom, Teams, 브라우저의 Meet 등) 알림으로 묻습니다. 음성 내용은 듣지 않습니다. Aqua Voice 같은 음성 입력은 포함하지 않습니다. 캘린더 연동이 켜져 있으면 일정 시작 시에도 묻습니다.",
+  "No calendars are chosen as yours, so no events are suggested.": "내 캘린더로 선택한 캘린더가 없어 일정을 제안하지 않습니다.",
+  "Choose your calendars": "내 캘린더 선택",
+  "No calendars were found on this Mac.": "이 Mac에서 캘린더를 찾을 수 없습니다.",
+  "Calendars cannot be shown because calendar access is not allowed.": "캘린더 접근이 허용되지 않아 캘린더를 표시할 수 없습니다.",
+  "Unnamed account": "이름 없는 계정",
+  "(delegated by another person)": "(다른 사람이 위임한 계정)",
+  "Could not save.": "저장하지 못했습니다.",
+  "Which calendars are yours?": "어느 캘린더가 내 캘린더인가요?",
+  "The calendars you chose before are no longer found. Please choose again.": "이전에 선택한 캘린더를 더 이상 찾을 수 없습니다. 다시 선택하세요.",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "회의 일정은 여기서 선택한 캘린더에서만 읽습니다. 동료 등 다른 사람의 캘린더는 선택하지 마세요.",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "결정할 때까지 캘린더 일정은 회의 제목이나 연결에 사용되지 않습니다. 설정 > 저장 및 개인 정보 보호에서 언제든지 바꿀 수 있습니다.",
+  "Use this selection": "이 선택으로 결정",
+  "Your calendars": "내 캘린더",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "회의 일정은 여기서 선택한 캘린더에서만 읽습니다(동료 등 다른 사람의 캘린더에서는 읽지 않습니다).",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "이전에 선택한 캘린더를 더 이상 찾을 수 없습니다. 다시 선택한 뒤 “이 선택으로 결정”을 누르세요.",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "내 캘린더가 아직 정해지지 않았습니다. 선택하고 “이 선택으로 결정”을 누르기 전까지 일정을 읽지 않습니다.",
+  "Could not load your calendars. Please reopen Settings.": "캘린더를 불러오지 못했습니다. 설정을 다시 여세요."
 }

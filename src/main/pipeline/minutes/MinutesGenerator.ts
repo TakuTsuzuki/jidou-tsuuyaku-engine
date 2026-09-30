@@ -62,6 +62,6 @@ export class MinutesGenerator {
     const sourceIds = new Map(evidence.map(e => [e.evidenceId, e]))
     const editorial = [`## ${title}`, '', ...(!edit.complete || document.incompleteEvidenceIds?.length ? [`> ${incomplete}`, ''] : []), edit.overview,
       ...(edit.checks.length ? ['', `### ${checked}`, ...edit.checks.map(c => `- ${c.statement}${sourceComment(c.evidenceIds, sourceIds)}`)] : [])].join('\n')
-    return { markdown: `${editorial}\n\n${renderDocument(document, evidence, snapshot, lang, detail)}`, structured }
+    return { markdown: `${editorial}\n\n${renderDocument(document, evidence, lang, detail)}`, structured }
   }
 }

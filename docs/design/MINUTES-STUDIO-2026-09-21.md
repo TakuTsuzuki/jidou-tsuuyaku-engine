@@ -3,7 +3,7 @@ id: engine/minutes-studio
 type: design
 status: active
 tags: [minutes, history, ui, ipc, native, billing]
-updated: 2026-09-21
+updated: 2026-09-28
 ---
 
 # 議事録スタジオ — エディタ・ビューアー・カレンダー確定の実装設計
@@ -48,7 +48,7 @@ sequenceDiagram
     participant MT as 翻訳/通訳(Apple MT | LLM | Realtime)
     participant Min as 議事録生成(LLM)
     U->>App: ● 開始
-    App->>Cal: overlapping(開始時刻を含む予定。許可済みのときだけ)
+    App->>Cal: overlapping(開始時刻を含む予定。自分のカレンダーだけ・許可済みのときだけ=S78-2)
     Cal-->>App: 候補予定 {題名, 出席者(mailto), カレンダー}
     App->>Ledger: 出席者のドメイン・名前で照合
     Ledger-->>App: 関係先 {名前, 用語集, 既定の議題/役割} または「未知」
@@ -59,10 +59,10 @@ sequenceDiagram
     loop 会議中
         STT-->>App: 確定発話(話者 S1/S2 匿名)
         App->>MT: 訳(文脈付き or Apple MT)
-        App->>Min: Live 議事録(brief 付き)
+        App->>Min: Live 議事録(発言+名前の手掛かり。議題は渡さない=S5-4)
     end
     U->>App: ■ 停止
-    App->>Min: 詳細議事録(brief+用語集+出席者候補)
+    App->>Min: 詳細議事録(発言+用語集+出席者候補。予定の題名・メモは渡さない=S5-4)
     Min-->>App: 構造化議事録 + 参加者 + 話者→出席者の提案(推定)
     App->>App: minutes.md / minutes.json / 注釈ログ(提案は by:ai)
     App->>Cal: upsert 暫定版「📝 題名 (未確定)」+ 議事録本文 + リンク
@@ -77,7 +77,7 @@ sequenceDiagram
 
 | 時点 | 読む | 使う | できないこと(理由) |
 |---|---|---|---|
-| 開始 | 開始時刻を含む予定(題名・出席者)、台帳(関係先・用語集) | brief の合成(議題=題名候補、参加者=出席者、用語集=全体+関係先)。LLM 翻訳・逐次通訳・Realtime の文脈、Live 議事録 | Apple 端末内翻訳に文脈は入らない(Translation.framework に API が無い)。STT への語彙ヒントは **stt-apple に未配線**(SpeechAnalyzer 側の contextualStrings 対応を実機で確認 [OPEN]) |
+| 開始 | 開始時刻を含む予定(題名・出席者。利用者が選んだ自分のカレンダーだけ=S78)、台帳(関係先・用語集) | brief の合成(議題=題名候補、参加者=出席者、用語集=全体+関係先)。LLM 翻訳・逐次通訳・Realtime の文脈、会議の題名。Live 議事録へは名前の手掛かりだけ(議題は議事録の本文の材料にしない=S5-4、2026-09-28) | Apple 端末内翻訳に文脈は入らない(Translation.framework に API が無い)。STT への語彙ヒントは **stt-apple に未配線**(SpeechAnalyzer 側の contextualStrings 対応を実機で確認 [OPEN]) |
 | 会議中 | — | 上記の文脈で訳と Live 議事録 | 話者は匿名ラベルのまま(声で人物同定しない) |
 | 停止 | 開始時の候補・出席者 | 詳細議事録の参加者・帰属、話者→出席者の提案(推定印)、題名候補、暫定予定の書き込み | 紐付けの確定(利用者の選択が要る) |
 | 確定 | 候補予定(再読)、台帳 | 予定の確定版更新、台帳の学習(次回に効く) | 既存予定への書き込み(F2) |

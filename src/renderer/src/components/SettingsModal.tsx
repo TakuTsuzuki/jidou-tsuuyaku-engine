@@ -9,6 +9,8 @@ import { EditionCredentialSettings } from '@edition/renderer'
 import { SettingsLanguageEditor } from './language/SettingsLanguageEditor'
 import { useUiLanguage } from '../language/UiLanguageProvider'
 import { ShortcutSettings } from './ShortcutSettings'
+import { MyCalendarsPicker } from './MyCalendarsPicker'
+import type { MyCalendarsView } from '@shared/myCalendars'
 
 const TEXT_SAVE_DELAY_MS = 450
 
@@ -71,7 +73,7 @@ export function SettingsModal({
   suspended = false
 }: {
   deviceInfo: DeviceStatusInfo
-  focusSection?: 'apiKey' | 'devices' | 'consent' | null
+  focusSection?: 'apiKey' | 'devices' | 'consent' | 'calendar' | null
   onClose: () => void
   onSaved?: (settings: SafeSettings) => void
   onOpenGuide?: () => void
@@ -92,7 +94,7 @@ export function SettingsModal({
   const [s, setS] = useState<SafeSettings | null>(null)
   const [, setTipNudgeOptIn] = useState(false)
   const [activeSection, setActiveSection] = useState<SettingsSection>(
-    focusSection === 'apiKey' || focusSection === 'consent' ? 'account' : focusSection === 'devices' ? 'audio' : 'general'
+    focusSection === 'apiKey' || focusSection === 'consent' ? 'account' : focusSection === 'devices' ? 'audio' : focusSection === 'calendar' ? 'privacy' : 'general'
   )
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [glossaryText, setGlossaryText] = useState('')
@@ -100,6 +102,19 @@ export function SettingsModal({
   /** S73: 直近の許可要求が拒否されたときだけ案内を出す(OS 設定を開く導線) */
   const [calendarAccessDenied, setCalendarAccessDenied] = useState(false)
   const [writableCalendars, setWritableCalendars] = useState<WritableCalendar[]>([])
+  /** S78-4: 自分のカレンダーの選択肢と状態。未設定・失効の間は推定を初期チェックにして「決定」を待つ */
+  const [myCalendars, setMyCalendars] = useState<MyCalendarsView | null>(null)
+  const [myCalendarsDraft, setMyCalendarsDraft] = useState<string[]>([])
+  const loadMyCalendars = useCallback(async (): Promise<void> => {
+    try {
+      const view = await window.cockpit?.myCalendars?.()
+      if (!view) return
+      setMyCalendars(view)
+      setMyCalendarsDraft(view.selected)
+    } catch {
+      setMyCalendars(null)
+    }
+  }, [])
   /** S73-7: カレンダーに予定が無い直近の会議を遡って残すか聞く */
   const [backfill, setBackfill] = useState<
     | { phase: 'idle' }
@@ -150,6 +165,7 @@ export function SettingsModal({
       setS(loaded)
       setGlossaryText(formatGlossary(loaded.meetingBrief.glossary))
       if (loaded.calendarSync) void loadBackfill()
+      void loadMyCalendars()
       window.setTimeout(() => {
         const target = focusSection ? document.getElementById(`settings-${focusSection}`) : null
         target?.scrollIntoView?.({ block: 'center' })
@@ -514,6 +530,8 @@ export function SettingsModal({
                         if (result.granted) {
                           scheduleSave({ calendarSync: true })
                           void window.cockpit?.listCalendars?.().then(setWritableCalendars).catch(() => setWritableCalendars([]))
+                          // S78-4: リンクするときに、どれが自分のカレンダーかを同じ欄で聞く
+                          void loadMyCalendars()
                           // S73-7: 保存を待ってから、有効にする前の会議を遡って残すか聞く
                           void flushPending().then((saved) => { if (saved) void loadBackfill() })
                         }
@@ -521,6 +539,29 @@ export function SettingsModal({
                     }} />
                     <span>{t('会議をカレンダーに残す', 'Keep meetings in Calendar')} <small>{t('停止のたびに、macOSカレンダーの「自動通訳くん」カレンダーへ会議の時間帯と議事録を書き込みます。既存の予定は変更しません。カレンダーが同期するアカウント(iCloud/Google など)へも届きます。', 'Each time you stop, the meeting time and minutes are written to the "自動通訳くん" calendar in macOS Calendar. Existing events are never changed. The entry also reaches accounts your calendar syncs with (iCloud, Google, etc.).')}</small></span>
                   </label>
+                  <div id="settings-calendar" className="settings-field my-calendars-setting" data-my-calendars-status={myCalendars?.status ?? 'loading'}>
+                    <span>{t('自分のカレンダー', 'Your calendars')} <small>{t('会議の予定を読むのは、ここで選んだカレンダーだけです(同僚など他の人のカレンダーは読みません)。', 'Meeting events are read only from the calendars chosen here (never from other people\'s calendars, such as colleagues).')}</small></span>
+                    {myCalendars && myCalendars.status !== 'ok' && myCalendars.authorization === 'fullAccess' && (
+                      <p className="settings-inline-note" data-my-calendars-ask={myCalendars.status}>{myCalendars.status === 'stale'
+                        ? t('前に選んだカレンダーが見つかりません。もう一度選んで「この選択で決定」を押してください。', 'The calendars you chose before are no longer found. Choose again and press "Use this selection".')
+                        : t('どれがあなたのカレンダーか、まだ決まっていません。選んで「この選択で決定」を押すまで、予定は読みません。', 'Your calendars are not decided yet. Events are not read until you choose and press "Use this selection".')}</p>
+                    )}
+                    {myCalendars && <MyCalendarsPicker
+                      view={myCalendars}
+                      selected={myCalendarsDraft}
+                      onChange={(ids) => {
+                        setMyCalendarsDraft(ids)
+                        // 決定済みなら変更はそのまま保存する。未設定・失効の間は「決定」を押すまで保存しない
+                        if (myCalendars.status === 'ok') scheduleSave({ myCalendarIds: ids })
+                      }}
+                    />}
+                    {myCalendars && myCalendars.status !== 'ok' && myCalendars.groups.length > 0 && (
+                      <button type="button" onClick={() => {
+                        scheduleSave({ myCalendarIds: myCalendarsDraft })
+                        void flushPending().then((saved) => { if (saved) void loadMyCalendars() })
+                      }}>{t('この選択で決定', 'Use this selection')}</button>
+                    )}
+                  </div>
                   <label className="settings-field calendar-target-setting">
                     <span>{t('書き込み先カレンダー', 'Calendar to write to')}</span>
                     <select

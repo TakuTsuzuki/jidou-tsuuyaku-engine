@@ -22,6 +22,7 @@ import type { TranslationRetryResult } from '@shared/translationRetry'
 import type { ShortcutAction, ShortcutBinding, ShortcutSnapshot, ShortcutUpdateResult } from '@shared/shortcuts'
 import type { HistoryBatchCommand, HistoryBatchResult, HistoryContextTarget, HistoryListData, HistorySessionData } from '@shared/history'
 import type { CalendarCandidateEvent } from '@shared/history'
+import type { MyCalendarsView } from '@shared/myCalendars'
 import type { LinkedEvent, MinutesConfirmRequest, MinutesConfirmResult } from '@shared/minutesRecord'
 import type {
   LanguagePreferencesCommand,
@@ -101,11 +102,14 @@ const api = {
   minutesRecordGet: (stamp: string): Promise<{
     confirmedAt: string | null
     linkedEvent: LinkedEvent | null
+    linkedNone: boolean
     calendarEvent: { eventId: string; calendarId: string | null } | null
   }> => ipcRenderer.invoke(IPC.R2M.MINUTES_RECORD_GET, stamp),
   calendarCandidates: (stamp: string): Promise<{
     window: { startMs: number; endMs: number }
     candidates: CalendarCandidateEvent[]
+    myCalendarsSet: boolean
+    myCalendarsStale: boolean
   }> => ipcRenderer.invoke(IPC.R2M.CALENDAR_CANDIDATES, stamp),
   minutesConfirm: (request: MinutesConfirmRequest): Promise<MinutesConfirmResult> =>
     ipcRenderer.invoke(IPC.R2M.MINUTES_CONFIRM, request),
@@ -113,6 +117,8 @@ const api = {
   requestCalendarAccess: (): Promise<{ granted: boolean; authorization: string }> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_REQUEST_ACCESS),
   listCalendars: (): Promise<WritableCalendar[]> => ipcRenderer.invoke(IPC.R2M.CALENDAR_LIST),
+  /** S78-4: 自分のカレンダーの選択肢と状態 */
+  myCalendars: (): Promise<MyCalendarsView> => ipcRenderer.invoke(IPC.R2M.CALENDAR_MY_CALENDARS),
   /** S73-7: 連携前の会議を遡ってカレンダーへ残す */
   calendarBackfillCandidates: (): Promise<Array<{ stamp: string; title: string; startMs: number }>> =>
     ipcRenderer.invoke(IPC.R2M.CALENDAR_BACKFILL_CANDIDATES),

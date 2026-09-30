@@ -76,7 +76,8 @@ import {
 import {
   createCalendarHelperRunner,
   ensureAppCalendar,
-  listOverlappingEvents,
+  listMyMeetingEvents,
+  STARTING_EVENT_LEAD_MS,
   pickStartingEvent,
   syncMeetingNoteToCalendar,
 } from './calendarSync'
@@ -471,22 +472,17 @@ export class ListenPipeline {
     const runAtStart = this.noteRuns
     const startedWallMs = this.startedWallMs
     const settings = loadSettings({ deferOpenAiCredential: true })
-    if (!settings.calendarSync) return
     // 読み取りは非同期。届いたときに同じノートが開いていなければ何もしない
     const stillSameNote = (): boolean => this.sessionStamp === stampAtStart && this.noteRuns === runAtStart && this.status.listening
     try {
       const run = createCalendarHelperRunner()
-      const status = await run('status')
-      if (status.authorization !== 'fullAccess') {
-        console.warn(`[calendar] 開始時の会議文脈読取を省略: ${String(status.authorization ?? 'unknown')}`)
-        return
-      }
-      // S74-0(v3): 再開時は自分が公開した暫定予定が開始時刻に重なる。自分の予定を候補にしない
+      // S78-2: 読む前提(連携 ON・自分のカレンダー・許可)と「会議の予定の形」は関門が判定する。
+      // 再開時に重なるこのノートの暫定予定(アプリが書いた予定)も除く(印に加えて保存済みの予定 ID でも)
       const ownEventId = stampAtStart ? calendarEventOf(stampAtStart)?.eventId : undefined
-      const events = await listOverlappingEvents(run, {
+      const events = await listMyMeetingEvents(run, {
         startMs: startedWallMs,
-        endMs: startedWallMs + 1
-      }, ownEventId ? [ownEventId] : [])
+        endMs: startedWallMs + STARTING_EVENT_LEAD_MS
+      }, settings, ownEventId ? [ownEventId] : [])
       const candidate = pickStartingEvent(events, startedWallMs)
       if (!candidate || !stillSameNote()) return
       const resolution = resolveCounterpart(

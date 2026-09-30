@@ -1040,5 +1040,22 @@
   "A call started during “{title}”. Take minutes?": "Một cuộc gọi đã bắt đầu trong “{title}”. Ghi biên bản?",
   "{app} is using the microphone and speaker. Take minutes?": "{app} đang dùng micrô và loa. Ghi biên bản?",
   "An app is using the microphone and speaker at the same time. Take minutes?": "Có ứng dụng đang dùng micrô và loa cùng lúc. Ghi biên bản?",
-  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Khi một ứng dụng dùng micrô và loa cùng lúc trong 10 giây (Zoom, Teams, Meet trên trình duyệt, v.v.), thông báo sẽ hỏi bạn. Ứng dụng không nghe nội dung âm thanh. Nhập bằng giọng nói như Aqua Voice không được tính. Khi bật đồng bộ lịch, ứng dụng cũng hỏi lúc sự kiện bắt đầu."
+  "When an app uses the microphone and speaker at the same time for 10 seconds (Zoom, Teams, Meet in a browser, etc.), a notification asks you. The app does not listen to the audio. Dictation apps such as Aqua Voice are not counted. With calendar sync on, it also asks when an event starts.": "Khi một ứng dụng dùng micrô và loa cùng lúc trong 10 giây (Zoom, Teams, Meet trên trình duyệt, v.v.), thông báo sẽ hỏi bạn. Ứng dụng không nghe nội dung âm thanh. Nhập bằng giọng nói như Aqua Voice không được tính. Khi bật đồng bộ lịch, ứng dụng cũng hỏi lúc sự kiện bắt đầu.",
+  "No calendars are chosen as yours, so no events are suggested.": "Chưa có lịch nào được chọn là của bạn nên không có sự kiện nào được gợi ý.",
+  "Choose your calendars": "Chọn lịch của bạn",
+  "No calendars were found on this Mac.": "Không tìm thấy lịch nào trên máy Mac này.",
+  "Calendars cannot be shown because calendar access is not allowed.": "Không thể hiển thị lịch vì quyền truy cập lịch chưa được cho phép.",
+  "Unnamed account": "Tài khoản không có tên",
+  "(delegated by another person)": "(do người khác ủy quyền)",
+  "Could not save.": "Không thể lưu.",
+  "Which calendars are yours?": "Lịch nào là của bạn?",
+  "The calendars you chose before are no longer found. Please choose again.": "Không còn tìm thấy các lịch bạn đã chọn trước đó. Vui lòng chọn lại.",
+  "Meeting events are read only from the calendars you choose here. Do not choose calendars of other people, such as colleagues.": "Sự kiện cuộc họp chỉ được đọc từ các lịch bạn chọn ở đây. Đừng chọn lịch của người khác, chẳng hạn đồng nghiệp.",
+  "Until you decide, calendar events are not used for meeting titles or linking. You can change this anytime in Settings > Storage & privacy.": "Cho đến khi bạn quyết định, sự kiện lịch không được dùng cho tiêu đề cuộc họp hay để liên kết. Bạn có thể thay đổi bất cứ lúc nào trong Cài đặt > Lưu trữ & quyền riêng tư.",
+  "Use this selection": "Dùng lựa chọn này",
+  "Your calendars": "Lịch của bạn",
+  "Meeting events are read only from the calendars chosen here (never from other people's calendars, such as colleagues).": "Sự kiện cuộc họp chỉ được đọc từ các lịch được chọn ở đây (không bao giờ từ lịch của người khác, chẳng hạn đồng nghiệp).",
+  "The calendars you chose before are no longer found. Choose again and press \"Use this selection\".": "Không còn tìm thấy các lịch bạn đã chọn trước đó. Hãy chọn lại rồi nhấn “Dùng lựa chọn này”.",
+  "Your calendars are not decided yet. Events are not read until you choose and press \"Use this selection\".": "Lịch của bạn chưa được xác định. Sự kiện sẽ không được đọc cho đến khi bạn chọn và nhấn “Dùng lựa chọn này”.",
+  "Could not load your calendars. Please reopen Settings.": "Không thể tải lịch của bạn. Vui lòng mở lại Cài đặt."
 }
