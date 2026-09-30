@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptRealMicLoopback } from '../lib/virtualMic'
+import { recordGateRun } from '../release-gates.mjs'
 import { requireAppleSpeech } from './lib/speechPreflight'
 
 const root = resolve(__dirname, '../..')
@@ -34,6 +35,9 @@ const micDevice = resolveScriptRealMicLoopback(root)
 const fixturePattern = /予算|レビュー/
 const gain = Number(process.argv[2] ?? '0.05')
 const appBundle = process.argv[3] // 指定時はパッケージ版を検証(S7-13)
+const startedAt = new Date()
+/** 約束6「小さい声も取り込める」の関門(S9-9)として数える上限の音量。これより大きい音量の合格は関門にしない */
+const GATE_MAX_GAIN = 0.05
 
 interface DebugState {
   status: AppStatus
@@ -121,6 +125,11 @@ async function main(): Promise<void> {
     ? `me: ${matched.text.replace(/\s+/g, ' ').trim()}`
     : 'me final segment matching fixture not found (native mic capture path broken?)'
   console.log(`\n=== V9 real-mic closed loop ===\nV9  ${matched ? '✅' : '❌'}  ${detail} (gain=${gain})`)
+  if (gain <= GATE_MAX_GAIN) {
+    recordGateRun({ repo: root, gate: 'mic', ok: !!matched, checks: [{ check: 'V9', outcome: matched ? '✅' : '❌', detail: `gain=${gain}` }], startedAt, app: appBundle })
+  } else {
+    console.log(`[gate] mic: gain=${gain} は ${GATE_MAX_GAIN} より大きいので、約束6の関門の記録にしない`)
+  }
   process.exitCode = matched ? 0 : 1
 }
 

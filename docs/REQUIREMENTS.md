@@ -250,7 +250,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 | V5 | R10 | 各フェーズを強制遷移・強制エラーさせた後に V1 が再び通ることを自動判定 |
 | V6 | R11-2 | **現状はユニット+モック**(`watchdog.test.ts`: 開始後に1回だけ警告 / 読まれていれば警告しない / idle復帰後は発火しない)。**実デバイスの開閉によるE2Eは未実装。前提にしていたT71(S33)は2026-08-15に完了したため、着手可能で未実装** |
 | V7 | R12/R14 | 文脈依存の発話(代名詞・用語)を含むテストスクリプトで、注入コンテキストが訳へ反映されることをLLM判定。注入プロンプトのトークン数が上限内であることを機械判定 |
-| V8(V12方式) | R19 | **S-Vネイティブ経路**: E2E専用でVoiceAgentの取込デバイスを仮想マイク(NinjaMic 16ch)へ上書きし、自分言語WAVを`audio-play`で仮想マイクへ再生 → `audio-feed`→VoiceAgent→通訳セッションの実経路で、翻訳音声受信バイト>0、480サンプル取込/送出カウンタ>0、S-T由来のme原文+実際の送出訳セグメント記録、OFF後idle復帰を自動判定(既定フィクスチャ: ja→en)。`/inject/mic`はlive音声へは使わない |
+| V8(V12方式) | R19 | **S-Vネイティブ経路**: E2E専用でVoiceAgentの取込デバイスを仮想マイク(NinjaMic 16ch)へ上書きし、自分言語WAVを`audio-play`で仮想マイクへ再生 → `audio-feed`→VoiceAgent→通訳セッションの実経路で、翻訳音声受信バイト>0、480サンプル取込/送出カウンタ>0、S-T由来のme原文+実際の送出訳セグメント記録、OFF後idle復帰を自動判定(既定フィクスチャ: ja→en)。`/inject/mic`はlive音声へは使わない。**2026-09-30(S9-2b)**: cloud の開始は画面と同じ入口(`/ui/meeting-start`→`/ui/processing-mode` cloud→`/ui/simultaneous`)を通し(Boost の調停を通らない近道では S30-6 で断られる)、会議停止後に既定入力が元へ戻ることも判定する |
 | V9(v2) | R5/R10 | **実マイク経路のクローズドループ**: 既知フレーズWAVを低ch full-duplex loopbackへ再生→main所有`audio-feed` 48k取込→16k STT lane→Apple SpeechAnalyzer(保存自分言語)→me final文言一致を自動判定する。低gain(-26dB)でBTマイク相当を模擬し、親shellのAPI keyへ依存しない。NinjaMic 16ch mono readbackのchannel-mix減衰を製品ゲイン不良と誤判定しないよう、測定器選択は製品の仮想マイク選択と分離する(`npm run test:e2e:mic`) |
 | V10 | R18/R10 | **過去録音ソーク**: userData/recordings の実会議録音をリアルタイムペースで会議chへ注入+抜粋をV9経路(仮想マイクループバック)で自分chへ流し、状態応答・セグメント増加・idle維持を自動判定(`npm run test:e2e:soak`) |
 | V11 | R21 | **両者同時発話ロスレス**: 相手ch(タップ)と自分ch(マイク経路)へ既知WAVを**同時に**注入し、(a)相手final・me finalの両方が出る (b)相手finalの到着が注入完了から5秒以内(推論直列化の再発検知) (c)speaking強制遷移中の相手ch注入でもfinalが出る (d)`/state`のch別流量カウンタでjournalDropped=0 を自動判定 |
@@ -261,6 +261,7 @@ Zoom実地テスト(2026-08-06)の知見: 既定出力を仮想デバイスへ�
 | V16 | — | 欠番(本表では採番していない。[2026-09-03監査記録](runlogs/RUNLOG-RELEASE-QUALITY-AUDIT-2026-09-03.md)の「V16」は同監査内の呼称) |
 | V17 | R27 | 公開層は`npm run test:corpus:synthetic`でsilent-near-end/double-talkの判定機構と20ms/50ms完全性を検査する。OWNER端末は`npm run gate:local-corpus`で実AEC/実Apple SpeechAnalyzer/実translation helperを通し、manifest hash、contentless metrics/digest、finalization lag、自分レーン漏れ0、全scenario `PASS`、process leak 0を必須とする(証跡=`test-results/local-corpus/`) |
 | V18 | R28 | `tests/calendarEntry.test.ts`+`tests/calendarSync.test.ts`で時間帯・一致・題名・本文・冪等 upsert・失敗の有界化・設定既定を検査する。実カレンダーへの書き込み・検索一致・再開更新・削除連動は owner 実機で[design §7](design/CALENDAR-SYNC-2026-09-21.md)の手順を通す |
+| V19 | R19/R11 | **同時通訳の到達**(`npm run test:e2e:simul-delivery`、S9-9 の関門 `simul-delivery`): 画面と同じ入口で Boost→同時通訳 ON にし、会議アプリが読む仮想マイクを別プロセスで録音して Apple の認識で訳文の語を確かめる。既定入力を 250ms ごとに観測し、注入した奪取の窓の外で仮想マイク以外を指した時間 0(生声の経路なし)、奪取から 15 秒以内に仮想マイクへ戻り live が続く、OFF・会議停止・終了のそれぞれで既定入力が起動前の値へ戻る、を ON/OFF の複数周で判定する。原文は折り返しで録音にも入るので、生声は録音でなく既定入力で判定する。vmic-bench の後継 |
 
 - 実行形態: `npm run test:e2e`(ヘッドレス。Electron+実オーディオデバイスを使用)
 - 運用規約: **`npm run test:e2e`(V1/V2/V5/V8/V11)と、音声経路に触れた変更ではV3がすべて✅になるまで「修正完了」とユーザーに報告しない**。

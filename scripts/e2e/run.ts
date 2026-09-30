@@ -10,6 +10,8 @@ import { promisify } from 'node:util'
 import { config } from '../../src/main/config'
 import type { AppStatus, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
+import { recordGateRun } from '../release-gates.mjs'
+import { describeInput, readDefaultInput, waitForDefaultInput } from './lib/defaultInput'
 import { DevApp, E2E_BASE_URL, startDevApp } from './lib/dev-app'
 import { requireAppleSpeech } from './lib/speechPreflight'
 import { checkName, resolveE2eProfile } from './profile'
@@ -99,6 +101,7 @@ function describeProcessing(status: AppStatus): string {
 
 let dev: DevApp | null = null
 const results: CheckResult[] = []
+const startedAt = new Date()
 
 async function main(): Promise<void> {
   const offlineProofPassed = await verifyOfflineEgress()
@@ -280,6 +283,7 @@ async function main(): Promise<void> {
   let v8Passed = false
   let liveStopped: DebugState | null = null
   let liveEnginePassed = true
+  let inputRestoredAfterV8 = true
 
   // S30-6: ローカルモードでは同時通訳を提供しない(性能不足のためのユーザー仕様決定)。
   // localプロファイルのV8は「開始が拒否されidleに留まる」ことの検証に置き換える
@@ -299,9 +303,18 @@ async function main(): Promise<void> {
           : `enteredLive=${!!enteredLive}, phase=${(await getState()).speakPhase}`
     })
   } else {
+  // S9-2b: 画面と同じ入口で始める。S61 以降 Boost は会議開始の事実から調停されるので、/listen-start の直接起動に
+  // /speak/live を重ねると処理が端末内のまま S30-6 で断られる(9/17 の Boost 再設計以降 master でも ❌ だった)。
+  // 会議の開始 → 「クラウド」ボタン → 同時通訳スイッチ、の順に画面の IPC と同じ関数を通す
+  const inputBeforeV8 = readDefaultInput(root)
+  await postJson('/listen-stop', {})
+  await postJson('/ui/meeting-start', {})
+  await postJson('/ui/processing-mode', { mode: 'cloud' })
+  const boosted = await waitForStateCondition((state) => state.status.processingState.kind === 'boost_active', 30_000)
+  console.log(`[V8/V12] Boost ${boosted ? 'active' : `not active (${describeProcessing((await getState()).status)})`}`)
   console.log(`[V8/V12] starting live interpreter session with native virtual-mic feed (${virtualMic})`)
-  await postJson('/speak/live', { on: true })
-  const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 10_000)
+  await postJson('/ui/simultaneous', { on: true })
+  const liveStarted = await waitForStateCondition((state) => state.speakPhase === 'live', 15_000)
   liveEnginePassed = liveStarted?.liveEngine === 'simul'
 
   console.log(`[V8/V12] playing Japanese fixture to ${virtualMic}`)
@@ -314,7 +327,7 @@ async function main(): Promise<void> {
     30_000
   )
 
-  await postJson('/speak/live', { on: false })
+  await postJson('/ui/simultaneous', { on: false })
   liveStopped = await waitForStateCondition((state) => state.speakPhase === 'idle', 10_000)
   const v8Segment = await waitForSegment(
     (segment) =>
@@ -345,6 +358,20 @@ async function main(): Promise<void> {
     outcome: liveStopped ? '✅' : '❌',
     detail: liveStopped ? 'live returned to idle' : 'speak phase did not return to idle'
   })
+  // 約束4: 会議を止めたら既定入力が同時通訳の前の値へ戻る(S6-8)
+  await postJson('/ui/meeting-stop', {})
+  const inputAfterV8 = await waitForDefaultInput(root, inputBeforeV8, 10_000)
+  inputRestoredAfterV8 = inputAfterV8 === inputBeforeV8
+  results.push({
+    check: checkName(profile, 'V8 既定入力の復元'),
+    outcome: inputRestoredAfterV8 ? '✅' : '❌',
+    detail: inputRestoredAfterV8
+      ? `元の ${describeInput(root, inputBeforeV8)} に戻った`
+      : `元は ${describeInput(root, inputBeforeV8)}、停止後は ${describeInput(root, inputAfterV8)}`
+  })
+  // 以降の V11 は従来どおり直接起動の会議で検証する(画面の会議は上で止めた)
+  await postJson('/listen-start', { meetingLang: 'en', myLang: 'ja' })
+  await delay(1_500)
   }
 
   // --- V11 (R21/S14-5): 両者同時発話ロスレス ---
@@ -480,7 +507,12 @@ async function main(): Promise<void> {
     auditPassed &&
     localLlmPassed &&
     liveEnginePassed &&
+    inputRestoredAfterV8 &&
     offlineProofPassed
+  // S9-9: 発売の関門(端末内=約束1、cloud=約束3)。オフライン変種は同じ関門の別条件なので記録しない
+  if (process.env.JIDO_E2E_OFFLINE !== '1') {
+    recordGateRun({ repo: root, gate: profile.kind === 'local' ? 'e2e-local' : 'e2e-cloud', ok: passed, checks: results, startedAt })
+  }
   console.log(`[exit] ${passed ? 0 : 1}`)
   process.exitCode = passed ? 0 : 1
 }

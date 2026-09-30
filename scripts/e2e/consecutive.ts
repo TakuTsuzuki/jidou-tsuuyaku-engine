@@ -9,6 +9,9 @@
  * 言語マトリクス: ja→en / en→ja / zh→en / zh→ja(全対応言語が話者側として機能すること)。
  * 組は言語catalog(CORE-1の単一データ)が逐次通訳を提供する組から選ぶ。owner 指示 2026-09-30 で
  * catalog は英語を含まない組も含めて全組を提供する(S11-15)ので、zh→ja を4組目として戻す。
+ *
+ * 約束4(CORE-3 / S6-8): 通訳の区間だけ既定入力が仮想マイクへ切り替わり、idle 復帰とアプリ終了で元へ戻ることを、
+ * OS の既定入力の実値で照合する。結果は発売の関門 `seq`(S9-9)として記録する(約束2・4・7)。
  * usage: tsx scripts/e2e/consecutive.ts [/path/to/自動通訳くん.app]
  *        (省略時は npm run dev を起動)
  */
@@ -19,6 +22,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AppStatus, Lang, TranscriptSegment } from '../../src/shared/types'
 import { resolveScriptVirtualMic } from '../lib/virtualMic'
+import { recordGateRun } from '../release-gates.mjs'
+import { describeInput, readDefaultInput, waitForDefaultInput } from './lib/defaultInput'
 import { requireAppleSpeech } from './lib/speechPreflight'
 
 const root = resolve(__dirname, '../..')
@@ -64,6 +69,9 @@ interface CheckResult {
 let dev: ChildProcess | null = null
 let devLog = ''
 const results: CheckResult[] = []
+const startedAt = new Date()
+/** 起動前の既定入力。通訳の区間の後とアプリ終了後にここへ戻ること(約束4) */
+let originalInput = ''
 
 /** 仮想マイク入力の実測RMS(audio-monitorを常駐させ、期間内の最大RMSを読む) */
 class VmicMeter {
@@ -105,6 +113,8 @@ async function main(): Promise<void> {
   }
   const fixtures = generateFixtures()
   await assertDebugPortFree()
+  originalInput = readDefaultInput(root)
+  console.log(`[startup] default input before launch: ${describeInput(root, originalInput)}`)
 
   // S9-7 v3: 注入E2Eは実マイク取込を完全停止する(部屋の実音声が/inject/micの
   // フィクスチャとR17結合するとフレーズ照合が非決定になる。run.tsと同じクラスの隔離)
@@ -146,6 +156,17 @@ async function main(): Promise<void> {
     meter.stop()
   }
 
+  // 約束4: アプリ終了(will-quit)の経路でも既定入力が元へ戻る
+  await stopDevProcess()
+  const afterQuit = await waitForDefaultInput(root, originalInput, 10_000)
+  results.push({
+    check: 'V3 終了後の既定入力(約束4)',
+    outcome: afterQuit === originalInput ? '✅' : '❌',
+    detail: afterQuit === originalInput
+      ? `元の ${describeInput(root, originalInput)} に戻った`
+      : `元は ${describeInput(root, originalInput)}、終了後は ${describeInput(root, afterQuit)}`
+  })
+
   console.log('\n=== V3 consecutive interpreter results ===')
   const width = Math.max(...results.map((r) => r.check.length))
   for (const r of results) console.log(`${r.check.padEnd(width)}  ${r.outcome}  ${r.detail}`)
@@ -153,7 +174,9 @@ async function main(): Promise<void> {
     console.log('\n[V3 DEBUG] app log tail:')
     console.log(tailDevLog())
   }
-  process.exitCode = results.every((r) => r.outcome === '✅') ? 0 : 1
+  const passed = results.length === COMBOS.length + 1 && results.every((r) => r.outcome === '✅')
+  recordGateRun({ repo: root, gate: 'seq', ok: passed, checks: results, startedAt, app: appBundle })
+  process.exitCode = passed ? 0 : 1
 }
 
 async function runCombo(
@@ -193,6 +216,8 @@ async function runCombo(
     45_000
   )
   const peak = meter.maxSince(commitAt)
+  // S6-8: 通訳の区間の既定入力(観測値として残す。判定は区間の後に元へ戻るか)
+  const duringInput = readDefaultInput(root)
   if (!spoke) {
     const s = await getState()
     throw new Error(
@@ -203,13 +228,21 @@ async function runCombo(
 
   const idled = await waitFor((s) => s.speakPhase === 'idle', 45_000)
   if (!idled) throw new Error('did not return to idle after playback')
+  await postJson('/listen-stop', {}).catch(() => {})
+  // 約束4: idle 復帰と会議の停止の後、既定入力が起動前の値へ戻る
+  const afterInput = await waitForDefaultInput(root, originalInput, 10_000)
+  if (afterInput !== originalInput) {
+    throw new Error(
+      `default input not restored after idle (before=${originalInput}, during=${duringInput}, after=${afterInput})`
+    )
+  }
 
   results.push({
     check: label,
     outcome: '✅',
-    detail: `ai+${aiBytes(idled) - aiBytes(before)}B, VMIC peak=${peak.toFixed(3)}, idle復帰`
+    detail: `ai+${aiBytes(idled) - aiBytes(before)}B, VMIC peak=${peak.toFixed(3)}, idle復帰, ` +
+      `既定入力 区間中=${duringInput === originalInput ? '元のまま' : duringInput}→後=元へ復帰`
   })
-  await postJson('/listen-stop', {}).catch(() => {})
   await delay(1_000)
 }
 

@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { dirname, join, resolve } from 'node:path'
 import { foldAudioChunks, parseAudioEventLines } from '../../src/shared/meetingLog'
 import { _electron as electron, type Page } from 'playwright'
+import { recordGateRun } from '../release-gates.mjs'
 import { assertCaptureFlow, assertDebugPortOwner, buildIdentity, contentFreeCaptureState,
   RuntimePerformanceObserver } from './runtime-performance-observer'
 
@@ -202,6 +203,10 @@ async function main(): Promise<void> {
     writeReport()
     console.log(JSON.stringify({ ok: report.ok, reportPath, cleanup: report.cleanup }))
   }
+  // S9-9: 約束5の関門。記録には本文を入れない(報告の場所と失敗の種類だけ)
+  const passed = !failure && report.ok === true
+  recordGateRun({ repo: root, gate: 'start-real', ok: passed, startedAt: new Date(String(report.startedAt)),
+    checks: [{ check: 'start-real', outcome: passed ? '✅' : '❌', detail: `${String(report.failure ?? 'ok')} (report: ${reportPath})` }] })
   if (failure) throw new Error(String(report.failure ?? 'runtime-smoke-failed'))
 }
 
