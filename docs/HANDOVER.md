@@ -13,6 +13,7 @@ updated: 2026-09-30
 ## 0. 現在地(30秒)
 
 - 次の作業は最新のユーザー依頼から選ぶ。古い履歴の「次」「残」「owner待ち」を自動的に再開しない。
+- **前任 PM からの引き継ぎ(2026-09-30)**: 現在地・検証の状態・発売の約束1〜7と関門・残る項目・並行作業・環境の罠は [PM 引き継ぎ](audits/PM-HANDOVER-2026-09-30.md) を最初に読む。
 - 仕様は [SPECS](SPECS.md)、処理経路・言語は [CORE-1](PRINCIPLES.md#core-1)、タスクは [TASKS](TASKS.md)。
 - 製品リリースとowner待ちは [Release Plan](../../docs/operations/RELEASE-PLAN.md) と [OWNER-TODO](../../docs/planning/OWNER-TODO.md) を参照する。
 - 9/20の配布証拠は [Personal release](runlogs/RUNLOG-RELEASE-PERSONAL-2026-09-20.md)、議事録停止修正は [minutes finalization](runlogs/RUNLOG-MINUTES-FINALIZATION-2026-09-20.md)。全環境の完成を意味しない。
