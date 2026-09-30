@@ -10,25 +10,25 @@
   {
    "name": "audioDeviceStatus",
    "voided": [
-    "src/main/runtime/AudioRuntime.ts:1098"
+    "src/main/runtime/AudioRuntime.ts:1113"
    ]
   },
   {
    "name": "close",
    "voided": [
-    "src/main/speak/consecutive.ts:235"
+    "src/main/speak/consecutive.ts:253"
    ]
   },
   {
    "name": "closeLive",
    "voided": [
-    "src/main/speak.ts:1095"
+    "src/main/speak.ts:1097"
    ]
   },
   {
    "name": "ensureMicAccess",
    "voided": [
-    "src/main/runtime/AudioRuntime.ts:724"
+    "src/main/runtime/AudioRuntime.ts:739"
    ]
   },
   {
@@ -40,10 +40,10 @@
   {
    "name": "requestRouteOff",
    "voided": [
-    "src/main/speak.ts:286",
-    "src/main/speak.ts:857",
-    "src/main/speak.ts:1040",
-    "src/main/speak.ts:1311"
+    "src/main/speak.ts:287",
+    "src/main/speak.ts:859",
+    "src/main/speak.ts:1042",
+    "src/main/speak.ts:1313"
    ]
   }
  ],
@@ -120,70 +120,70 @@
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 186,
+   "line": 187,
    "kind": "X1-void",
    "code": "void listenTapLifecycle?.restart().then((result) => {",
    "note": "restartListenTap"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 202,
+   "line": 203,
    "kind": "X1-catch",
    "code": ".catch(() => {})",
    "note": "openMicPrivacySettings"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 312,
+   "line": 313,
    "kind": "X1-void",
    "code": "void simultaneousFaultStop().catch((error: unknown) => {",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 715,
+   "line": 713,
    "kind": "X1-void",
    "code": "void startDebugServer(listen, speak, {",
    "note": "bootDiagnostics"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 724,
+   "line": 739,
    "kind": "X1-void",
    "code": "if (!languageUiParityRun) void ensureMicAccess()",
    "note": "bootDiagnostics"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 841,
+   "line": 856,
    "kind": "X1-catch",
    "code": "await restoreDefaultProcessingMode().catch(() => undefined)",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 848,
+   "line": 863,
    "kind": "X1-catch",
    "code": "boostMeetingStart.catch(() => undefined)",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 862,
+   "line": 877,
    "kind": "X1-catch",
    "code": "await restoreDefaultProcessingMode().catch(() => undefined)",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 1098,
+   "line": 1113,
    "kind": "X1-void",
    "code": "void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})",
    "note": "?"
   },
   {
    "file": "src/main/runtime/AudioRuntime.ts",
-   "line": 1098,
+   "line": 1113,
    "kind": "X1-catch",
    "code": "void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})",
    "note": "?"
@@ -211,98 +211,98 @@
   },
   {
    "file": "src/main/speak.ts",
-   "line": 286,
+   "line": 287,
    "kind": "X1-void",
    "code": "exitRoute: () => { void this.requestRouteOff() },",
    "note": "?"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 302,
+   "line": 303,
    "kind": "X1-void",
    "code": "void this.aiAudio.commitUtterance(id)",
    "note": "?"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 394,
+   "line": 395,
    "kind": "X1-void",
    "code": "void this.startConsecutiveRecording(token)",
    "note": "beginRecording"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 695,
+   "line": 697,
    "kind": "X1-void",
    "code": "void settled.finally(() => { if (this.pendingRouteOff === settled) this.pendingRouteOff = null })",
    "note": "requestRouteOff"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 857,
+   "line": 859,
    "kind": "X1-void",
    "code": "void this.requestRouteOff()",
-   "note": "?"
+   "note": "interpreterRouteReady"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1040,
+   "line": 1042,
    "kind": "X1-void",
    "code": "if (this.phaseNow() === 'idle') void this.requestRouteOff()",
    "note": "settleDelivery"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1049,
+   "line": 1051,
    "kind": "X1-void",
    "code": "void this.cancelNow(true, 'aborted', result).catch((error: unknown) => {",
    "note": "cancel"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1095,
+   "line": 1097,
    "kind": "X1-void",
    "code": "void this.aiAudio.closeLive()",
    "note": "stopLiveInputForLanguageSwap"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1159,
+   "line": 1161,
    "kind": "X1-void",
    "code": "void this.playback.playTts(Buffer.from(buf)).catch((err: unknown) => {",
    "note": "sendTtsAudio"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1311,
+   "line": 1313,
    "kind": "X1-void",
    "code": "if (s.phase === 'idle' && previousPhase !== 'idle') void this.requestRouteOff()",
    "note": "setState"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1329,
+   "line": 1331,
    "kind": "X1-void",
    "code": "void this.checkVirtualMicHealth()",
    "note": "armVirtualMicHealthCheck"
   },
   {
    "file": "src/main/speak.ts",
-   "line": 1409,
+   "line": 1411,
    "kind": "X1-void",
    "code": "void this.cancelNow(true, 'stalled').catch((error: unknown) => {",
    "note": "recoverFromTimeout"
   },
   {
    "file": "src/main/speak/consecutive.ts",
-   "line": 235,
+   "line": 253,
    "kind": "X1-void",
    "code": "void stt.close()",
    "note": "?"
   },
   {
    "file": "src/main/speak/consecutive.ts",
-   "line": 508,
+   "line": 526,
    "kind": "X1-void",
    "code": "void Promise.resolve(this.stt?.flush?.()).catch(reject)",
    "note": "stopAndTranslate"

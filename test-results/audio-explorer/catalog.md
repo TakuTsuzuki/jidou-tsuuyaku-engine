@@ -1,4 +1,4 @@
-# 音声経路の継ぎ目カタログ(2026-09-28T06:59:19.781Z)
+# 音声経路の継ぎ目カタログ(2026-09-30T02:50:38.312Z)
 
 設計: [AUDIO-MEETING-RECONCILER-BOUNDARY](../../docs/design/AUDIO-MEETING-RECONCILER-BOUNDARY-2026-09-17.md) §3/§6。
 **継ぎ目を数え、増えたら落とす**ための表。減らすのは移行(同 §5 段 1)の仕事。
@@ -21,28 +21,28 @@
 | src/main/audio/pcmPlayer.ts:412 | pumpFixedBridge | `void mixer.finishSource(sequence).then((outcome) => {` |
 | src/main/audio/pcmPlayer.ts:428 | sealFixedBridge | `void mixer.sealAndDrain().then((report) => {` |
 | src/main/audioSetup.ts:122 | read | `void this.send(session, request).catch((error: unknown) => {` |
-| src/main/runtime/AudioRuntime.ts:186 | restartListenTap | `void listenTapLifecycle?.restart().then((result) => {` |
-| src/main/runtime/AudioRuntime.ts:312 | ? | `void simultaneousFaultStop().catch((error: unknown) => {` |
-| src/main/runtime/AudioRuntime.ts:715 | bootDiagnostics | `void startDebugServer(listen, speak, {` |
-| src/main/runtime/AudioRuntime.ts:724 | bootDiagnostics | `if (!languageUiParityRun) void ensureMicAccess()` |
-| src/main/runtime/AudioRuntime.ts:1098 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
+| src/main/runtime/AudioRuntime.ts:187 | restartListenTap | `void listenTapLifecycle?.restart().then((result) => {` |
+| src/main/runtime/AudioRuntime.ts:313 | ? | `void simultaneousFaultStop().catch((error: unknown) => {` |
+| src/main/runtime/AudioRuntime.ts:713 | bootDiagnostics | `void startDebugServer(listen, speak, {` |
+| src/main/runtime/AudioRuntime.ts:739 | bootDiagnostics | `if (!languageUiParityRun) void ensureMicAccess()` |
+| src/main/runtime/AudioRuntime.ts:1113 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
 | src/main/runtime/MeetingRuntimeCoordinator.ts:186 | settled | `void run.then(settled, settled)` |
 | src/main/runtime/MeetingRuntimeCoordinator.ts:222 | settled | `void promise.then(settled, settled)` |
 | src/main/runtime/MeetingRuntimeCoordinator.ts:349 | ? | `void owned.promise.then(` |
-| src/main/speak.ts:286 | ? | `exitRoute: () => { void this.requestRouteOff() },` |
-| src/main/speak.ts:302 | ? | `void this.aiAudio.commitUtterance(id)` |
-| src/main/speak.ts:394 | beginRecording | `void this.startConsecutiveRecording(token)` |
-| src/main/speak.ts:695 | requestRouteOff | `void settled.finally(() => { if (this.pendingRouteOff === settled) this.pendingRouteOff = null })` |
-| src/main/speak.ts:857 | ? | `void this.requestRouteOff()` |
-| src/main/speak.ts:1040 | settleDelivery | `if (this.phaseNow() === 'idle') void this.requestRouteOff()` |
-| src/main/speak.ts:1049 | cancel | `void this.cancelNow(true, 'aborted', result).catch((error: unknown) => {` |
-| src/main/speak.ts:1095 | stopLiveInputForLanguageSwap | `void this.aiAudio.closeLive()` |
-| src/main/speak.ts:1159 | sendTtsAudio | `void this.playback.playTts(Buffer.from(buf)).catch((err: unknown) => {` |
-| src/main/speak.ts:1311 | setState | `if (s.phase === 'idle' && previousPhase !== 'idle') void this.requestRouteOff()` |
-| src/main/speak.ts:1329 | armVirtualMicHealthCheck | `void this.checkVirtualMicHealth()` |
-| src/main/speak.ts:1409 | recoverFromTimeout | `void this.cancelNow(true, 'stalled').catch((error: unknown) => {` |
-| src/main/speak/consecutive.ts:235 | ? | `void stt.close()` |
-| src/main/speak/consecutive.ts:508 | stopAndTranslate | `void Promise.resolve(this.stt?.flush?.()).catch(reject)` |
+| src/main/speak.ts:287 | ? | `exitRoute: () => { void this.requestRouteOff() },` |
+| src/main/speak.ts:303 | ? | `void this.aiAudio.commitUtterance(id)` |
+| src/main/speak.ts:395 | beginRecording | `void this.startConsecutiveRecording(token)` |
+| src/main/speak.ts:697 | requestRouteOff | `void settled.finally(() => { if (this.pendingRouteOff === settled) this.pendingRouteOff = null })` |
+| src/main/speak.ts:859 | interpreterRouteReady | `void this.requestRouteOff()` |
+| src/main/speak.ts:1042 | settleDelivery | `if (this.phaseNow() === 'idle') void this.requestRouteOff()` |
+| src/main/speak.ts:1051 | cancel | `void this.cancelNow(true, 'aborted', result).catch((error: unknown) => {` |
+| src/main/speak.ts:1097 | stopLiveInputForLanguageSwap | `void this.aiAudio.closeLive()` |
+| src/main/speak.ts:1161 | sendTtsAudio | `void this.playback.playTts(Buffer.from(buf)).catch((err: unknown) => {` |
+| src/main/speak.ts:1313 | setState | `if (s.phase === 'idle' && previousPhase !== 'idle') void this.requestRouteOff()` |
+| src/main/speak.ts:1331 | armVirtualMicHealthCheck | `void this.checkVirtualMicHealth()` |
+| src/main/speak.ts:1411 | recoverFromTimeout | `void this.cancelNow(true, 'stalled').catch((error: unknown) => {` |
+| src/main/speak/consecutive.ts:253 | ? | `void stt.close()` |
+| src/main/speak/consecutive.ts:526 | stopAndTranslate | `void Promise.resolve(this.stt?.flush?.()).catch(reject)` |
 | src/main/speak/playback.ts:374 | ensureStreamSink | `void this.spawnStream(name).finally(() => { this.resolving = false })` |
 | src/main/speak/playback.ts:615 | readWriterDiagnostics | `void this.readWriterDiagnostics().then((after) => {` |
 
@@ -50,11 +50,11 @@
 
 | 場所 | 関数 | 呼び出し |
 |---|---|---|
-| src/main/runtime/AudioRuntime.ts:202 | openMicPrivacySettings | `.catch(() => {})` |
-| src/main/runtime/AudioRuntime.ts:841 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
-| src/main/runtime/AudioRuntime.ts:848 | ? | `boostMeetingStart.catch(() => undefined)` |
-| src/main/runtime/AudioRuntime.ts:862 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
-| src/main/runtime/AudioRuntime.ts:1098 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
+| src/main/runtime/AudioRuntime.ts:203 | openMicPrivacySettings | `.catch(() => {})` |
+| src/main/runtime/AudioRuntime.ts:856 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
+| src/main/runtime/AudioRuntime.ts:863 | ? | `boostMeetingStart.catch(() => undefined)` |
+| src/main/runtime/AudioRuntime.ts:877 | ? | `await restoreDefaultProcessingMode().catch(() => undefined)` |
+| src/main/runtime/AudioRuntime.ts:1113 | ? | `void audioDeviceStatus().then(publishDeviceStatus).catch(() => {})` |
 
 ## X2 期限の無い helper 待ち
 
@@ -71,9 +71,9 @@
 
 ## X6 戻り方が二通りの port(同じ関数が await と void の両方で呼ばれる)
 
-- `audioDeviceStatus` — void: src/main/runtime/AudioRuntime.ts:1098
-- `close` — void: src/main/speak/consecutive.ts:235
-- `closeLive` — void: src/main/speak.ts:1095
-- `ensureMicAccess` — void: src/main/runtime/AudioRuntime.ts:724
+- `audioDeviceStatus` — void: src/main/runtime/AudioRuntime.ts:1113
+- `close` — void: src/main/speak/consecutive.ts:253
+- `closeLive` — void: src/main/speak.ts:1097
+- `ensureMicAccess` — void: src/main/runtime/AudioRuntime.ts:739
 - `readWriterDiagnostics` — void: src/main/speak/playback.ts:615
-- `requestRouteOff` — void: src/main/speak.ts:286, src/main/speak.ts:857, src/main/speak.ts:1040, src/main/speak.ts:1311
+- `requestRouteOff` — void: src/main/speak.ts:287, src/main/speak.ts:859, src/main/speak.ts:1042, src/main/speak.ts:1313
