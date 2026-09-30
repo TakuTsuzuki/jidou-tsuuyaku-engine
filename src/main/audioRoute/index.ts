@@ -7,12 +7,15 @@
  * この 1 本が「既定入力を変えられる唯一の経路」。起動回復・通常 OFF・会議終了・quit も
  * すべてここを通る。同じ効果に戻り方を 2 通り作らない(D1/D6)。
  */
-import { derive, initialRouteState, reduce, type Decision, type Effect, type Event, type Intent, type Policy, type RequestId, type RouteState, type UID, type View } from './model'
+import { derive, driftWaitMs, initialRouteState, reduce, type Decision, type Effect, type Event, type Intent, type Policy, type RequestId, type RouteState, type UID, type View } from './model'
 import type { RoutePort } from './port'
 
 export type { Budget, Effect, Intent, Journal, JournalRecord, Observation, Outcome, Pending, Policy, RouteState, View } from './model'
 export { createRoutePort, defaultJournalPath, parseJournal } from './port'
-export { derive, initialRouteState, reduce, selectPhysical, PRODUCT_MAX_DRIFT_SETS } from './model'
+export {
+  derive, driftWaitMs, initialRouteState, reduce, selectPhysical, DRIFT_STREAK_RESET_MS, PRODUCT_DRIFT_BACKOFF_MS,
+  PRODUCT_MAX_DRIFT_SETS
+} from './model'
 
 export type RouteResult =
   | { kind: 'ready'; requestId: RequestId; captureUID: UID; captureName: string }
@@ -123,6 +126,13 @@ export function createRoute(deps: RouteDeps): RouteBoundary {
       decision.view.kind === 'active' && (deps.activePollMs ?? 0) > 0) {
       // 周期観測は時計も進める。成立後に奪われたら予算内でも戦わず external_drift を公開する(S6-8 e)
       pollTimer = deps.setTimer(() => apply({ kind: 'invalidate', now: deps.now() }), deps.activePollMs!)
+      return
+    }
+    // 成立後の奪取を、立て続けの奪い合いのため間隔をあけて待っている(復旧中)。戻せる時刻に観測し直す
+    if (!pending && state.budget.failure === null && state.intent.mode === 'on' && state.budget.reached &&
+      decision.view.kind === 'recovering' && decision.effect === null) {
+      const wait = Math.max(50, driftWaitMs({ ...state.budget, now: deps.now() }, deps.policy))
+      pollTimer = deps.setTimer(() => apply({ kind: 'invalidate', now: deps.now() }), wait)
     }
   }
 

@@ -28,7 +28,9 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 import { findVirtualMic } from '../src/main/audioPlan'
-import { createRoute, createRoutePort, PRODUCT_MAX_DRIFT_SETS, type RouteBoundary } from '../src/main/audioRoute'
+import {
+  createRoute, createRoutePort, PRODUCT_DRIFT_BACKOFF_MS, PRODUCT_MAX_DRIFT_SETS, type RouteBoundary
+} from '../src/main/audioRoute'
 import { isPhysicalCaptureDevice } from '../src/shared/micResolve'
 import { VIRTUAL_MIC_CANDIDATES } from '../src/shared/virtualMic'
 
@@ -42,7 +44,7 @@ let requestSeq = 0
 
 const OP_WINDOW_MS = 300
 
-const newRoute = (maxDriftSets?: number): RouteBoundary =>
+const newRoute = (maxDriftSets?: number, driftBackoffMs?: readonly number[]): RouteBoundary =>
   createRoute({
     port: createRoutePort({
       helperPath: '/ghost-app/vendor/bin/audio-setup',
@@ -52,6 +54,7 @@ const newRoute = (maxDriftSets?: number): RouteBoundary =>
     policy: {
       maxEnterSets: 3,
       maxDriftSets,
+      driftBackoffMs,
       preferredPhysicalUID: null,
       findNinja: (status) => findVirtualMic(status),
       isPhysical: (device) => isPhysicalCaptureDevice(device, VIRTUAL_MIC_CANDIDATES)
@@ -387,21 +390,29 @@ describe('3.4 外部奪取 / クラッシュ', () => {
     expect(toldReady()).toBe(true)
   })
 
-  it('T29 奪い合いが続く間、有限の予算で自動再適用を止める', async () => {
-    // 監査 2026-09-24(B2): 旧版は予算を渡さず(=0)、本番の予算を検査していなかった
+  it('T29 奪い合いが続いても通訳を止めず、戻す間隔を広げて戦い続ける(owner 裁定 2026-09-30)', async () => {
+    // 旧版(AP-114)は ON 区間ごとに 5 回で戻すのをやめ、6 回目で同時通訳を止めていた。Bluetooth ヘッドセット
+    // (Shokz 等)の再割当てが続く長い会議では「途中で止まる」原因になる。owner 裁定: 上限なしで戻し続ける
     route.dispose()
-    route = newRoute(PRODUCT_MAX_DRIFT_SETS)
-    await enter() // まず通訳経路を確立する(drift 監視が動き出す)
+    route = newRoute(PRODUCT_MAX_DRIFT_SETS, PRODUCT_DRIFT_BACKOFF_MS)
+    const views: string[] = []
+    route.subscribe((view) => views.push(view.kind === 'fault' ? `fault:${view.reason}` : view.kind))
+    await enter()
     expect(ghost.onVirtualMic()).toBe(true)
-    const opsBefore = ghost.operations.length
-    // 予算を使い切れば自動再適用は止まるはず。奪い合いは 40 周続く
+    const opsBefore = ghost.operations.filter((op) => op.target === NINJA.uid).length
+    // 奪い合いは約 84 秒続く(周期観測の直前に毎回奪われる)
     for (let i = 0; i < 40; i++) {
-      ghost.externalWrite(PHYSICAL.uid, 'bluetooth') // 監視の前に毎回奪われる
-      await ghost.advance(2_100) // drift 監視 1 周
+      ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+      for (let j = 0; j < 42; j++) await ghost.advance(50)
     }
-    const reapplies = ghost.operations.length - opsBefore
-    expect(reapplies).toBeGreaterThan(0) // 予算の範囲では戻す
-    expect(reapplies).toBeLessThanOrEqual(PRODUCT_MAX_DRIFT_SETS)
+    const reapplies = ghost.operations.filter((op) => op.target === NINJA.uid).length - opsBefore
+    expect(views.filter((view) => view.startsWith('fault'))).toEqual([])
+    expect(reapplies).toBeGreaterThan(5) // 旧上限を超えても戻し続ける
+    expect(reapplies).toBeLessThan(40) // ただし毎周は戦わない(間隔を広げる)
+    // 奪い合いが止んだら、次の周期観測で仮想マイクへ戻っている
+    for (let j = 0; j < 260; j++) await ghost.advance(50)
+    expect(ghost.onVirtualMic()).toBe(true)
+    expect(route.snapshot()).toMatchObject({ kind: 'active' })
   })
 
   it('T33/T34 クラッシュ後の起動で、残った責務から物理入力へ戻す', async () => {
@@ -726,3 +737,46 @@ describe('AP-114 同時通訳の成立後に奪われた既定入力を、有限
     expect(ghost.onVirtualMic()).toBe(true)
   })
 })
+
+describe('owner 裁定 2026-09-30: 通訳中に奪われた既定入力は、上限なしで間隔を広げながら戻し続ける', () => {
+  beforeEach(() => {
+    route.dispose()
+    route = newRoute(PRODUCT_MAX_DRIFT_SETS, PRODUCT_DRIFT_BACKOFF_MS)
+  })
+
+  it('T59 散発的な奪取(30 秒以上あく)は、何回あっても次の周期観測ですぐ戻す', async () => {
+    await enter()
+    await ghost.advance(OP_WINDOW_MS)
+    for (let i = 0; i < 8; i++) {
+      ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+      const stolenAt = ghost.now
+      for (let j = 0; j < 60; j++) await ghost.advance(50)
+      const back = ghost.inputHistory.find((e) => e.at > stolenAt && e.uid === NINJA.uid)
+      expect(back).toBeDefined()
+      expect(back!.at - stolenAt).toBeLessThanOrEqual(2_500) // 周期観測 2 秒 + helper 応答
+      for (let j = 0; j < 600; j++) await ghost.advance(50) // 30 秒静かに
+    }
+    expect(route.snapshot()).toMatchObject({ kind: 'active' })
+    expect(ghost.operations.filter((op) => op.target === NINJA.uid)).toHaveLength(1 + 8)
+  })
+
+  it('T60 立て続けの奪取では、戻す間隔を製品の刻みで広げる', async () => {
+    await enter()
+    await ghost.advance(OP_WINDOW_MS)
+    // 仮想マイクへ戻した瞬間に毎回奪い返す相手(マイクテスト中のアプリ等)
+    ghost.stealTarget = PHYSICAL.uid
+    ghost.stealAfterApply = 1_000
+    ghost.externalWrite(PHYSICAL.uid, 'bluetooth')
+    for (let j = 0; j < 1_200; j++) await ghost.advance(50) // 60 秒
+    const sets = ghost.operations.filter((op) => op.target === NINJA.uid).slice(1).map((op) => op.issuedAt)
+    const gaps = sets.slice(1).map((at, i) => at - sets[i]!)
+    expect(route.snapshot().kind).not.toBe('fault')
+    // 2 回目以降は刻み(2 s → 4 s → 10 s)以上あける。周期観測の丸めを 100 ms 許す
+    for (const [i, gap] of gaps.entries()) {
+      const need = PRODUCT_DRIFT_BACKOFF_MS[Math.min(i + 1, PRODUCT_DRIFT_BACKOFF_MS.length - 1)]!
+      expect(gap).toBeGreaterThanOrEqual(need - 100)
+    }
+    expect(gaps.at(-1)).toBeLessThanOrEqual(PRODUCT_DRIFT_BACKOFF_MS.at(-1)! + 2_500) // 上限を超えて放置しない
+  })
+})
+

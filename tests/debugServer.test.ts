@@ -151,6 +151,40 @@ describe('S9 E2Eセルフチェック境界', () => {
     expect(listen.start).not.toHaveBeenCalled()
   })
 
+  it('S9-2b: E2E の会議開始・Boost・同時通訳は、画面と同じ入口(IPC と同じ関数)を通す', async () => {
+    // S61 以降、起動時の実効モードは常に端末内で、Boost は会議ごとに画面から入れる。旧 /listen-start・/speak/live は
+    // listen.start / speak.startLive を直に呼ぶため Boost 調停へ会議開始が届かず、同時通訳の E2E は必ず「開始できない」で落ちた
+    const { listen, speak } = fixtures()
+    const order: string[] = []
+    const ui = {
+      startMeeting: vi.fn(async () => { order.push('start') }),
+      stopMeeting: vi.fn(async () => { order.push('stop') }),
+      setProcessingMode: vi.fn(async (mode: string) => { order.push(`mode:${mode}`) }),
+      setSimultaneous: vi.fn(async (on: boolean) => { order.push(`simul:${on}`) })
+    }
+    const call = (path: string, body?: unknown) => dispatchDebugRequest('POST', new URL(path, 'http://127.0.0.1'),
+      body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body)), listen, speak, 0, true, undefined, undefined, ui)
+    for (const [path, body] of [['/ui/meeting-start'], ['/ui/processing-mode', { mode: 'cloud' }],
+      ['/ui/simultaneous', { on: true }], ['/ui/simultaneous', { on: false }], ['/ui/meeting-stop']] as const) {
+      expect((await call(path, body)).status).toBe(200)
+    }
+    expect(order).toEqual(['start', 'mode:cloud', 'simul:true', 'simul:false', 'stop'])
+    expect(listen.start).not.toHaveBeenCalled()
+    expect(speak.startLive).not.toHaveBeenCalled()
+  })
+
+  it('S9-2b: 画面の入口が断ったら理由つきの409を返し、入ったことにしない', async () => {
+    const { listen, speak } = fixtures()
+    const refuse = async () => { throw new Error('boost_configure_provider_required') }
+    const ui = { startMeeting: refuse, stopMeeting: refuse, setProcessingMode: refuse, setSimultaneous: refuse }
+    const result = await dispatchDebugRequest('POST', new URL('/ui/processing-mode', 'http://127.0.0.1'),
+      Buffer.from(JSON.stringify({ mode: 'cloud' })), listen, speak, 0, true, undefined, undefined, ui)
+    expect(result).toEqual({ status: 409, body: { error: 'boost_configure_provider_required' } })
+    await expect(dispatchDebugRequest('POST', new URL('/ui/processing-mode', 'http://127.0.0.1'),
+      Buffer.from(JSON.stringify({ mode: 'boost' })), listen, speak, 0, true, undefined, undefined, ui))
+      .rejects.toMatchObject({ status: 400 })
+  })
+
   it('S9-1: JIDO_E2E=1 以外ではサーバを起動しない', async () => {
     delete process.env.JIDO_E2E
     delete process.env.JIDO_DEBUG

@@ -70,6 +70,17 @@ export interface DebugSpeak {
 }
 
 export type DebugLanguagePairSetter = (pair: ListenOptions) => Promise<boolean>
+/**
+ * S9-2b: 画面の操作と同じ入口。E2E が本番と違う近道(listen.start / speak.startLive の直呼び)で
+ * 検証しないよう、会議の開始・停止、「クラウド」ボタン、同時通訳スイッチの IPC と同じ関数を通す。
+ * 入れなければ理由つきで throw する
+ */
+export interface DebugUiPorts {
+  startMeeting(): Promise<unknown>
+  stopMeeting(): Promise<unknown>
+  setProcessingMode(mode: 'local' | 'cloud'): Promise<unknown>
+  setSimultaneous(on: boolean): Promise<unknown>
+}
 
 interface DebugServerOptions {
   /** テストでのみ使う差し替え。実アプリは必ず8299。 */
@@ -89,6 +100,11 @@ interface DebugServerOptions {
    * 保存された言語設定から判定するので、認識の言語だけを渡すと本番と違う状態で検証してしまう
    */
   setLanguagePair?: DebugLanguagePairSetter
+  /**
+   * S9-2b: 画面と同じ入口(会議の開始・停止、Boost、同時通訳スイッチ)。起動時の実効モードは常に端末内(S61)で
+   * Boost は会議ごとに画面から入れるので、これが無いと同時通訳(クラウド専用)の E2E は開始できない
+   */
+  ui?: DebugUiPorts
 }
 
 export const DEBUG_SERVER_HOST = '127.0.0.1'
@@ -129,7 +145,8 @@ export async function startDebugServer(
       frameDelayMs,
       e2eAllowed,
       options.acousticEchoCounters,
-      options.setLanguagePair
+      options.setLanguagePair,
+      options.ui
     )
   })
   await new Promise<void>((resolve, reject) => {
@@ -151,7 +168,8 @@ async function handleRequest(
   frameDelayMs: number,
   e2eAllowed: boolean,
   acousticEchoCounters?: () => AcousticEchoCounters | null,
-  setLanguagePair?: DebugLanguagePairSetter
+  setLanguagePair?: DebugLanguagePairSetter,
+  ui?: DebugUiPorts
 ): Promise<void> {
   try {
     const url = new URL(req.url ?? '/', `http://${DEBUG_SERVER_HOST}`)
@@ -166,7 +184,8 @@ async function handleRequest(
       frameDelayMs,
       e2eAllowed,
       acousticEchoCounters,
-      setLanguagePair
+      setLanguagePair,
+      ui
     )
     json(res, result.status, result.body)
   } catch (err) {
@@ -188,7 +207,8 @@ export async function dispatchDebugRequest(
   frameDelayMs = 5,
   e2eAllowed = process.env.JIDO_E2E === '1',
   acousticEchoCounters?: () => AcousticEchoCounters | null,
-  setLanguagePair?: DebugLanguagePairSetter
+  setLanguagePair?: DebugLanguagePairSetter,
+  ui?: DebugUiPorts
 ): Promise<{ status: number; body: unknown }> {
   if (!e2eAllowed && !(method === 'GET' && url.pathname === '/state')) {
     return { status: 403, body: { error: 'read-only debug mode (JIDO_DEBUG): only GET /state' } }
@@ -275,6 +295,29 @@ export async function dispatchDebugRequest(
       return { status: 409, body: { error: 'language pair was not saved' } }
     }
     return { status: 200, body: await listen.start(opts) }
+  }
+
+  if (method === 'POST' && url.pathname.startsWith('/ui/')) {
+    if (!ui) throw new HttpError(501, 'ui ports are not wired')
+    const parsed = method === 'POST' && body.byteLength > 0 ? readJson(body) : {}
+    let run: () => Promise<unknown>
+    switch (url.pathname) {
+      case '/ui/meeting-start': run = () => ui.startMeeting(); break
+      case '/ui/meeting-stop': run = () => ui.stopMeeting(); break
+      case '/ui/processing-mode':
+        if (parsed.mode !== 'local' && parsed.mode !== 'cloud') throw new HttpError(400, 'mode must be local or cloud')
+        run = () => ui.setProcessingMode(parsed.mode as 'local' | 'cloud'); break
+      case '/ui/simultaneous':
+        if (typeof parsed.on !== 'boolean') throw new HttpError(400, 'on must be boolean')
+        run = () => ui.setSimultaneous(parsed.on as boolean); break
+      default: throw new HttpError(404, 'not found')
+    }
+    try {
+      await run()
+    } catch (err) {
+      return { status: 409, body: { error: (err as Error).message } }
+    }
+    return { status: 200, body: listen.getStatus() }
   }
 
   if (method === 'POST' && url.pathname === '/listen-stop') {

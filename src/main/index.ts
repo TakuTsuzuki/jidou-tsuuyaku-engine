@@ -111,7 +111,7 @@ app.whenReady().then(() => {
   audio.bootCaptureAndSpeak(settings)
   audio.bootLanguageRuntime()
   billing.bootCloudAuthority()
-  audio.bootDiagnostics()
+  audio.bootDiagnostics({ setMeetingProcessingMode: billing.ipcPorts.setMeetingProcessingMode })
   ui.registerIpcHandlers({ ...audio.ipcPorts, ...billing.ipcPorts })
   audio.bootMicSession()
   ui.bootWindows(settings)

@@ -703,7 +703,10 @@ export function publishTranslationGuards(): void {
 setRefreshTranslationGuards(publishTranslationGuards)
 
 /** E2E debug server (JIDO_E2E only) and the first-run mic permission prompt (S7-12). */
-export function bootDiagnostics(): void {
+export function bootDiagnostics(
+  ports: { setMeetingProcessingMode?: (mode: 'local' | 'cloud') => Promise<unknown> } = {}
+): void {
+  const setMeetingProcessingMode = ports.setMeetingProcessingMode
   // S9/V1/V2/V5: 実デバイスを切り替えずパイプラインへ直接注入する。
   // startDebugServer内でJIDO_E2E=1を必須にしているため、通常起動ではソケットを作らない。
   if (!languageUiParityRun) {
@@ -717,7 +720,16 @@ export function bootDiagnostics(): void {
         selfLanguage: fromWireV1(myLang),
         otherLanguage: meetingLang === 'auto' ? null : fromWireV1(meetingLang),
         expectedRevision: (await languagePreferences.hydrate()).preferences.revision
-      })).ok
+      })).ok,
+      // S9-2b: 画面と同じ入口(IPC と同じ関数)。会議開始は Boost 調停へ届き、同時通訳は意図の調停を通る
+      ui: setMeetingProcessingMode
+        ? {
+            startMeeting: () => startListening(),
+            stopMeeting: () => stopListening(),
+            setProcessingMode: (mode) => setMeetingProcessingMode(mode),
+            setSimultaneous: (on) => speakLive(on)
+          }
+        : undefined
     }).catch((err) => {
       console.error(`E2E debug server failed: ${(err as Error).message}`)
     })

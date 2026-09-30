@@ -12,7 +12,7 @@ import { config } from '../config'
 import { appRoot } from '../paths'
 import { swiftHelperNeedsBuild } from '../swiftHelper'
 import { isPhysicalCaptureDevice } from '@shared/micResolve'
-import { createRoute, PRODUCT_MAX_DRIFT_SETS, type RouteBoundary } from './index'
+import { createRoute, PRODUCT_DRIFT_BACKOFF_MS, PRODUCT_MAX_DRIFT_SETS, type RouteBoundary } from './index'
 import { createRoutePort, defaultJournalPath } from './port'
 
 /** 操作 1 つに許す時間。helper 起動と CoreAudio 応答を含む */
@@ -59,6 +59,7 @@ export function audioRoute(): RouteBoundary {
     policy: {
       maxEnterSets: 3,
       maxDriftSets: PRODUCT_MAX_DRIFT_SETS,
+      driftBackoffMs: PRODUCT_DRIFT_BACKOFF_MS,
       preferredPhysicalUID: null,
       findNinja: (status) => findVirtualMic(status),
       isPhysical: (device) => isPhysicalCaptureDevice(device, config.virtualMic.candidates)

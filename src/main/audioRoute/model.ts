@@ -80,6 +80,10 @@ export interface Budget {
   reached?: boolean
   /** この ON 区間で成立後の奪取を戻した回数 */
   driftSets?: number
+  /** 直近に成立後の奪取を戻した時刻(立て続けの奪い合いで戻す間隔を広げるため) */
+  lastDriftSetAt?: number
+  /** 立て続けに戻した回数。`DRIFT_STREAK_RESET_MS` 以上あけば 0 から数え直す */
+  driftStreak?: number
 }
 
 export interface RouteState {
@@ -123,10 +127,30 @@ export interface Decision {
 }
 
 /**
- * AP-114: 通訳成立後の外部奪取(Bluetooth の入力再割当て等)を同じ ON 区間で戻してよい回数(製品の値)。
- * 使い切ったら external_drift を公開し、同時通訳を止める(戦い続けない)
+ * AP-114 → owner 裁定 2026-09-30(AP-134): 通訳成立後の外部奪取(Bluetooth の入力再割当て等)は、
+ * 同時通訳が ON の間は上限なしで仮想マイクへ戻し続ける。旧値 5 は「6 回目で同時通訳を止める」=
+ * 長い会議で途中停止する原因だった。戦い続ける負荷は `PRODUCT_DRIFT_BACKOFF_MS` の間隔で抑える
  */
-export const PRODUCT_MAX_DRIFT_SETS = 5
+export const PRODUCT_MAX_DRIFT_SETS = Number.POSITIVE_INFINITY
+
+/**
+ * 立て続けの奪い合いで、n 回目(0 始まり)の戻しの前にあける最短間隔。最後の値で頭打ち。
+ * 散発的な奪取(前回から `DRIFT_STREAK_RESET_MS` 以上)は、次の周期観測ですぐ戻す
+ */
+export const PRODUCT_DRIFT_BACKOFF_MS: readonly number[] = [0, 2_000, 4_000, 10_000]
+
+/** この時間奪われなければ、奪い合いは収まったとみなして間隔を最短へ戻す */
+export const DRIFT_STREAK_RESET_MS = 30_000
+
+/** 成立後の奪取を、いま戻してよいか。まだなら戻せるまでの残り時間(ms)。0 はすぐ戻してよい */
+export function driftWaitMs(budget: Budget, policy: Pick<Policy, 'driftBackoffMs'>): number {
+  const backoff = policy.driftBackoffMs ?? []
+  if (budget.lastDriftSetAt === undefined || backoff.length === 0) return 0
+  const since = budget.now - budget.lastDriftSetAt
+  if (since >= DRIFT_STREAK_RESET_MS) return 0
+  const gap = backoff[Math.min(budget.driftStreak ?? 0, backoff.length - 1)] ?? 0
+  return Math.max(0, gap - since)
+}
 
 export interface Policy {
   /** 開始区間で許す set-default-input の回数。奪い返しへの有限な再適用 */
@@ -136,6 +160,8 @@ export interface Policy {
    * 省略・0 は戻さず `external_drift` を公開する。区間をまたいで予算を持ち越さない。
    */
   maxDriftSets?: number
+  /** 立て続けの奪い合いで戻す間隔(`PRODUCT_DRIFT_BACKOFF_MS`)。省略時は毎回すぐ戻す */
+  driftBackoffMs?: readonly number[]
   /** 製品設定の優先実マイク(あれば復元先の第 2 候補) */
   preferredPhysicalUID: UID | null
   findNinja(status: AudioStatus): AudioDeviceInfo | undefined
@@ -205,7 +231,12 @@ export function reduce(s: RouteState, e: Event): RouteState {
         budget: {
           ...s.budget,
           attempts: isEnterSet && !isDriftSet ? s.budget.attempts + 1 : s.budget.attempts,
-          driftSets: isDriftSet ? (s.budget.driftSets ?? 0) + 1 : s.budget.driftSets
+          driftSets: isDriftSet ? (s.budget.driftSets ?? 0) + 1 : s.budget.driftSets,
+          lastDriftSetAt: isDriftSet ? s.budget.now : s.budget.lastDriftSetAt,
+          driftStreak: !isDriftSet ? s.budget.driftStreak
+            : s.budget.lastDriftSetAt !== undefined && s.budget.now - s.budget.lastDriftSetAt < DRIFT_STREAK_RESET_MS
+              ? (s.budget.driftStreak ?? 0) + 1
+              : 1
         }
       }
     }
@@ -351,6 +382,8 @@ export function derive(s: RouteState, p: Policy): Decision {
     const drifted = wantsOn && s.journal.kind === 'open' && !onNinja
     if (drifted && s.budget.reached && onPhysical && ninja && s.journal.kind === 'open' &&
       (s.budget.driftSets ?? 0) < (p.maxDriftSets ?? 0)) {
+      // 立て続けの奪い合いでは間隔をあける。待つ間は「復旧中」(通訳は止めない)。再観測は index が予約する
+      if (driftWaitMs(s.budget, p) > 0) return result({ kind: 'recovering' })
       // 奪取先の物理マイクを復元先として覚え直してから戻す(利用者が選び直した先を OFF で尊重する)
       if (s.journal.record.restoreUID !== current!.uid) {
         return result(moving, {
