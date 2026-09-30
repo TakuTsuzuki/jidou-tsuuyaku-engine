@@ -199,7 +199,10 @@ function describe(verdict) {
     lines.push(`  ${STATE_LABEL[g.state]}  ${g.gate.padEnd(14)} 約束${g.promises.join('・')}${when}${why}`)
     if (g.state === 'missing' || g.state === 'fail') lines.push(`      → ${def.command}`)
   }
-  lines.push(verdict.ok ? 'OK: 約束1〜7の関門がすべてこの commit で通っています' : 'NG: 関門が通っていない commit です')
+  const waived = verdict.gates.filter((g) => g.state === 'waived').map((g) => g.gate)
+  lines.push(!verdict.ok ? 'NG: 関門が通っていない commit です'
+    : waived.length > 0 ? `OK(免除あり): ${waived.join('・')} は通していません。発売の条件は満たしていません`
+      : 'OK: 約束1〜7の関門がすべてこの commit で通っています')
   return lines.join('\n')
 }
 
